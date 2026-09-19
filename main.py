@@ -1,18 +1,21 @@
-from typing import Optional
 from fastapi import FastAPI
-from pydantic import BaseModel
+from routers.scrapes import router as scrapes_router
 
 app = FastAPI(title="Honda FCRI Benchmarking API")
 
+# Include the scraper router
+app.include_router(scrapes_router)
 
-# --- Health & Root ---
+
 @app.get("/")
 def root():
     return {"message": "FCRI Benchmarking API is running", "docs": "/docs"}
 
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
 
 if __name__ == "__main__":
     import uvicorn
