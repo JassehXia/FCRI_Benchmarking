@@ -12,8 +12,8 @@ class FeatureCitation(BaseModel):
     model_config = ConfigDict(extra="ignore")
     
     value: Optional[str] = Field(
-        default=None,
-        description="Normalized spec code (e.g. 'PWR', 'MAN', '4WAY', '2WAY', 'O', 'OPTION', 'NA')"
+        default="NA",
+        description="Normalized spec code (e.g. 'PWR', 'MAN', '4WAY', '2WAY', 'O', 'OPTION', 'NA'). Use 'NA' if feature is not available or not applicable."
     )
     quote: Optional[str] = Field(
         default=None,
@@ -349,15 +349,17 @@ class TrimFeatureRecord(BaseModel):
         for key in feature_keys:
             feat = getattr(self, key, None)
             if isinstance(feat, FeatureCitation):
-                row[key] = feat.value
+                val = feat.value if feat.value is not None else "NA"
+                row[key] = val
                 if feat.quote:
                     citations[key] = feat.quote
             elif isinstance(feat, dict):
-                row[key] = feat.get("value")
+                val = feat.get("value") if feat.get("value") is not None else "NA"
+                row[key] = val
                 if feat.get("quote"):
                     citations[key] = feat["quote"]
             else:
-                row[key] = None
+                row[key] = "NA"
         
         row["verbatim_citations"] = citations
         return row

@@ -45,7 +45,7 @@ def scrape_and_store_toyota():
                     "TOYOTA_"
                     + model_info["model"].upper().replace(" ", "_")
                 ),
-                "status": "success",
+                "status": "pending",
             }
 
             response = (
