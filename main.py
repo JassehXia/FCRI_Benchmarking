@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from routers.scrapes import router as scrapes_router
 from routers.toyota import router as toyota_router
 from routers.interpretation import router as interpretation_router
+from routers.vision import router as vision_router
 
 app = FastAPI(title="Honda FCRI Benchmarking API")
 
@@ -9,6 +10,7 @@ app = FastAPI(title="Honda FCRI Benchmarking API")
 app.include_router(scrapes_router)
 app.include_router(toyota_router)
 app.include_router(interpretation_router)
+app.include_router(vision_router)
 
 
 @app.get("/")

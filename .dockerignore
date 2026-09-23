@@ -1,0 +1,41 @@
+# Git
+.git
+.gitignore
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment variables & secrets (CRITICAL: Do NOT bake into Docker image)
+.env
+*.env
+.env.*
+!.env.example
+
+# IDEs and local configurations
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Scraper & Test artifacts
+playwright-report/
+.playwright/
+test-results/
+.pytest_cache/
+scratch/
+*.log
+
+# Large local files & model weights (weights are cached via Dockerfile RUN step)
+yolov8s-world.pt
+weights/
+

@@ -4,6 +4,7 @@ uvicorn[standard]>=0.32.0
 pydantic>=2.10.0
 pydantic-settings>=2.6.0
 python-dotenv>=1.0.1
+python-multipart>=0.0.20
 
 # Database & Supabase
 supabase>=2.10.0
@@ -22,3 +23,9 @@ pandas>=2.2.0
 # Web Scraping
 playwright>=1.49.0
 beautifulsoup4>=4.12.0
+
+# Vision & Object Detection (YOLO / Image Processing)
+ultralytics>=8.3.0
+pillow>=10.4.0
+opencv-python>=4.8.0
+

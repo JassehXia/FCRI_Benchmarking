@@ -163,10 +163,8 @@ def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
 
         response = None
         last_exc = None
-
         for model_candidate in candidate_models:
-            max_retries = 3
-            for attempt in range(max_retries):
+            for attempt in range(3):
                 try:
                     response = client.models.generate_content(
                         model=model_candidate,
@@ -186,7 +184,7 @@ def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
                     if "RESOURCE_EXHAUSTED" in exc_str and "GenerateRequestsPerDay" in exc_str:
                         break
                     # Transient 429 RPM or 503 spike -> backoff and retry
-                    if attempt < max_retries - 1:
+                    if attempt < 2:
                         sleep_s = 15 if "429" in exc_str else (2 ** attempt + 2)
                         time.sleep(sleep_s)
                     else:
