@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 import io
-from typing import Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
 from PIL import Image
 from pydantic import BaseModel, Field
-from ultralytics import YOLOWorld
+if TYPE_CHECKING:
+    from ultralytics import YOLOWorld
 from services.interpretation_service import get_gemini_client
 
 DEFAULT_INTERIOR_CLASSES = [
@@ -50,6 +53,8 @@ _yolo_world_model: Optional[YOLOWorld] = None
 def get_yolo_world_model(weights_path: str = "yolov8s-world.pt") -> YOLOWorld:
     global _yolo_world_model
     if _yolo_world_model is None:
+        from ultralytics import YOLOWorld
+
         _yolo_world_model = YOLOWorld(weights_path)
     return _yolo_world_model
 
