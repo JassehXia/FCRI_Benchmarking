@@ -104,7 +104,7 @@ def cluster_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return clustered
 
 
-def clean_payload_agnostic_json(raw_text: str) -> str:
+def clean_payload_agnostic_json(raw_text: Any) -> str:
     """
     Brand-agnostic payload cleaner that:
     1. Removes URLs, UUIDs, timestamps, and empty/null values.
@@ -112,7 +112,13 @@ def clean_payload_agnostic_json(raw_text: str) -> str:
     3. Retains all genuine feature descriptions, statuses, and trim names intact.
     """
     try:
-        data = json.loads(raw_text)
+        if isinstance(raw_text, (dict, list)):
+            data = raw_text
+        elif isinstance(raw_text, str):
+            data = json.loads(raw_text)
+        else:
+            return str(raw_text)
+
         pruned = prune_noise(data)
         if isinstance(pruned, dict):
             for k, v in list(pruned.items()):
@@ -123,7 +129,7 @@ def clean_payload_agnostic_json(raw_text: str) -> str:
             return json.dumps(cluster_records(pruned), indent=2, ensure_ascii=False)
         return json.dumps(pruned, indent=2, ensure_ascii=False)
     except Exception:
-        return raw_text.strip()
+        return str(raw_text).strip() if raw_text is not None else ""
 
 
 def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
@@ -157,8 +163,8 @@ def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
         )
 
         # Multi-model fallback and backoff for rate limits and daily quota caps
-        primary_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        candidate_models = [primary_model, "gemini-3.5-flash-lite", "gemini-3.5-flash"]
+        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+        candidate_models = [primary_model, "gemini-3.6-flash", "gemini-3.5-flash-lite"]
         candidate_models = list(dict.fromkeys(candidate_models))
 
         response = None
@@ -230,3 +236,14 @@ def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             pass
         raise e
+
+
+def interpret_staged_scrape(job_id: int) -> dict[str, Any]:
+    """
+    Fetches a staged scrape record by ID and runs interpretation into fcri_features.
+    """
+    res = supabase.table("staging_scrapes").select("*").eq("id", job_id).execute()
+    if not res.data:
+        raise ValueError(f"Staged scrape with ID {job_id} not found.")
+    return interpret_staging_entry(res.data[0])
+

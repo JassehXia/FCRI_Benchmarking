@@ -3,9 +3,11 @@ from __future__ import annotations
 import io
 from typing import TYPE_CHECKING, Optional, Union
 from PIL import Image
-from pydantic import BaseModel, Field
 if TYPE_CHECKING:
     from ultralytics import YOLOWorld
+
+from schemas.bounding_box import BoundingBox
+from schemas.vision import FeatureVisualInspection
 from services.interpretation_service import get_gemini_client
 
 DEFAULT_INTERIOR_CLASSES = [
@@ -15,35 +17,6 @@ DEFAULT_INTERIOR_CLASSES = [
     "car seat cushion",
     "car seat headrest",
 ]
-
-
-class BoundingBox(BaseModel):
-    label: str
-    confidence: float
-    x1: int
-    y1: int
-    x2: int
-    y2: int
-
-    @property
-    def width(self) -> int:
-        return max(0, self.x2 - self.x1)
-
-    @property
-    def height(self) -> int:
-        return max(0, self.y2 - self.y1)
-
-    @property
-    def box_coordinates(self) -> list[int]:
-        return [self.x1, self.y1, self.x2, self.y2]
-
-
-class FeatureVisualInspection(BaseModel):
-    feature_key: str = Field(description="The FCRI benchmark feature column (e.g. dr_lumbar, dr_recline, dr_memory)")
-    detected_value: str = Field(description="Normalized spec code: 'PWR', 'MAN', '4WAY', '2WAY', 'O', 'NA'")
-    confidence: float = Field(description="Model confidence from 0.0 to 1.0", ge=0.0, le=1.0)
-    visible: bool = Field(description="Whether the target component is clearly visible in the crop")
-    reasoning: str = Field(description="Visual reasoning describing what components, icons, or switches are visible")
 
 
 # Lazy global YOLO-World model instance
@@ -67,6 +40,7 @@ def detect_interior_components(
     """
     Stage 1 Localization: Uses open-vocabulary YOLO-World to detect
     specific automotive interior components (switchpacks, memory buttons, etc.).
+    Raises RuntimeError if YOLO detection fails.
     """
     if isinstance(image, str):
         pil_img = Image.open(image).convert("RGB")
@@ -74,10 +48,13 @@ def detect_interior_components(
         pil_img = image.convert("RGB")
 
     classes_to_detect = target_classes or DEFAULT_INTERIOR_CLASSES
-    model = get_yolo_world_model()
-    model.set_classes(classes_to_detect)
+    try:
+        model = get_yolo_world_model()
+        model.set_classes(classes_to_detect)
+        results = model.predict(pil_img, conf=conf_threshold, verbose=False)
+    except Exception as e:
+        raise RuntimeError(f"YOLO-World component detection failed: {e}") from e
 
-    results = model.predict(pil_img, conf=conf_threshold, verbose=False)
     boxes: list[BoundingBox] = []
 
     if results and len(results) > 0:
@@ -99,57 +76,7 @@ def detect_interior_components(
                 )
             )
 
-    if not boxes:
-        # Fallback to zero-shot Gemini spatial grounding
-        grounded_box = detect_with_gemini_grounding(pil_img)
-        if grounded_box:
-            boxes.append(grounded_box)
-
     return boxes
-
-
-def detect_with_gemini_grounding(
-    image: Union[Image.Image, str],
-    target_description: str = "driver seat adjustment control switchpack or buttons",
-) -> Optional[BoundingBox]:
-    """
-    Zero-shot multimodal spatial grounding using Gemini 2.5 Flash.
-    Returns normalized bounding box coordinates converted to pixel space.
-    """
-    import json
-    if isinstance(image, str):
-        pil_img = Image.open(image).convert("RGB")
-    else:
-        pil_img = image.convert("RGB")
-
-    w, h = pil_img.size
-    prompt = (
-        f"Locate the {target_description} in this image. "
-        "Return the 2D bounding box as normalized integers from 0 to 1000 in format [ymin, xmin, ymax, xmax]. "
-        "Return ONLY the 4 numbers as a JSON array like: [ymin, xmin, ymax, xmax]."
-    )
-
-    client = get_gemini_client()
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[pil_img, prompt],
-        )
-        text = response.text.strip().replace("```json", "").replace("```", "").strip()
-        coords = json.loads(text)
-        if isinstance(coords, list) and len(coords) == 4:
-            ymin, xmin, ymax, xmax = [float(c) for c in coords]
-            return BoundingBox(
-                label=target_description,
-                confidence=0.95,
-                x1=int((xmin / 1000.0) * w),
-                y1=int((ymin / 1000.0) * h),
-                x2=int((xmax / 1000.0) * w),
-                y2=int((ymax / 1000.0) * h),
-            )
-    except Exception:
-        pass
-    return None
 
 
 def crop_region(
@@ -253,3 +180,100 @@ def inspect_crop_with_gemini(
     )
 
     return response.parsed
+
+
+def verify_cabin_seating_controls(
+    image_source: Union[str, bytes, Image.Image],
+    maker: str,
+    model: str,
+    year: int,
+    bucket_name: str = "vehicle-media",
+    raise_on_error: bool = False,
+) -> dict[str, Any]:
+    """
+    Two-Stage Vision Pipeline:
+    1. Runs YOLO-World to detect seating switchpacks / control clusters.
+    2. Crops high-resolution region and saves to Supabase Storage: crops/{maker}/{model}/{year}/...
+    3. Runs multimodal Gemini inspection on the crop for 'dr_lumbar' and 'dr_recline'.
+    4. Returns inspection audit details for embedding in fcri_features.provenance.
+    Returns explicit error details if detection or processing fails.
+    """
+    import time
+    import httpx
+    import logging
+    from services.storage_service import upload_image
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        pil_img: Image.Image
+        if isinstance(image_source, str):
+            if image_source.startswith("http://") or image_source.startswith("https://"):
+                resp = httpx.get(image_source, timeout=15.0)
+                resp.raise_for_status()
+                pil_img = Image.open(io.BytesIO(resp.content)).convert("RGB")
+            else:
+                pil_img = Image.open(image_source).convert("RGB")
+        elif isinstance(image_source, bytes):
+            pil_img = Image.open(io.BytesIO(image_source)).convert("RGB")
+        else:
+            pil_img = image_source.convert("RGB")
+    except Exception as e:
+        err_msg = f"Failed to load image for visual verification ({maker} {model}): {e}"
+        logger.error(err_msg)
+        if raise_on_error:
+            raise RuntimeError(err_msg) from e
+        return {"status": "error", "error": err_msg, "verified": False}
+
+    try:
+        boxes = detect_interior_components(pil_img)
+    except Exception as e:
+        err_msg = f"YOLO detection error ({maker} {model}): {e}"
+        logger.error(err_msg)
+        if raise_on_error:
+            raise RuntimeError(err_msg) from e
+        return {"status": "error", "error": err_msg, "verified": False}
+
+    if not boxes:
+        err_msg = f"No seating control components detected by YOLO-World in image for {maker} {model} ({year})."
+        logger.warning(err_msg)
+        if raise_on_error:
+            raise ValueError(err_msg)
+        return {"status": "error", "error": err_msg, "verified": False}
+
+    try:
+        # Pick the highest-confidence switchpack or seat control
+        best_box = max(boxes, key=lambda b: b.confidence)
+        cropped = crop_region(pil_img, best_box, padding_pct=0.15)
+
+        # Upload crop to Supabase Storage
+        timestamp = int(time.time())
+        crop_buf = io.BytesIO()
+        cropped.save(crop_buf, format="JPEG", quality=95)
+        crop_dest = f"crops/{maker.lower()}/{model.lower()}/{year}/switchpack_{timestamp}.jpg"
+        crop_url = upload_image(crop_buf.getvalue(), crop_dest, bucket_name=bucket_name)
+
+        # Inspect lumbar and recline
+        lumbar_inspection = inspect_crop_with_gemini(cropped, "dr_lumbar")
+        recline_inspection = inspect_crop_with_gemini(cropped, "dr_recline")
+
+        return {
+            "status": "success",
+            "verified": True,
+            "crop_url": crop_url,
+            "box": best_box.box_coordinates,
+            "box_label": best_box.label,
+            "confidence": best_box.confidence,
+            "inspections": {
+                "dr_lumbar": lumbar_inspection.model_dump(),
+                "dr_recline": recline_inspection.model_dump(),
+            },
+        }
+    except Exception as e:
+        err_msg = f"Visual inspection failed for {maker} {model}: {e}"
+        logger.error(err_msg)
+        if raise_on_error:
+            raise RuntimeError(err_msg) from e
+        return {"status": "error", "error": err_msg, "verified": False}
+
+

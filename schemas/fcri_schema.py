@@ -362,6 +362,15 @@ class TrimFeatureRecord(BaseModel):
                 row[key] = "NA"
         
         row["verbatim_citations"] = citations
+        row["provenance"] = {
+            key: {
+                "quote": quote,
+                "source_url": source_url,
+                "source_type": "official_html",
+                "status": "official"
+            }
+            for key, quote in citations.items()
+        }
         return row
 
 

@@ -4,12 +4,20 @@ from schemas.fcri_schema import (
     TrimFeatureRecord,
     PageExtractionResponse,
 )
-
+from schemas.bounding_box import BoundingBox
 from schemas.vision import (
+    FeatureVisualInspection,
     BoundingBoxItem,
     DetectionResponse,
     CropAndUploadResponse,
     VisualInspectionResponse,
+)
+from schemas.agent import (
+    ParsedTargetIntent,
+    ScrapeAgentRequest,
+    DiscoverRosterRequest,
+    DiscoveredVehicleItem,
+    DiscoverRosterResponse,
 )
 
 __all__ = [
@@ -17,8 +25,15 @@ __all__ = [
     "FeatureCitation",
     "TrimFeatureRecord",
     "PageExtractionResponse",
+    "BoundingBox",
+    "FeatureVisualInspection",
     "BoundingBoxItem",
     "DetectionResponse",
     "CropAndUploadResponse",
     "VisualInspectionResponse",
+    "ParsedTargetIntent",
+    "ScrapeAgentRequest",
+    "DiscoverRosterRequest",
+    "DiscoveredVehicleItem",
+    "DiscoverRosterResponse",
 ]

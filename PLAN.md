@@ -4,59 +4,78 @@ Status: planning only. This document does not authorize implementation.
 
 ## 1. Recommended structure
 
-Build a shared scraping and validation pipeline with small manufacturer adapters. Toyota is the first test case; the database, Gemini extraction, online search, and dashboard must support multiple manufacturers from the beginning.
+Build a universal, adapter-free scraping and validation pipeline driven by `browser-use` (visual multimodal navigation) and deterministic data extraction. Instead of maintaining fragile, brand-specific CSS/DOM adapters that break whenever an OEM redesigns their website, `browser-use` leverages Gemini 2.5 Flash and Playwright to navigate any manufacturer portal.
 
-Extend the existing Playwright, Gemini, Supabase staging, and dashboard components.
+Extend the existing Playwright, Gemini, Supabase staging, vision inspection, and dashboard components.
 
 ```text
-Manufacturer + market + model year + target fields
+Manufacturer + market + model year + target vehicle
                          |
-Discover models, trims, configurations, and source pages
+Browser-Use Navigator (Gemini 2.5 Flash + Playwright SoM)
                          |
-Fetch structured data, HTML, rendered pages, and PDFs
+Visually steers browser to Specs & Gallery pages
                          |
-Save source snapshots and identifiers
+Hybrid Handoff: Access live Playwright page for deterministic extraction
                          |
-Gemini extracts facts with supporting evidence
+Raw APIs/DOM to staging_scrapes | Raw Gallery Images to Supabase S3 (vehicle-media/raw/)
                          |
-Validate identity, feature values, and citations
+Save source snapshots, cropped switchpack proofs, and identifiers
+                         |
+Gemini extracts facts with supporting evidence & visual reasoning
+                         |
+Validate identity, feature values, citations, and missing-data semantics
                          |
 Search online for missing fields -> fetch and validate sources
                          |
-Store accepted facts, conflicts, and unresolved gaps
+Store accepted facts, JSONB provenance, conflicts, and unresolved gaps
                          |
-Dashboard with field-level source links and warning badges
+Dashboard with field-level source links, image proof crops, and warning badges
 ```
 
-Core rule: Gemini may discover and interpret information, but every populated fact must have retrievable supporting evidence. If evidence cannot be found, store `unknown`.
+Core rule: Gemini may discover, navigate, and interpret information, but every populated fact must have retrievable supporting evidence (either verbatim source text citations or localized image crop proofs). If evidence cannot be found, store `unknown`.
 
 ## 2. Collection and extraction
 
-### Reusable scraper interface
+### Universal visual navigation via `browser-use` (The Driver)
 
-Each manufacturer adapter provides:
+Rather than writing per-brand scrapers (Toyota adapter, Honda adapter, Ford adapter), navigation is handled universally through `browser-use` connected to Gemini 2.5 Flash:
 
-- Official domains and starting URLs.
-- Model, year, trim, and configuration discovery.
-- Site-specific navigation or table parsing when needed.
+1. **Navigation Engine:** `browser-use` operates as the visual steering layer. It utilizes Playwright under the hood to manage the browser session, dismiss cookie/location popups, and automatically tag interactive elements (buttons, links, dropdowns, tabs) with Set-of-Marks (SoM) overlays.
+2. **Visual Brain:** Gemini 2.5 Flash serves as the LLM driving `browser-use`. It inspects the annotated screenshots to execute clicks, open custom React dropdown menus, select trim options, and scroll below the fold.
+3. **The "Good Enough" Evaluation:** The agent is instructed to navigate until the full vehicle specifications matrix and trim comparison table are visible on screen.
+4. **Hybrid Handoff to Deterministic Extraction (The Harvester):** 
+   - Once `browser-use` lands on the specs page, it halts navigation.
+   - We extract the live Playwright `page` instance directly from the `browser-use` session (`await browser.get_current_page()`).
+   - We do **not** rely on LLM vision to OCR or transcribe complex 68-column tables. Instead, our deterministic code immediately grabs the raw HTML DOM and background intercepted API payloads (JSON/GraphQL).
 
-Shared components handle fetching, PDFs, extraction, validation, storage, retries, and search. A generic adapter handles ordinary pages; custom adapters handle comparison tools and unusual layouts. A single set of selectors will not reliably cover every manufacturer.
+### Fetching order & Supabase S3 media storage
 
-### Fetching order
+1. **Public structured data:** Intercept internal JSON/GraphQL APIs used by the manufacturer's SPA in background network traffic.
+2. **Rendered HTML specification tables:** Dump semantic DOM text from the target container once located by the visual navigator.
+3. **Direct Supabase S3 media streaming (`vehicle-media/raw/`):** 
+   - When the navigator identifies and accesses the interior media gallery or 360-viewer, Playwright captures high-resolution cabin and seating photo URLs.
+   - The pipeline streams these full-resolution images directly into Supabase Storage (S3-compatible bucket **`vehicle-media`**) under the path:
+     ```text
+     vehicle-media/raw/{manufacturer}/{model}/{model_year}/{timestamp}_{image_hash}.jpg
+     ```
+   - Public CDN URLs are linked to the staged payload in `staging_scrapes` before physical feature verification.
+4. **Official brochures and specification PDFs:** Download official PDF guides and pass pages directly to Gemini multimodal document parsing.
+5. **Targeted online search fallback:** Bounded search queries for remaining unverified gaps.
 
-1. Public structured data used by the manufacturer's website, where available.
-2. HTML specification tables and embedded data.
-3. Playwright for pages requiring JavaScript or trim selection.
-4. Official brochures, specification PDFs, and package guides.
-5. Online search for remaining gaps.
+Preserve table headings, trim columns, availability icons, package footnotes, and PDF page numbers. Collect complete relevant sections before filtering; avoid premature keyword filters that could miss descriptions such as "ventilated front cushions" or package-only details.
 
-Preserve table headings, trim columns, availability icons, package footnotes, and PDF page numbers. Collect complete relevant sections before filtering; the current seat-keyword filter could miss descriptions such as "ventilated front cushions" or package-only details.
+### Two-stage physical vision inspection subsystem
+
+For fine-grained physical seating features that are frequently omitted or ambiguously phrased in marketing brochures (e.g. 2-way vs 4-way circular lumbar disks, power switchpack levers, seat memory buttons):
+
+1. **Stage 1 (Localization & Crop):** Run open-vocabulary localization (YOLO-World / Gemini spatial grounding) on the raw cabin photos stored in `vehicle-media/raw/` to locate the driver and passenger seat control switchpacks. Crop the region with 15% contextual padding and upload to Supabase Storage (`vehicle-media/crops/`).
+2. **Stage 2 (Micro-Prompt Multimodal Inspection):** Pass the sharp crop to Gemini 2.5 Flash with feature-specific micro-prompts (`dr_lumbar`, `dr_recline`, `dr_memory`, `dr_cush_ext`) to extract definitive codes (`4WAY`, `PWR`, `MAN`) backed by visual evidence links.
 
 ### Gemini extraction
 
 - Process evidence grouped by vehicle configuration and relevant feature section.
 - Supply field definitions, allowed codes, source IDs, and vehicle identity.
-- Require a value, availability, evidence reference, and exact supporting excerpt.
+- Require a value, availability, evidence reference, and exact supporting excerpt (or image crop URL).
 - Extract vehicle identity from evidence; never guess model year or powertrain.
 - Keep the Gemini model configurable and record the model and prompt version.
 
@@ -70,7 +89,7 @@ For missing fields, search using manufacturer, model, year, market, trim, and fe
 
 Use Gemini Google Search grounding to discover sources and obtain citation metadata. Fetch the cited pages and validate their evidence before accepting facts. Keep discovery and extraction as separate steps.
 
-Default to three search queries per configuration and missing-feature group, fetching up to five relevant pages per query. Cache repeated searches and record unresolved gaps when the limit is reached.
+Default to three search queries per configuration and missing-feature group, fetching up to five relevant pages per query. Batch missing fields into a single search request per trim to conserve quota, cache repeated searches, and record unresolved gaps when the limit is reached.
 
 Reference: [Google Search grounding documentation](https://ai.google.dev/gemini-api/docs/google-search).
 
@@ -84,22 +103,44 @@ Fix the current missing-data behavior first. The extraction prompt and schema cu
 | --- | --- |
 | Feature value | `PWR`, `MAN`, `4WAY`, numeric value |
 | Availability | Standard, optional, unavailable, not applicable, unknown |
-| Evidence status | Official source, third-party source, conflict, unverified |
+| Evidence status | Official source, third-party source, visual proof, conflict, unverified |
 
-An optional feature must retain its package conditions. Unknown must never become unavailable merely because a page omits it.
+- **Unavailable:** Explicitly stated as unavailable or absent in the source (e.g., "-" on a spec grid or "Not Available").
+- **Unknown:** Omitted or unmentioned in the source document. Unknown must never become unavailable merely because a page omits it.
+- **Optional:** Must retain its package or standalone option conditions.
 
-### Field-level evidence
+### Field-level evidence via JSONB Provenance Mapping
 
-Use these logical records in Supabase:
+To avoid doubling the table schema (which would bloat the table from 68 to 140+ sparse columns), store all field-level audit provenance inside a dedicated `provenance` column of type `JSONB` directly on the `fcri_features` table:
 
-- **Collection runs:** requested scope, progress, failures, costs, and timestamps.
-- **Vehicle configurations:** manufacturer, market, year, model, trim, powertrain, drivetrain, and configuration distinctions.
-- **Source documents:** original/final URL, publisher, source category, retrieval date, snapshot location, and content hash.
-- **Feature observations:** field, raw and normalized value, availability, package conditions, configuration, source ID, quote, and page/table location.
+```json
+{
+  "dr_lumbar": {
+    "quote": "8-way power-adjustable driver's seat with 4-way power lumbar support",
+    "source_url": "https://toyota.com/camry/features",
+    "source_type": "official_html",
+    "visual_proof_url": "https://ibvndcezfnclqffutqra.supabase.co/storage/v1/object/public/vehicle-media/crops/camry_lumbar.jpg",
+    "retrieved_at": "2026-09-24T10:00:00Z",
+    "status": "official"
+  },
+  "dr_recline": {
+    "quote": "Power vertical toggle switch with backrest icon",
+    "source_url": "https://toyota.com/camry/features",
+    "source_type": "visual_switchpack_crop",
+    "visual_proof_url": "https://ibvndcezfnclqffutqra.supabase.co/storage/v1/object/public/vehicle-media/crops/camry_recline.jpg",
+    "retrieved_at": "2026-09-24T10:00:00Z",
+    "status": "visual_proof"
+  }
+}
+```
 
-Maintain `fcri_features` as the dashboard's published projection. Preserve observations separately so conflicting or historical evidence is not overwritten.
+Benefits of the JSONB Provenance Architecture:
+- **Zero Schema Bloat:** The `fcri_features` table retains its canonical 68 feature columns plus exactly one `JSONB` column (`provenance`), keeping the column count at 69 rather than 140+.
+- **Instant Frontend Tooltips:** The React dashboard can look up hoverable source citations and visual proof crop URLs directly via `row.provenance?.[featureKey]`, requiring zero relational joins.
+- **Indexable & Queryable:** PostgreSQL natively supports fast operators on JSONB (e.g. `provenance->'dr_lumbar'->>'quote'`) for automated validation scripts.
+- **Conflict Tracking:** If third-party sources or visual evidence conflict with official text, the JSONB object preserves both under `conflicts: [...]` without altering table structure.
 
-Expand the current uniqueness key: it omits market and configuration, which can cause different variants to overwrite each other. Represent powertrain at configuration level rather than assuming an entire page has one powertrain.
+Maintain `fcri_features` as the dashboard's published view. Expand the uniqueness composite key to include `(maker, model, my, trim, powertrain, drivetrain)` so variant combinations (e.g. FWD vs AWD) never overwrite each other.
 
 ### Publication rules
 
@@ -107,7 +148,7 @@ Expand the current uniqueness key: it omits market and configuration, which can 
 - Verify model year, market, trim, configuration, and package applicability.
 - Do not infer individual adjustment functions from "10-way power seat."
 - Do not apply one trim's features to all trims.
-- Prefer explicit, configuration-specific official evidence over third-party evidence.
+- Prefer explicit, configuration-specific official evidence and visual crop proofs over third-party text evidence.
 - Publish supported third-party facts automatically with a visible flag; no manual approval is required for these facts.
 - Preserve competing claims; unresolved conflicts receive a conflict status instead of an arbitrary winner.
 - Never replace a supported value with missing data from a failed or incomplete scrape.
@@ -121,48 +162,51 @@ Existing records remain available but receive `unverified` status until reproces
 
 Each populated feature gets a clickable source indicator:
 
-- **Official:** manufacturer evidence.
+- **Official:** manufacturer text evidence.
+- **Visual Proof:** clickable camera badge opening cropped high-res switchpack proof.
 - **Third-party:** amber badge.
 - **Conflict:** warning badge.
 - **Unknown:** no supported value found.
 
-Clicking a badge opens a panel containing the source link, excerpt, retrieval date, vehicle applicability, package conditions, and any competing claims. Third-party values stay visible without requiring approval.
+Clicking a badge opens a panel containing the source link, excerpt or crop image, retrieval date, vehicle applicability, package conditions, and any competing claims. Third-party values stay visible without requiring approval.
 
 Add filters for source category, conflicts, unknown fields, and collection date. Preserve these indicators and links in exports.
 
-### Manufacturer-neutral endpoints
+### Universal endpoints
 
-- `POST /api/collection-runs`: start collection with manufacturer, market, year, and optional model selection.
-- `GET /api/collection-runs/{id}`: progress, coverage, failures, and unresolved fields.
-- `GET /api/features/{id}/evidence`: field-level evidence and conflicts.
+- `POST /api/agent/scrape`: start autonomous visual collection with natural language prompt or structured parameters (manufacturer, model, year).
+- `GET /api/agent/jobs/{id}`: progress, visual navigation trace, coverage, failures, and unresolved fields.
+- `GET /api/features/{id}/evidence`: field-level text evidence, visual crop proofs, and conflicts.
 
-Keep `/api/features` compatible through additive metadata. Route the existing Toyota trigger through the shared pipeline.
+Keep `/api/features` compatible through additive metadata so the existing dashboard remains functional.
 
-Run collection in a separate worker using durable Supabase jobs, atomic job claiming, bounded retries, and resumable stages. Default to one active browser fetch per domain and manual collection runs during the pilot.
+Run collection in a separate worker using durable Supabase jobs, atomic job claiming, bounded retries, and resumable stages. Default to one active browser session per domain and manual collection runs during the pilot.
 
 ## 5. Implementation order and acceptance criteria
 
-### Phase 1: Evidence foundation
+### Phase 1: Evidence foundation & schema migration
 
-Implement observation storage, configuration identity, missing-data semantics, immutable snapshots, and validation. Stop discarding provenance during payload cleaning.
+Implement the single `provenance` JSONB column migration on `fcri_features`, update configuration identity (including drivetrain/powertrain composite uniqueness keys), enforce strict missing-data semantics (`unknown` vs `unavailable`), and validate schema serialization. Stop discarding provenance during payload cleaning.
 
-### Phase 2: Universal pipeline with Toyota pilot
+### Phase 2: Universal navigation with browser-use & hybrid handoff
 
-Default pilot: US market, model year 2026, Camry, RAV4, and Sienna, including all discovered trims/configurations. Keep the existing seating/interior fields, MSRP, and package conditions.
+Integrate `browser-use` connected to Gemini 2.5 Flash to handle autonomous navigation, Set-of-Marks element tagging, and interactive dropdown selection. Verify that `browser-use` steers Playwright to the specification tables across both Toyota and Honda, and seamlessly hands off the live `page` for deterministic extraction.
 
-Toyota is a validation adapter, not the architectural boundary. The shared pipeline must accept manufacturer configuration from the start.
+### Phase 3: Extraction, PDF parsing, and vision inspection
 
-### Phase 3: Search fallback and dashboard flags
+Add deterministic DOM/API table extraction upon navigation arrival, Gemini multimodal PDF specification ingestion, and automated two-stage cabin image switchpack verification.
 
-Add bounded online lookup, third-party publication with badges, evidence panels, and conflict handling.
+### Phase 4: Search fallback and dashboard flags
 
-### Phase 4: Measure quality, then add manufacturers
+Add bounded online lookup with Gemini search grounding, third-party publication with badges, evidence panels (quotes and image crops), and conflict handling.
 
-Create a manually checked reference set of at least 300 field/configuration pairs spanning standard, optional, unavailable, unknown, and conflicting cases.
+### Phase 5: Measure quality, then scale across brands
+
+Create a manually checked reference set of at least 300 field/configuration pairs spanning standard, optional, unavailable, unknown, and conflicting cases across pilot models (e.g. Camry, RAV4, Sienna, Accord, Civic).
 
 Required checks:
 
-- Every newly published fact has a source link and supporting evidence.
+- Every newly published fact has a source link and supporting evidence (quote or crop).
 - At least 98% of published values in the reference set are correct.
 - Recover at least 90% of facts documented in the reference sources.
 - No year, market, trim, or configuration mixing in the reference set.
@@ -172,13 +216,13 @@ Required checks:
 
 Report coverage separately from accuracy: how much was found, and how much of what was found is correct. Some fields, particularly seat weights, may not be publicly documented.
 
-After passing these gates, add Honda through another adapter and run the same evaluation. This verifies that the shared pipeline works beyond Toyota.
-
 ## 6. Assumptions and agreed preferences
 
-- Build for multiple manufacturers; use Toyota only as the initial pilot.
+- Build an adapter-free universal system; eliminate brand-specific scraping scripts.
+- Navigation relies on `browser-use` (Playwright + Gemini 2.5 Flash) for visual element tagging and action steering, not hardcoded CSS selectors.
+- Extraction relies on deterministic DOM tables, intercepted JSON APIs, native PDF multimodal parsing, and two-stage image switchpack crops.
 - Initial field scope is the existing seating/interior schema, vehicle identity, MSRP, and package conditions.
 - Third-party information may be published when supported by evidence, with a visible flag and clickable source details.
-- US market, 2026 model year, the three pilot models, search limits, and quality thresholds are proposed implementation defaults.
+- US market, current model years, pilot models, search limits, and quality thresholds are proposed implementation defaults.
 - Do not invent unavailable facts to increase completeness.
-- This change creates the plan document only. Application, database, and scraper changes are deferred.
+- This change updates the plan document only. Application, database, and scraper code modifications are deferred.
