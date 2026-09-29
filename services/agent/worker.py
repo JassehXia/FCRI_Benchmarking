@@ -151,14 +151,17 @@ async def scrape_vehicle_autonomous(
         domains = allowed_domains or preset.get("allowed_domains", [])
         maker_name = preset.get("name", brand)
 
-    provider = os.getenv("LLM_PROVIDER", "gemini").lower().strip()
-    if provider == "ollama":
-        from browser_use.llm.ollama.chat import ChatOllama
-        ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-        ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
-        llm = ChatOllama(
-            model=ollama_model,
-            host=ollama_url,
+    provider = os.getenv("LLM_PROVIDER", "litellm").lower().strip()
+    if provider == "litellm":
+        from browser_use.llm.openai.chat import ChatOpenAI
+        base_url = os.getenv("LITELLM_BASE_URL", "https://litellm.cloud.osu.edu/v1")
+        api_key = os.getenv("LITE_LLM_API_KEY", "").strip()
+        model_name = os.getenv("LITELLM_NAV_MODEL", os.getenv("LITELLM_MODEL", "gpt-4.1-mini-2025-04-14"))
+        llm = ChatOpenAI(
+            model=model_name,
+            base_url=base_url,
+            api_key=api_key,
+            temperature=0.0,
         )
     else:
         api_key = os.getenv("GEMINI_API_KEY")
@@ -166,7 +169,7 @@ async def scrape_vehicle_autonomous(
             raise ValueError("GEMINI_API_KEY is not configured in .env")
 
         llm = ChatGoogle(
-            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"),
             api_key=api_key,
             temperature=0.0,
         )
@@ -176,15 +179,23 @@ async def scrape_vehicle_autonomous(
         headless=True,
         allowed_domains=domains,
         keep_alive=True,
+        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        args=["--disable-blink-features=AutomationControlled"],
+        headers={
+            "Accept-Language": "en-US,en;q=0.9",
+            "Upgrade-Insecure-Requests": "1",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        },
     )
     browser_session = BrowserSession(browser_profile=browser_profile)
 
     # 2. Directed navigation prompt with strict termination criteria
     task_prompt = (
         f"Go to {start_url}. Find the {year or ''} {model} features and specifications comparison table. "
-        f"Navigate by clicking 'Features & Specs', 'Interior', or trim comparison tabs (e.g. LE, SE, XLE). "
+        f"If the specifications matrix or feature table is already visible on the current page, call done() immediately. "
+        f"Otherwise, navigate to it by clicking 'Specs', 'Features & Specs', 'Interior', or trim comparison tabs. "
         f"DO NOT click any dealer locators, inventory search, or financing buttons. "
-        f"STOP IMMEDIATELY once the vehicle specification matrix showing seating or interior features is visible on screen."
+        f"STOP and call done() IMMEDIATELY once the vehicle specification matrix showing seating or interior features is visible on screen."
     )
 
     logger.info(f"[Tier 2 Worker] Starting autonomous navigation for {brand} {model} ({year})...")

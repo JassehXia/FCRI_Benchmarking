@@ -18,34 +18,34 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 
-def parse_intent_with_ollama(target_clean: str, system_instruction: str) -> Optional[ParsedTargetIntent]:
+def parse_intent_with_litellm(target_clean: str, system_instruction: str) -> Optional[ParsedTargetIntent]:
     """
-    Parses user natural language query into ParsedTargetIntent using local Ollama (Qwen).
+    Parses user natural language query into ParsedTargetIntent using LiteLLM (GPT-4.1-mini).
     """
-    import ollama
     try:
-        base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-        model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
-        client = ollama.Client(host=base_url)
-        response = client.chat(
+        from openai import OpenAI
+        base_url = os.getenv("LITELLM_BASE_URL", "https://litellm.cloud.osu.edu/v1")
+        api_key = os.getenv("LITE_LLM_API_KEY", "").strip()
+        model = os.getenv("LITELLM_NAV_MODEL", os.getenv("LITELLM_MODEL", "gpt-4.1-mini-2025-04-14"))
+        client = OpenAI(base_url=base_url, api_key=api_key)
+        res = client.beta.chat.completions.parse(
             model=model,
             messages=[
                 {"role": "system", "content": system_instruction},
                 {"role": "user", "content": target_clean},
             ],
-            format=ParsedTargetIntent.model_json_schema(),
-            options={"temperature": 0.0},
+            response_format=ParsedTargetIntent,
+            temperature=0.0,
         )
-        content = response["message"]["content"]
-        return ParsedTargetIntent.model_validate_json(content)
+        return res.choices[0].message.parsed
     except Exception as e:
-        logger.warning(f"Ollama intent parser notice: {e}")
+        logger.warning(f"LiteLLM intent parser notice: {e}")
         return None
 
 
 def parse_target_intent(target: str) -> ParsedTargetIntent:
     """
-    Uses LLM (Ollama or Gemini) with structured output to recognize natural language intent,
+    Uses LLM (LiteLLM or Gemini) with structured output to recognize natural language intent,
     extracting manufacturer brand, vehicle model, year, and target mode (discovery vs single vehicle).
     Zero hardcoded brand or model lists.
     """
@@ -68,9 +68,9 @@ def parse_target_intent(target: str) -> ParsedTargetIntent:
         "- site_url: URL if present"
     )
 
-    provider = os.getenv("LLM_PROVIDER", "gemini").lower().strip()
-    if provider == "ollama":
-        parsed = parse_intent_with_ollama(target_clean, system_instruction)
+    provider = os.getenv("LLM_PROVIDER", "litellm").lower().strip()
+    if provider == "litellm":
+        parsed = parse_intent_with_litellm(target_clean, system_instruction)
         if parsed:
             return parsed
 
@@ -79,7 +79,7 @@ def parse_target_intent(target: str) -> ParsedTargetIntent:
         try:
             from services.interpretation import get_gemini_client
             client = get_gemini_client()
-            candidate_models = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+            candidate_models = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
             for m in candidate_models:
                 try:
                     response = client.models.generate_content(
@@ -101,12 +101,6 @@ def parse_target_intent(target: str) -> ParsedTargetIntent:
                     break
         except Exception as e:
             logger.warning(f"Gemini natural language parsing failed: {e}")
-
-    # Fallback to Ollama if Gemini was configured but failed
-    if provider != "ollama":
-        parsed = parse_intent_with_ollama(target_clean, system_instruction)
-        if parsed:
-            return parsed
 
     # Fallback heuristic if LLM is temporarily unavailable
     year = None

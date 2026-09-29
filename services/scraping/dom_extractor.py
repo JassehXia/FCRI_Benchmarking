@@ -154,7 +154,7 @@ class PlaywrightDOMHarvester:
         page: Any,
         keywords: Optional[list[str]] = None,
         max_tables: int = 15,
-        max_chars_per_table: int = 6000,
+        max_chars_per_table: int = 60000,
     ) -> list[str]:
         """
         Extracts comparison and specification tables.

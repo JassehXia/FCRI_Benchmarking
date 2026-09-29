@@ -27,10 +27,10 @@ DEFAULT_BRAND_PORTALS = {
     },
     "honda": {
         "name": "Honda",
-        "root_url": "https://automobiles.honda.com",
+        "root_url": "https://hondanews.com/en-US/honda-automobiles",
         "all_vehicles_url": "https://hondanews.com/en-US/honda-automobiles",
         "allowed_domains": ["honda.com", "automobiles.honda.com", "hondanews.com"],
-        "default_specs_path": "{model}",
+        "default_specs_path": "channels/honda-{model}",
     },
 }
 # Backward compatibility alias

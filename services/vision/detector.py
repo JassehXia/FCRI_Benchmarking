@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import io
+import os
+import base64
+import logging
 from typing import TYPE_CHECKING, Optional, Union
 from PIL import Image
 if TYPE_CHECKING:
@@ -9,6 +12,8 @@ if TYPE_CHECKING:
 from schemas.bounding_box import BoundingBox
 from schemas.vision import FeatureVisualInspection
 from services.interpretation import get_gemini_client
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_INTERIOR_CLASSES = [
     "car seat adjustment switch",
@@ -168,8 +173,45 @@ def inspect_crop_with_gemini(
         "Examine the physical buttons, switch shapes, symbols, and mechanisms carefully to answer the question."
     )
 
+    provider = os.getenv("LLM_PROVIDER", "litellm").lower().strip()
+    if provider == "litellm":
+        try:
+            from openai import OpenAI
+            base_url = os.getenv("LITELLM_BASE_URL", "https://litellm.cloud.osu.edu/v1")
+            api_key = os.getenv("LITE_LLM_API_KEY", "").strip()
+            model = os.getenv("LITELLM_MODEL", "gpt-4.1-mini-2025-04-14")
+            buffered = io.BytesIO()
+            pil_crop.save(buffered, format="JPEG")
+            img_b64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
+
+            client = OpenAI(base_url=base_url, api_key=api_key)
+            res = client.beta.chat.completions.parse(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system_instruction},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"},
+                            },
+                        ],
+                    },
+                ],
+                response_format=FeatureVisualInspection,
+                temperature=0.0,
+            )
+            if res.choices[0].message.parsed:
+                return res.choices[0].message.parsed
+        except Exception as e:
+            logger.warning(f"LiteLLM vision crop inspection notice: {e}. Falling back to Gemini...")
+
+    client = get_gemini_client()
+    vision_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model=vision_model,
         contents=[pil_crop, prompt],
         config={
             "response_mime_type": "application/json",

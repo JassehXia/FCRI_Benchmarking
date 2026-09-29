@@ -141,40 +141,41 @@ def clean_payload_agnostic_json(raw_text: Any) -> str:
         return str(raw_text).strip() if raw_text is not None else ""
 
 
-def extract_with_ollama(
+def extract_with_litellm(
     prompt_content: str,
     system_instruction: str,
 ) -> PageExtractionResponse:
     """
-    Extracts structured vehicle seating data using a local Ollama model (e.g. Qwen 2.5).
-    Enforces PageExtractionResponse JSON schema natively via llama.cpp grammar sampling.
+    Extracts structured vehicle seating data using LiteLLM OpenAI-compatible endpoint.
+    Strictly enforces PageExtractionResponse schema via client.beta.chat.completions.parse.
     """
-    import ollama
-    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
-    logger.info(f"[Ollama] Extracting vehicle specifications with model={model} at {base_url}...")
+    from openai import OpenAI
+    base_url = os.getenv("LITELLM_BASE_URL", "https://litellm.cloud.osu.edu/v1")
+    api_key = os.getenv("LITE_LLM_API_KEY", "").strip()
+    model = os.getenv("LITELLM_MODEL", "gpt-4.1-mini-2025-04-14")
+    logger.info(f"[LiteLLM] Extracting specifications with model={model} at {base_url}...")
 
-    client = ollama.Client(host=base_url)
-    schema = PageExtractionResponse.model_json_schema()
-
-    response = client.chat(
+    client = OpenAI(base_url=base_url, api_key=api_key)
+    res = client.beta.chat.completions.parse(
         model=model,
         messages=[
             {"role": "system", "content": system_instruction},
             {"role": "user", "content": prompt_content},
         ],
-        format=schema,
-        options={"temperature": 0.0},
+        response_format=PageExtractionResponse,
+        temperature=0.0,
     )
-    raw_content = response["message"]["content"]
-    return PageExtractionResponse.model_validate_json(raw_content)
+    parsed = res.choices[0].message.parsed
+    if not parsed:
+        raise ValueError("LiteLLM returned empty structured extraction.")
+    return parsed
 
 
 def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
     """
     Takes a single staging_scrapes record, extracts features via LLM,
     and inserts the normalized vehicle trim rows into fcri_features.
-    Supports local Ollama (Qwen) as well as Gemini with automatic quota fallback.
+    Supports LiteLLM (GPT-4.1 / Gemini) and direct Gemini with automatic quota fallback.
     """
     job_id = job["id"]
     source_url = job.get("source_url", "")
@@ -207,55 +208,55 @@ def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
             "   - '10-way power': 8-way power plus power lumbar (PWR).\n"
         )
 
-        provider = os.getenv("LLM_PROVIDER", "gemini").lower().strip()
+        provider = os.getenv("LLM_PROVIDER", "litellm").lower().strip()
         extraction: Optional[PageExtractionResponse] = None
 
-        if provider == "ollama":
-            extraction = extract_with_ollama(prompt_content, system_instruction)
-        else:
-            # Multi-model fallback and backoff for rate limits and daily quota caps
+        if provider == "litellm":
+            try:
+                extraction = extract_with_litellm(prompt_content, system_instruction)
+            except Exception as litellm_err:
+                logger.warning(f"LiteLLM extraction failed ({litellm_err}). Falling back to Gemini...")
+
+        if extraction is None:
+            # Multi-model fallback and backoff for rate limits and daily quota caps (Gemini)
             primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
-            candidate_models = [primary_model, "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+            candidate_models = [primary_model, "gemini-3.8-flash", "gemini-3.5-flash-lite"]
             candidate_models = list(dict.fromkeys(candidate_models))
 
             response = None
             last_exc = None
-            try:
-                client = get_gemini_client()
-                for model_candidate in candidate_models:
-                    for attempt in range(3):
-                        try:
-                            response = client.models.generate_content(
-                                model=model_candidate,
-                                contents=[prompt_content],
-                                config={
-                                    "response_mime_type": "application/json",
-                                    "response_schema": PageExtractionResponse,
-                                    "system_instruction": system_instruction,
-                                    "temperature": 0.0,
-                                },
-                            )
-                            break
-                        except Exception as exc:
-                            last_exc = exc
-                            exc_str = str(exc)
-                            if "RESOURCE_EXHAUSTED" in exc_str and "GenerateRequestsPerDay" in exc_str:
-                                break
-                            if attempt < 2:
-                                sleep_s = 15 if "429" in exc_str else (2 ** attempt + 2)
-                                time.sleep(sleep_s)
-                            else:
-                                break
-                    if response is not None:
+            client = get_gemini_client()
+            for model_candidate in candidate_models:
+                for attempt in range(3):
+                    try:
+                        response = client.models.generate_content(
+                            model=model_candidate,
+                            contents=[prompt_content],
+                            config={
+                                "response_mime_type": "application/json",
+                                "response_schema": PageExtractionResponse,
+                                "system_instruction": system_instruction,
+                                "temperature": 0.0,
+                            },
+                        )
                         break
+                    except Exception as exc:
+                        last_exc = exc
+                        exc_str = str(exc)
+                        if "RESOURCE_EXHAUSTED" in exc_str and "GenerateRequestsPerDay" in exc_str:
+                            break
+                        if attempt < 2:
+                            sleep_s = 15 if "429" in exc_str else (2 ** attempt + 2)
+                            time.sleep(sleep_s)
+                        else:
+                            break
+                if response is not None:
+                    break
 
-                if response is not None and response.parsed:
-                    extraction = response.parsed
-                elif last_exc is not None:
-                    raise last_exc
-            except Exception as gemini_err:
-                logger.warning(f"Gemini API unavailable or exhausted ({gemini_err}). Falling back to local Ollama...")
-                extraction = extract_with_ollama(prompt_content, system_instruction)
+            if response is not None and response.parsed:
+                extraction = response.parsed
+            elif last_exc is not None:
+                raise last_exc
         db_rows = extraction.to_supabase_rows(staging_id=job_id, source_url=source_url)
 
         if not db_rows:
