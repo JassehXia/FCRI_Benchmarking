@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react'
+import CollectionPanel from './CollectionPanel'
+import { CompareGrid, FeatureTable, Legend } from './Results'
+import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
+import { useEffect, useMemo, useState } from 'react'
 
-type FeatureRow = Record<string, unknown>
+type FeatureRow = Row
+const ALL = ''
+const AVAILABLE = '__available'
 const display = (value: unknown): string => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 const contains = (value: unknown, term: string) => display(value).toLowerCase().includes(term.trim().toLowerCase())
-const hasFeature = (value: unknown) => value != null && !['NA', 'N/A', 'NO', 'FALSE', '', '0', 'NONE', 'NOT AVAILABLE', '-'].includes(String(value).trim().toUpperCase())
-const featureLabel = (key: string) => {
-  const words: Record<string, string> = { dr: 'Driver', as: 'Passenger', fr: 'Front', mid: 'Middle row', rr: 'Rear row', heat: 'heated seats', avs: 'ventilation', cush: 'cushion', ext: 'extension', adj: 'adjustment', matl: 'material', ctr: 'center', hr: 'headrest', res: 'entertainment system', f: 'fold', d: 'dive' }
-  return key.split('_').map(word => words[word] ?? word).join(' ')
-}
-const isFeatureColumn = (key: string) => /^(dr_|as_|fr_|mid_|rr_)/.test(key) && !key.endsWith('_wt') || ['positions', 'optional_positions', 'trim_matl'].includes(key)
 const matchesChoice = (value: unknown, term: string, mode: Mode) => !term || (mode === 'select' ? String(value).toLowerCase() === term.toLowerCase() : contains(value, term))
 
 type SearchParams = {
@@ -44,9 +43,6 @@ export default function App() {
     year: 'select',
     grade: 'select',
   })
-  const [results, setResults] = useState<null | FeatureRow[]>(null)
-  const [searched, setSearched] = useState(false)
-
   const [rows, setRows] = useState<FeatureRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -80,11 +76,9 @@ export default function App() {
 
   function set(key: keyof SearchParams, val: string) {
     if (key === 'manufacturer') {
-      setParams(p => ({ ...p, manufacturer: val, model: '', year: '', grade: '', feature: '' }))
+      setParams(p => ({ ...p, manufacturer: val, model: '', year: '', grade: '' }))
     } else if (key === 'model') {
-      setParams(p => ({ ...p, model: val, year: '', grade: '', feature: '' }))
-    } else if (key === 'year' || key === 'grade') {
-      setParams(p => ({ ...p, [key]: val, feature: '' }))
+      setParams(p => ({ ...p, model: val, year: '', grade: '' }))
     } else {
       setParams(p => ({ ...p, [key]: val }))
     }
@@ -95,29 +89,23 @@ export default function App() {
     set(key as keyof SearchParams, '')
   }
 
-  function handleSearch() {
-    setSearched(true)
-    setResults(rows.filter(row =>
-      matchesChoice(row.maker, params.manufacturer, 'select') && matchesChoice(row.model, params.model, modes.model) &&
-      (!params.year.trim() || String(row.my) === params.year.trim()) && matchesChoice(row.trim, params.grade, modes.grade) &&
-      (!params.feature || hasFeature(row[params.feature])) && contains(Object.values(row).map(display).join(' '), params.other)
-    ))
-  }
+  // Filters apply as you change them; the feature choice only changes how results are shown.
+  const results = useMemo(() => rows.filter(row =>
+    matchesChoice(row.maker, params.manufacturer, 'select') && matchesChoice(row.model, params.model, modes.model) &&
+    (!params.year.trim() || String(row.my) === params.year.trim()) && matchesChoice(row.trim, params.grade, modes.grade) &&
+    contains(Object.values(row).map(display).join(' '), params.other)
+  ), [rows, params, modes])
 
   function handleReset() {
-    setParams({ manufacturer: 'Toyota', model: '', year: '', grade: '', feature: '', other: '' })
-    setResults(null)
-    setSearched(false)
+    setParams({ manufacturer: 'Toyota', model: '', year: '', grade: '', feature: ALL, other: '' })
   }
 
-  const activeFilters = Object.entries(params).filter(([, v]) => v.trim() !== '')
+  const activeFilters = Object.entries(params).filter(([k, v]) => v.trim() !== '' && k !== 'feature')
   const options = (key: string, source = rows) => [...new Set(source.map(row => row[key]).filter(value => value != null).map(String))].sort()
   const manufacturerRows = rows.filter(row => matchesChoice(row.maker, params.manufacturer, 'select'))
   const modelOptions = options('model', manufacturerRows)
   const gradeOptions = options('trim', manufacturerRows.filter(row => matchesChoice(row.model, params.model, modes.model)))
-
-  const featureRows = manufacturerRows.filter(row => matchesChoice(row.model, params.model, modes.model) && (!params.year || String(row.my) === params.year) && matchesChoice(row.trim, params.grade, modes.grade))
-  const featureOptions = [...new Set(featureRows.flatMap(row => Object.keys(row).filter(key => isFeatureColumn(key) && hasFeature(row[key]))))].sort((a, b) => featureLabel(a).localeCompare(featureLabel(b)))
+  const fields = [...new Set(rows.flatMap(row => Object.keys(row).filter(isFeatureKey)))]
 
   return (
     <div className="min-h-screen" style={{ background: 'transparent' }}>
@@ -140,7 +128,7 @@ export default function App() {
         <span className="text-xs" style={{ color: '#bbb', fontFamily: 'var(--font-mono)' }}>v1.0</span>
       </header>
 
-      <main className="max-w-5xl mx-auto px-8 py-12">
+      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-12">
         {/* TITLE */}
         <div className="mb-10 text-center">
           <h1
@@ -150,10 +138,11 @@ export default function App() {
             HONDA
           </h1>
           <p className="text-sm max-w-md mx-auto" style={{ color: '#888' }}>
-            Fill in any combination of fields below. Leave others blank to match all values.
+            Narrow down the vehicles, then pick one feature to compare it across trims — or see every feature side by side.
           </p>
         </div>
 
+        <CollectionPanel onComplete={({ brand, model, year }) => { setReload(v => v + 1); setParams(p => ({ ...p, manufacturer: brand, model, year, grade: '', other: '' })) }} />
         {/* Card */}
         <div
           style={{
@@ -169,7 +158,7 @@ export default function App() {
 
             <Field label="Manufacturer">
               <select aria-label="Manufacturer" value={params.manufacturer} onChange={e => set('manufacturer', e.target.value)} style={controlStyle}>
-                <option value="Toyota">Toyota</option>
+                <option value="">All manufacturers</option>{[...new Set(["Toyota", ...options("maker")])].map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </Field>
 
@@ -207,12 +196,17 @@ export default function App() {
             </Field>
 
             <Field label="Feature">
-              <select aria-label="Feature" value={params.feature} onChange={e => set('feature', e.target.value)} disabled={loading || !!error || featureOptions.length === 0} style={controlStyle}>
-                <option value="">{loading ? 'Loading features…' : featureOptions.length ? '— any feature —' : 'No features available'}</option>
-                {featureOptions.map(key => <option key={key} value={key}>{featureLabel(key)} ({key})</option>)}
+              <select aria-label="Feature" value={params.feature} onChange={e => set('feature', e.target.value)} disabled={loading || !!error} style={controlStyle}>
+                <option value={ALL}>All features — compare side by side</option>
+                <option value={AVAILABLE}>Available features only — hide what no trim has</option>
+                {GROUPS.map(group => {
+                  const keys = fields.filter(group.match)
+                  return keys.length ? <optgroup key={group.title} label={group.title}>
+                    {keys.map(key => <option key={key} value={key}>{fullLabel(key)}</option>)}
+                  </optgroup> : null
+                })}
               </select>
             </Field>
-            <p className="text-xs text-neutral-500">Features reflect the selected model, year, and trim. Select one to find vehicles where it is available.</p>
 
             <Field label="Other">
               <input type="text" placeholder="Any additional filter…" value={params.other} onChange={e => set('other', e.target.value)} style={controlStyle} />
@@ -228,65 +222,35 @@ export default function App() {
                   className="text-xs px-3 py-1"
                   style={{ background: 'var(--accent)', color: 'var(--background)', fontFamily: 'var(--font-mono)', borderRadius: '999px' }}
                 >
-                  {k}={k === 'feature' ? featureLabel(v) : v}
+                  {k}={v}
                 </span>
               ))}
             </div>
           )}
 
           {/* Actions */}
-          <div className="px-8 pb-8 pt-2 flex items-center gap-3">
-            <button
-              disabled={loading || !!error}
-              onClick={handleSearch}
-              className="flex-1 py-3 text-sm font-medium tracking-wide transition-all hover:opacity-90 active:scale-[0.99]"
-              style={{ background: '#111', color: '#fff', borderRadius: '12px', letterSpacing: '0.05em' }}
-            >
-              {loading ? 'Loading database…' : 'Search Database'}
+          {activeFilters.length > 0 && <div className="px-8 pb-6">
+            <button onClick={handleReset} className="px-5 py-2 text-sm font-medium transition-opacity hover:opacity-60" style={{ background: '#f0f0f0', color: '#444', borderRadius: '12px' }}>
+              Clear filters
             </button>
-            {searched && (
-              <button
-                onClick={handleReset}
-                className="px-5 py-3 text-sm font-medium transition-opacity hover:opacity-60"
-                style={{ background: '#f0f0f0', color: '#444', borderRadius: '12px' }}
-              >
-                Reset
-              </button>
-            )}
-          </div>
+          </div>}
         </div>
 
         {error && <div role="alert" className="mt-6 text-red-700">{error} <button className="underline" onClick={() => setReload(v => v + 1)}>Retry</button></div>}
-        {!loading && !error && <p role="status" className="mt-4 text-sm text-neutral-500">{rows.length} vehicle records loaded.</p>}
+        {loading && !error && <p role="status" className="mt-6 text-sm text-neutral-500">Loading vehicle records…</p>}
         {/* Results */}
-        {searched && results !== null && (
-          <div className="mt-6">
-            {results.length === 0 ? (
-              <div
-                className="p-6 text-center text-sm"
-                style={{ borderRadius: '16px', color: '#999', background: 'rgba(255,255,255,0.88)', backdropFilter: 'blur(16px)', boxShadow: '0 2px 16px rgba(0,0,0,0.05)' }}
-              >
-                No matching vehicle records found.
-              </div>
-            ) : (
-              <div
-                className="p-8"
-                style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.88)', backdropFilter: 'blur(16px)', boxShadow: '0 2px 24px rgba(0,0,0,0.06)' }}
-              >
-                <p className="text-sm mb-5">{results.length} matching vehicle records</p>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
-                    <thead><tr>{['Manufacturer', 'Model', 'Year', 'Trim', 'Details'].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
-                    <tbody>{results.map((row, index) => <tr key={String(row.id ?? index)} className="border-t border-neutral-200 align-top">
-                      {['maker', 'model', 'my', 'trim'].map(key => <td key={key} className="p-2">{display(row[key])}</td>)}
-                      <td className="p-2"><details><summary className="cursor-pointer">View features</summary>
-                        <dl className="mt-3 min-w-64">{Object.entries(row).filter(([, value]) => value != null).map(([key, value]) => <div key={key} className="mb-2"><dt className="font-semibold">{key.replace(/_/g, ' ')}</dt><dd className="break-words whitespace-pre-wrap">{display(value)}</dd></div>)}</dl>
-                      </details></td>
-                    </tr>)}</tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+        {!loading && !error && (
+          <div className="mt-6 p-6 sm:p-8" style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(16px)', boxShadow: '0 2px 24px rgba(0,0,0,0.06)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <p className="text-sm"><span className="font-semibold">{results.length}</span> of {rows.length} trims match
+                {params.feature && params.feature !== AVAILABLE && <> · showing <span className="font-semibold">{fullLabel(params.feature)}</span></>}</p>
+              <Legend />
+            </div>
+            {results.length === 0
+              ? <p className="text-sm text-neutral-500">No vehicle records match these filters.</p>
+              : params.feature && params.feature !== AVAILABLE
+                ? <FeatureTable rows={results} field={params.feature} />
+                : <CompareGrid rows={results} fields={fields} availableOnly={params.feature === AVAILABLE} />}
           </div>
         )}
       </main>

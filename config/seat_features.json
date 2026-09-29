@@ -1,0 +1,808 @@
+{
+  "msrp": {
+    "meaning": "Base vehicle MSRP numeric value in USD",
+    "source_schema_description": "Base vehicle MSRP numeric value in USD",
+    "search_terms": [
+      "Base vehicle MSRP numeric value in USD",
+      "msrp"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "positions": {
+    "meaning": "Positions",
+    "source_schema_description": "Positions | Common codes: ['4', '5', '6', '7', '8']",
+    "search_terms": [
+      "Positions",
+      "positions"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "optional_positions": {
+    "meaning": "Optional Positions",
+    "source_schema_description": "Optional Positions | Common codes: ['5', '6', '7', '8', '9']",
+    "search_terms": [
+      "Optional Positions",
+      "optional positions"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_recline": {
+    "meaning": "driver seat backrest angle adjustment",
+    "source_schema_description": "DR Recline | Common codes: ['MAN', 'PWR']",
+    "search_terms": [
+      "driver seat backrest angle adjustment",
+      "dr recline"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_slide": {
+    "meaning": "driver fore-aft seat movement / longitudinal adjustment",
+    "source_schema_description": "DR Slide | Common codes: ['MAN', 'PWR']",
+    "search_terms": [
+      "driver fore-aft seat movement / longitudinal adjustment",
+      "dr slide"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_height": {
+    "meaning": "driver seat vertical height adjustment",
+    "source_schema_description": "DR Height | Common codes: ['MAN', 'NA', 'PWR']",
+    "search_terms": [
+      "driver seat vertical height adjustment",
+      "dr height"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_tilt": {
+    "meaning": "driver seat cushion angle adjustment",
+    "source_schema_description": "DR Tilt | Common codes: ['NA', 'PWR']",
+    "search_terms": [
+      "driver seat cushion angle adjustment",
+      "dr tilt"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_lumbar": {
+    "meaning": "driver adjustable lower-back support; lumbar support",
+    "source_schema_description": "DR Lumbar | Common codes: ['2WAY', '4WAY', 'NA', 'OPTION']",
+    "search_terms": [
+      "driver adjustable lower-back support; lumbar support",
+      "dr lumbar"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_cush_ext": {
+    "meaning": "driver extendable cushion / thigh support extension",
+    "source_schema_description": "DR Cush Ext | Common codes: ['MAN', 'NA', 'O', 'OPTION', 'PWR']",
+    "search_terms": [
+      "driver extendable cushion / thigh support extension",
+      "dr cush ext"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_bolster_adj": {
+    "meaning": "driver adjustable side bolsters / lateral support",
+    "source_schema_description": "DR Bolster Adj | Common codes: ['NA', 'O', 'OPTION', 'PWR']",
+    "search_terms": [
+      "driver adjustable side bolsters / lateral support",
+      "dr bolster adj"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_memory": {
+    "meaning": "driver saved seat position / memory seating",
+    "source_schema_description": "DR Memory | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "driver saved seat position / memory seating",
+      "dr memory"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_memory_position_count": {
+    "meaning": "driver number of saved seat position presets",
+    "source_schema_description": "DR Memory (Position Count) | Common codes: ['10', '2', '3', '6', '8']",
+    "search_terms": [
+      "driver number of saved seat position presets",
+      "dr memory position count"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_massage": {
+    "meaning": "driver seat massage function",
+    "source_schema_description": "DR Massage | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "driver seat massage function",
+      "dr massage"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_other": {
+    "meaning": "driver other explicitly documented seat features",
+    "source_schema_description": "DR Other | Common codes: ['2 driver profiles with key for memory seating, no limit on driver profiles overall', '2-TONE W/ RED STITCH', '20WAY PWR, 4WAY PWR HEADREST', '24way PWR, USB C, AS Seat Movable via Touchscreen', '2WAY Headrest']",
+    "search_terms": [
+      "driver other explicitly documented seat features",
+      "dr other"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "dr_wt": {
+    "meaning": "driver seat or row weight, not vehicle curb weight",
+    "source_schema_description": "DR WT in kg (or numeric weight)",
+    "search_terms": [
+      "driver seat or row weight, not vehicle curb weight",
+      "dr wt"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_recline": {
+    "meaning": "front passenger seat backrest angle adjustment",
+    "source_schema_description": "AS Recline | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "front passenger seat backrest angle adjustment",
+      "as recline"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_slide": {
+    "meaning": "front passenger fore-aft seat movement / longitudinal adjustment",
+    "source_schema_description": "AS Slide | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "front passenger fore-aft seat movement / longitudinal adjustment",
+      "as slide"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_height": {
+    "meaning": "front passenger seat vertical height adjustment",
+    "source_schema_description": "AS Height | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "front passenger seat vertical height adjustment",
+      "as height"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_tilt": {
+    "meaning": "front passenger seat cushion angle adjustment",
+    "source_schema_description": "AS Tilt | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "front passenger seat cushion angle adjustment",
+      "as tilt"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_lumbar": {
+    "meaning": "front passenger adjustable lower-back support; lumbar support",
+    "source_schema_description": "AS Lumbar | Common codes: ['2WAY', '4WAY', 'NA', 'OPTION']",
+    "search_terms": [
+      "front passenger adjustable lower-back support; lumbar support",
+      "as lumbar"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_cush_ext": {
+    "meaning": "front passenger extendable cushion / thigh support extension",
+    "source_schema_description": "AS Cush Ext | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "front passenger extendable cushion / thigh support extension",
+      "as cush ext"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_bolster_adj": {
+    "meaning": "front passenger adjustable side bolsters / lateral support",
+    "source_schema_description": "AS Bolster Adj | Common codes: ['NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "front passenger adjustable side bolsters / lateral support",
+      "as bolster adj"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_memory": {
+    "meaning": "front passenger saved seat position / memory seating",
+    "source_schema_description": "AS Memory | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "front passenger saved seat position / memory seating",
+      "as memory"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_memory_position_count": {
+    "meaning": "front passenger number of saved seat position presets",
+    "source_schema_description": "AS Memory (Position Count) | Common codes: ['2', '3', 'NA']",
+    "search_terms": [
+      "front passenger number of saved seat position presets",
+      "as memory position count"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_massage": {
+    "meaning": "front passenger seat massage function",
+    "source_schema_description": "AS Massage | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "front passenger seat massage function",
+      "as massage"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_other": {
+    "meaning": "front passenger other explicitly documented seat features",
+    "source_schema_description": "AS Other | Common codes: ['2-TONE W/ RED STITCH', '20WAY PWR, 4WAY PWR HEADREST, ENTERTAINMENT DISPLAY', '22way PWR', '28way PWR', '2WAY Headrest']",
+    "search_terms": [
+      "front passenger other explicitly documented seat features",
+      "as other"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "as_wt": {
+    "meaning": "front passenger seat or row weight, not vehicle curb weight",
+    "source_schema_description": "AS WT in kg (or numeric weight)",
+    "search_terms": [
+      "front passenger seat or row weight, not vehicle curb weight",
+      "as wt"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "fr_heat": {
+    "meaning": "front row heated seats / seat heating",
+    "source_schema_description": "FR Heat | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "front row heated seats / seat heating",
+      "fr heat"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "fr_avs": {
+    "meaning": "front row seat ventilation / ventilated seats; do not equate heating with ventilation",
+    "source_schema_description": "FR AVS | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "front row seat ventilation / ventilated seats; do not equate heating with ventilation",
+      "fr avs"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "fr_res": {
+    "meaning": "front row rear entertainment system associated with seating",
+    "source_schema_description": "FR RES | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "front row rear entertainment system associated with seating",
+      "fr res"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "fr_hr_speaker": {
+    "meaning": "front row headrest speakers",
+    "source_schema_description": "FR HR Speaker | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "front row headrest speakers",
+      "fr hr speaker"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "fr_haptics": {
+    "meaning": "front row seat vibration / haptic feedback",
+    "source_schema_description": "FR Haptics | Common codes: ['NA', 'O']",
+    "search_terms": [
+      "front row seat vibration / haptic feedback",
+      "fr haptics"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_arrangement": {
+    "meaning": "second/middle row seating layout, split bench or captain chairs",
+    "source_schema_description": "MID Arrangement | Common codes: ['40/20/40', '50/50', '60/40', 'CAPTAIN', 'Captain']",
+    "search_terms": [
+      "second/middle row seating layout, split bench or captain chairs",
+      "mid arrangement"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_option_arrangement": {
+    "meaning": "second/middle row optional seating layout",
+    "source_schema_description": "MID Option Arrangement | Common codes: ['35/30/35', '40/20/40', '60/40', 'BENCH', 'CAPTAIN']",
+    "search_terms": [
+      "second/middle row optional seating layout",
+      "mid option arrangement"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_recline": {
+    "meaning": "second/middle row seat backrest angle adjustment",
+    "source_schema_description": "MID Recline | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "second/middle row seat backrest angle adjustment",
+      "mid recline"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_slide": {
+    "meaning": "second/middle row fore-aft seat movement / longitudinal adjustment",
+    "source_schema_description": "MID Slide | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "second/middle row fore-aft seat movement / longitudinal adjustment",
+      "mid slide"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_f_d": {
+    "meaning": "second/middle row fold-down seat mechanism",
+    "source_schema_description": "MID F/D | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "second/middle row fold-down seat mechanism",
+      "mid f d"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_walk_in": {
+    "meaning": "second/middle row seat movement for entry to the next row",
+    "source_schema_description": "MID Walk-In | Common codes: ['MAN', 'NA', 'OPTION', 'PWR ONE TOUCH', 'PWR ONE TOUCH+MAN TUMBLE']",
+    "search_terms": [
+      "second/middle row seat movement for entry to the next row",
+      "mid walk in"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_walk_in_type": {
+    "meaning": "second/middle row fold/slide/tumble entry mechanism",
+    "source_schema_description": "MID Walk-In Type | Common codes: ['FOLD/SLIDE', 'FOLD/TUMBLE', 'NA', 'SLIDE', 'TIP']",
+    "search_terms": [
+      "second/middle row fold/slide/tumble entry mechanism",
+      "mid walk in type"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_row_removable": {
+    "meaning": "second/middle row removable entire seating row",
+    "source_schema_description": "MID ROW Removable | Common codes: ['NA', 'O', 'STOW N GO']",
+    "search_terms": [
+      "second/middle row removable entire seating row",
+      "mid row removable"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_ctr_removable": {
+    "meaning": "second/middle row removable center seat",
+    "source_schema_description": "MID CTR Removable | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "second/middle row removable center seat",
+      "mid ctr removable"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_remote_fold": {
+    "meaning": "second/middle row remote seat folding control",
+    "source_schema_description": "MID Remote Fold | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "second/middle row remote seat folding control",
+      "mid remote fold"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_remote_raise": {
+    "meaning": "second/middle row remote seat return/raising control",
+    "source_schema_description": "MID Remote Raise | Common codes: ['NA', 'PWR']",
+    "search_terms": [
+      "second/middle row remote seat return/raising control",
+      "mid remote raise"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_heat": {
+    "meaning": "second/middle row heated seats / seat heating",
+    "source_schema_description": "MID Heat | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "second/middle row heated seats / seat heating",
+      "mid heat"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_avs": {
+    "meaning": "second/middle row seat ventilation / ventilated seats; do not equate heating with ventilation",
+    "source_schema_description": "MID AVS | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "second/middle row seat ventilation / ventilated seats; do not equate heating with ventilation",
+      "mid avs"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_massage": {
+    "meaning": "second/middle row seat massage function",
+    "source_schema_description": "MID Massage | Common codes: ['AN', 'NA', 'O', 'OPTION']",
+    "search_terms": [
+      "second/middle row seat massage function",
+      "mid massage"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_zero_g": {
+    "meaning": "second/middle row zero-gravity reclining seat function",
+    "source_schema_description": "MID ZERO-G | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "second/middle row zero-gravity reclining seat function",
+      "mid zero g"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_ottoman": {
+    "meaning": "second/middle row extendable legrest / ottoman",
+    "source_schema_description": "MID Ottoman | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "second/middle row extendable legrest / ottoman",
+      "mid ottoman"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_other": {
+    "meaning": "second/middle row other explicitly documented seat features",
+    "source_schema_description": "MID Other | Common codes: ['16WAY', '3P Option; ARMREST', '4W Head Rest', '4W Head Rest, 4W Lumbar, Shoulder Support, Bolster Adj, headrest Pillow, headrest Speaker', '60 FOLD/SLIDE, 40 TIP/SLIDE']",
+    "search_terms": [
+      "second/middle row other explicitly documented seat features",
+      "mid other"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "mid_row_wt": {
+    "meaning": "second/middle row MID ROW WT in kg (or numeric weight)",
+    "source_schema_description": "MID ROW WT in kg (or numeric weight)",
+    "search_terms": [
+      "second/middle row MID ROW WT in kg (or numeric weight)",
+      "mid row wt"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_arrangement": {
+    "meaning": "third/rear row seating layout, split bench or captain chairs",
+    "source_schema_description": "RR Arrangement | Common codes: ['40/20/40', '50/50', '60/40', 'NA']",
+    "search_terms": [
+      "third/rear row seating layout, split bench or captain chairs",
+      "rr arrangement"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_passengers": {
+    "meaning": "third/rear row number of passengers in the row",
+    "source_schema_description": "RR Passengers | Common codes: ['2', '3', 'NA']",
+    "search_terms": [
+      "third/rear row number of passengers in the row",
+      "rr passengers"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_recline": {
+    "meaning": "third/rear row seat backrest angle adjustment",
+    "source_schema_description": "RR Recline | Common codes: ['MAN', 'NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "third/rear row seat backrest angle adjustment",
+      "rr recline"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_remote_fold": {
+    "meaning": "third/rear row remote seat folding control",
+    "source_schema_description": "RR Remote Fold | Common codes: ['NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "third/rear row remote seat folding control",
+      "rr remote fold"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_remote_raise": {
+    "meaning": "third/rear row remote seat return/raising control",
+    "source_schema_description": "RR Remote Raise | Common codes: ['NA', 'OPTION', 'PWR']",
+    "search_terms": [
+      "third/rear row remote seat return/raising control",
+      "rr remote raise"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_heat": {
+    "meaning": "third/rear row heated seats / seat heating",
+    "source_schema_description": "RR Heat | Common codes: ['NA', 'O', 'OPTION']",
+    "search_terms": [
+      "third/rear row heated seats / seat heating",
+      "rr heat"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_avs": {
+    "meaning": "third/rear row seat ventilation / ventilated seats; do not equate heating with ventilation",
+    "source_schema_description": "RR AVS | Common codes: ['NA']",
+    "search_terms": [
+      "third/rear row seat ventilation / ventilated seats; do not equate heating with ventilation",
+      "rr avs"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_massage": {
+    "meaning": "third/rear row seat massage function",
+    "source_schema_description": "RR Massage | Common codes: ['NA']",
+    "search_terms": [
+      "third/rear row seat massage function",
+      "rr massage"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_other": {
+    "meaning": "third/rear row other explicitly documented seat features",
+    "source_schema_description": "RR Other | Common codes: ['2/3 Row Sync. Fold, Fold Down by 2nd Row Switch', '60/40 OPTION', 'Controls in roof console and side lining  for folding', 'Cushion Collapse', 'MAN SLIDE']",
+    "search_terms": [
+      "third/rear row other explicitly documented seat features",
+      "rr other"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "rr_row_wt": {
+    "meaning": "third/rear row RR ROW WT in kg (or numeric weight)",
+    "source_schema_description": "RR ROW WT in kg (or numeric weight)",
+    "search_terms": [
+      "third/rear row RR ROW WT in kg (or numeric weight)",
+      "rr row wt"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "trim_matl": {
+    "meaning": "Trim Mat'l",
+    "source_schema_description": "Trim Mat'l | Common codes: ['?', 'BIO PVC', 'CHROME FREE LTHR', 'CLOTH', 'CLOTH (LEATHER OPTION)']",
+    "search_terms": [
+      "Trim Mat'l",
+      "trim matl"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  },
+  "total_weight": {
+    "meaning": "Total Weight in kg (or numeric weight)",
+    "source_schema_description": "Total Weight in kg (or numeric weight)",
+    "search_terms": [
+      "Total Weight in kg (or numeric weight)",
+      "total weight"
+    ],
+    "rules": [
+      "Match exact year, US market, trim and powertrain. Preserve optional package conditions.",
+      "Never infer adjustment functions or counts from total seat-way count. Missing evidence is NA, not proof of absence.",
+      "A manual describing equipment if equipped does not prove trim availability."
+    ]
+  }
+}
