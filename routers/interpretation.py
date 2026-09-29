@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from db import supabase
-from services.interpretation_service import interpret_staging_entry
+from services.interpretation import interpret_staging_entry
+
 
 router = APIRouter(
     prefix="/api/interpretation",

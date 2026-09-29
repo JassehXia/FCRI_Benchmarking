@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 
 from schemas.bounding_box import BoundingBox
 from schemas.vision import FeatureVisualInspection
-from services.interpretation_service import get_gemini_client
+from services.interpretation import get_gemini_client
 
 DEFAULT_INTERIOR_CLASSES = [
     "car seat adjustment switch",
@@ -201,7 +201,7 @@ def verify_cabin_seating_controls(
     import time
     import httpx
     import logging
-    from services.storage_service import upload_image
+    from services.storage import upload_image
 
     logger = logging.getLogger(__name__)
 
@@ -275,5 +275,3 @@ def verify_cabin_seating_controls(
         if raise_on_error:
             raise RuntimeError(err_msg) from e
         return {"status": "error", "error": err_msg, "verified": False}
-
-

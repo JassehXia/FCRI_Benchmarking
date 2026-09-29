@@ -1,3 +1,7 @@
+"""
+Supabase S3 Storage Service: Uploading, Streaming, and CDN Retrieval.
+"""
+
 import io
 from pathlib import Path
 from typing import Union, Optional
@@ -24,7 +28,6 @@ def ensure_bucket_exists(bucket_name: str = DEFAULT_BUCKET, public: bool = True)
         )
         return {"status": "created", "bucket": bucket_name, "detail": str(res)}
     except Exception as e:
-        # If already exists or error, handle gracefully
         if "already exists" in str(e).lower():
             return {"status": "exists", "bucket": bucket_name}
         raise e
@@ -121,4 +124,3 @@ def upload_from_url(
         content_type=detected_content_type,
         upsert=upsert,
     )
-

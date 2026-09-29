@@ -1,3 +1,7 @@
+"""
+Staging Database Utilities for Raw Scrape Payload Persistence.
+"""
+
 from db import supabase
 
 
@@ -7,6 +11,9 @@ def insert_staging_scrape(
     raw_html: str,
     target_label: str,
 ):
+    """
+    Inserts a newly scraped raw web payload into Supabase staging_scrapes table.
+    """
     data = {
         "source_url": source_url,
         "raw_text_payload": raw_text,

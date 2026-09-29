@@ -163,7 +163,6 @@ def discover_configurations(page: Page, model_slug: str) -> list[dict]:
     return list(unique.values())
 
 
-
 def read_columns(page: Page) -> list[dict]:
     return page.locator(".vehicle-bar-item-container").evaluate_all(
         r"""

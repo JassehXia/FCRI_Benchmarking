@@ -11,8 +11,8 @@ from schemas.vision import (
     VisualInspectionResponse,
 )
 from schemas.bounding_box import BoundingBox
-from services.storage_service import upload_image, get_public_url, download_image
-from services.vision_service import (
+from services.storage import upload_image, get_public_url, download_image
+from services.vision import (
     detect_interior_components,
     crop_region,
     inspect_crop_with_gemini,

@@ -3,7 +3,8 @@ import json
 from fastapi import APIRouter, HTTPException
 
 from db import supabase
-from services.toyota_scraper import scrape_all_toyota_models
+from services.scraping import scrape_all_toyota_models
+
 
 
 router = APIRouter(

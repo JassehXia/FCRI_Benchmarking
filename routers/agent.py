@@ -10,12 +10,14 @@ from schemas.agent import (
     DiscoverRosterResponse,
     DiscoveredVehicleItem,
 )
-from services.agent_scraper_service import (
+from services.agent import (
     discover_manufacturer_roster,
     run_autonomous_pipeline,
     scrape_vehicle_autonomous,
     parse_target_intent,
 )
+
+
 
 router = APIRouter(
     prefix="/api/agent",
