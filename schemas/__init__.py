@@ -12,13 +12,7 @@ from schemas.vision import (
     CropAndUploadResponse,
     VisualInspectionResponse,
 )
-from schemas.agent import (
-    ParsedTargetIntent,
-    ScrapeAgentRequest,
-    DiscoverRosterRequest,
-    DiscoveredVehicleItem,
-    DiscoverRosterResponse,
-)
+from schemas.agent import CollectionRequest
 
 __all__ = [
     "ScrapePayload",
@@ -31,9 +25,5 @@ __all__ = [
     "DetectionResponse",
     "CropAndUploadResponse",
     "VisualInspectionResponse",
-    "ParsedTargetIntent",
-    "ScrapeAgentRequest",
-    "DiscoverRosterRequest",
-    "DiscoveredVehicleItem",
-    "DiscoverRosterResponse",
+    "CollectionRequest",
 ]

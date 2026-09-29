@@ -1,0 +1,410 @@
+"""Seat benchmark collection for one vehicle and model year.
+
+1. Find official pages   re-open the pages a previous run used, else the browser agent navigates
+2. Read tables           code reads every trim's standard / option / not-available cell
+3. Understand rows       the LLM explains each seat row once; code applies it to every trim
+4. Web search            one agent pass for fields still missing; facts need exact quotes
+5. Settle and save       NA when the car doesn't have it, ERR when no source says; upsert fcri_features
+Progress is written to staging_scrapes after every stage, so the dashboard can follow along.
+"""
+import asyncio
+import logging
+import re
+import time
+
+from db import supabase
+from services import browsing, web_search
+from services.interpret import extract_facts, identify_columns, identify_trims, interpret_rows
+from services.page_capture import cell_status, seat_text
+from services.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_RESEARCHED, NUMERIC,
+                                  SECOND_ROW, THIRD_ROW, seat_rows)
+from services.validation_service import official
+
+logger = logging.getLogger(__name__)
+DRIVES = [(r'front[- ]wheel drive|\bfwd\b', 'FWD'), (r'all[- ]wheel drive|\bawd\b', 'AWD'),
+          (r'rear[- ]wheel drive|\brwd\b', 'RWD'), (r'four[- ]wheel drive|\b4wd\b|\b4x4\b', '4WD'), (r'\b2wd\b|\b4x2\b', '2WD')]
+
+
+class Run:
+    def __init__(self, run_id, request):
+        self.id, self.request = run_id, request
+        self.started = time.monotonic()
+        self.deadline = self.started + request['total_timeout']
+        self.data = {'request': request, 'phase': 'starting', 'steps': 0, 'elapsed_seconds': 0, 'sources': {},
+                     'route': {}, 'configurations': [], 'results': [], 'limitations': []}
+        self.vehicle = f"{request['years'][0]} {request['brand']} {request['model']}"
+
+    def left(self):
+        return self.deadline - time.monotonic()
+
+    def limit(self, message):
+        if message not in self.data['limitations']:
+            logger.warning('Run %s: %s', self.id, message)
+            self.data['limitations'].append(message)
+
+    async def save(self, status='processing'):
+        self.data['elapsed_seconds'] = round(time.monotonic() - self.started)
+        payload = {'raw_text_payload': self.data, 'status': status}
+        await asyncio.to_thread(lambda: supabase.table('staging_scrapes').update(payload).eq('id', self.id).execute())
+
+    async def phase(self, text):
+        self.data['phase'] = text
+        logger.info('Run %s: %s (%ss)', self.id, text, round(time.monotonic() - self.started))
+        await self.save()
+
+    async def step(self):
+        self.data['steps'] += 1
+        await self.save()
+
+
+def saved_route(request):
+    """Page URLs from the latest earlier run for the same vehicle, year and site."""
+    rows = (supabase.table('staging_scrapes')
+            .select('id,route:raw_text_payload->route,old:raw_text_payload->request')
+            .eq('target_label', f"AGENT {request['brand']} {request['model']}")
+            .in_('status', ['success', 'partial']).order('id', desc=True).limit(10).execute().data)
+    for row in rows:
+        old = row.get('old') or {}
+        route = row.get('route') or {}
+        if route.get('complete') and old.get('years') == request['years'] and old.get('site_url') == request['site_url']:
+            return route['urls']
+    return []
+
+
+def short_drive(configuration):
+    for pattern, code in DRIVES:
+        if re.search(pattern, configuration, re.I):
+            return code
+    return ''
+
+
+class Collector:
+    def __init__(self, run):
+        self.run = run
+        self.request = run.request
+        self.year = run.request['years'][0]
+        self.sources = run.data['sources']
+        self.pages = browsing.Pages(self.sources, run.request['official_domains'])
+        self.configs = {}     # key -> {'year', 'trim', 'configuration', 'label', 'pt'}
+        self.evidence = {}    # key -> field -> [evidence]
+        self.table_keys = set()  # configurations covered by an official comparison table
+        self.route_complete = False  # only a route that reached every trim is reused by later runs
+
+    # ---- 1. official pages -------------------------------------------------------------
+    async def find_official_pages(self):
+        route = saved_route(self.request) if self.request['use_saved_route'] else []
+        if route:
+            await self.run.phase('re-opening the official pages a previous run used')
+            if await browsing.open_pages(route, self.pages):
+                self.route_complete = True
+                return
+            self.run.limit('Saved pages no longer show seat tables; navigating from scratch.')
+        await self.run.phase('browser agent is finding the official seat comparison')
+        budget = max(60, min(360, self.run.left() - 240))
+        summary, self.route_complete = await browsing.run_agent(
+            browsing.navigation_task(self.request, self.run.vehicle), self.pages, 'official',
+            self.request['max_steps'], budget, self.request['official_domains'], self.run.step)
+        logger.info('Run %s navigation: %s', self.run.id, summary)
+        if not self.route_complete:
+            self.run.limit(f'The browser agent did not confirm that every trim was captured: {summary[:300]}')
+        if not any(s['grids'] for s in self.sources.values()):
+            self.run.limit(f'No official seat table captured. Agent said: {summary[:300]}')
+
+    # ---- 2 + 3. tables -------------------------------------------------------------------
+    def add_config(self, trim, configuration, pt):
+        drive = short_drive(configuration)
+        key = (trim.strip().casefold(), (drive or configuration.strip()).casefold())
+        if key not in self.configs:
+            if len(self.configs) >= self.request['max_configurations']:
+                return None
+            label = f'{trim.strip()} {drive}'.strip() if drive or not configuration.strip() else f'{trim.strip()} [{configuration.strip()}]'
+            self.configs[key] = {'year': self.year, 'trim': label, 'configuration': configuration.strip(), 'pt': pt}
+            self.evidence[key] = {}
+        elif self.configs[key]['pt'] == 'UNKNOWN':
+            self.configs[key]['pt'] = pt
+        return key
+
+    def add_evidence(self, key, field, **item):
+        self.evidence[key].setdefault(field, []).append(item)
+
+    async def read_tables(self):
+        # All tables on one comparison page share its trim columns, named in the text above the first table.
+        pages = {}
+        for sid, source in self.sources.items():
+            if source['kind'] == 'official':
+                for grid in source['grids']:
+                    pages.setdefault((sid, grid['columns']), []).append(grid)
+        if not pages:
+            return
+        await self.run.phase(f'naming the trim columns of {len(pages)} captured page(s)')
+        limiter = asyncio.Semaphore(4)
+
+        async def name(sid, grid):
+            async with limiter:
+                try:
+                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle)
+                except ValueError:  # the model occasionally returns no columns; one retry
+                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle)
+        identities = await asyncio.gather(*(name(sid, grids[0]) for (sid, _), grids in pages.items()), return_exceptions=True)
+        grids = [(sid, grid, identity) for ((sid, _), page_grids), identity in zip(pages.items(), identities) for grid in page_grids]
+
+        lines, cells = {}, []
+        for sid, grid, identity in grids:
+            if isinstance(identity, Exception):
+                self.run.limit(f'{self.sources[sid]["url"]}: could not name the table columns ({identity}).')
+                continue
+            if identity.year and identity.year != self.year:
+                self.run.limit(f'{self.sources[sid]["url"]} is for model year {identity.year}; skipped.')
+                continue
+            keys = [self.add_config(c.trim, c.configuration, identity.powertrain) for c in identity.columns]
+            self.table_keys.update(k for k in keys if k)
+            prefix = f'[{grid["section"]}] ' if grid['section'] else ''
+            for row in grid['rows']:
+                for key, column, cell in zip(keys, identity.columns, row['cells']):
+                    status = cell_status(cell)
+                    if key is None or status == 'unknown':
+                        continue
+                    text = prefix + row['label'] + (f': {cell}' if status == 'value' else '')
+                    line_id = lines.setdefault(text, f'r{len(lines) + 1}')
+                    cells.append((key, line_id, status, cell, sid, column.quote, row['label']))
+        if not lines:
+            return
+        await self.run.phase(f'LLM is explaining {len(lines)} seat rows')
+        meanings = await interpret_rows({i: t for t, i in lines.items()}, self.run.vehicle)
+        for key, line_id, status, cell, sid, column_quote, label in cells:
+            meaning = meanings.get(line_id)
+            if not meaning:
+                continue
+            values = meaning['values']
+            # "Not available" only proves absence when the row is about a single field.
+            if status == 'not_available' and len(values) != 1:
+                continue
+            availability = {'value': 'standard'}.get(status, status)
+            package = meaning['package'] or (cell if availability == 'optional' and re.search('package', cell, re.I) else None)
+            for field, value in values.items():
+                self.add_evidence(key, field, value=value, availability=availability, package=package, quote=label,
+                                  applicability_quote=f'{column_quote}: {cell}', source_id=sid, official=True)
+
+    # ---- official pages without tables -------------------------------------------------------
+    async def read_official_text(self):
+        text_pages = {sid: dict(s, excerpt=seat_text(s['text'])) for sid, s in self.sources.items()
+                      if s['kind'] == 'official' and not s['grids']}
+        if not text_pages:
+            return
+        if not self.configs:
+            await self.run.phase('LLM is listing the trims named on the official pages')
+            identity = await identify_trims(text_pages, self.run.vehicle)
+            if identity.year and identity.year != self.year:
+                self.run.limit(f'Official pages describe model year {identity.year}, not {self.year}.')
+                return
+            for column in identity.columns:
+                self.add_config(column.trim, column.configuration, identity.powertrain)
+        if self.configs:
+            await self.run.phase('LLM is reading seat facts from official page text')
+            await self.apply_facts(text_pages, [f for f in FIELDS if f not in NOT_RESEARCHED])
+
+    async def apply_facts(self, pages, fields):
+        trims = sorted({c['trim'].split(' [')[0] for c in self.configs.values()} | {c['trim'] for c in self.configs.values()})
+        facts = await extract_facts(pages, fields, self.run.vehicle, self.year, trims)
+        for fact in facts:
+            wanted = {t.casefold() for t in fact.trims}
+            for key, config in self.configs.items():
+                if 'all' not in wanted and config['trim'].casefold() not in wanted and key[0] not in wanted:
+                    continue
+                if fact.field == 'pt':
+                    if config['pt'] == 'UNKNOWN' and fact.value in ('ICE', 'FHEV', 'PHEV', 'BEV'):
+                        config['pt'] = fact.value
+                    continue
+                source = self.sources[fact.source_id]
+                self.add_evidence(key, fact.field, value=fact.value, availability=fact.availability, package=fact.package,
+                                  quote=fact.quote, applicability_quote=', '.join(fact.trims), source_id=fact.source_id,
+                                  official=source['kind'] == 'official')
+        return len(facts)
+
+    # ---- 4. web search -------------------------------------------------------------------
+    def missing_fields(self):
+        complete_table = bool(self.configs) and set(self.configs) <= self.table_keys
+        missing = set()
+        for key in self.configs:
+            known = {f for f, items in self.evidence[key].items() if items}
+            for field in FIELDS:
+                if field in known or field in NOT_RESEARCHED or (field in EQUIPMENT and complete_table):
+                    continue
+                missing.add(field)
+        if any(c['pt'] == 'UNKNOWN' for c in self.configs.values()):
+            missing.add('pt')
+        return [f for f in FIELDS + ['pt'] if f in missing]
+
+    async def web_search(self):
+        if not self.request['web_search']:
+            return 'Web search is turned off for this run.'
+        missing = self.missing_fields()
+        if not missing:
+            return ''
+        if self.run.left() < 90:
+            return 'Web search skipped: not enough of the time budget left.'
+        await self.run.phase(f'web search for {len(missing)} missing field(s)')
+        questions = [DICTIONARY[f]['meaning'] if f in DICTIONARY else 'powertrain (gasoline, hybrid, plug-in hybrid or electric)'
+                     for f in missing]
+        urls = await web_search.find_pages(self.run.vehicle, questions, self.request['official_domains'])
+        if not urls:
+            return 'Web search returned no pages.'
+        await self.run.phase(f'opening {len(urls)} web search result(s)')
+        before = set(self.sources)
+        await browsing.open_pages(urls, self.pages, kind='web', require_tables=False)
+        found = {sid: dict(self.sources[sid], excerpt=seat_text(self.sources[sid]['text']))
+                 for sid in set(self.sources) - before if str(self.year) in self.sources[sid]['text']}
+        if not found:
+            return f'None of the {len(urls)} web search results could be opened or mentioned {self.year}.'
+        await self.run.phase(f'LLM is reading {len(found)} web page(s)')
+        count = await self.apply_facts(found, missing)
+        logger.info('Run %s: web search added %s facts from %s pages', self.run.id, count, len(found))
+        return ''
+
+    # ---- 5. settle and save --------------------------------------------------------------
+    def settle(self, key, searched):
+        config = self.configs[key]
+        values, provenance, citations = {}, {}, {}
+        complete_table = key in self.table_keys
+        for field in FIELDS:
+            items = self.evidence[key].get(field, [])
+            present = [i for i in items if i['availability'] in ('standard', 'optional')]
+            if present:
+                values[field], provenance[field] = self.choose(field, present)
+                citations[field] = provenance[field]['quote']
+            elif items:
+                values[field], provenance[field] = NA, self.proof(items[0], na_reason='explicitly_unavailable')
+        rows = seat_rows(values.get('positions'))
+        for field in FIELDS:
+            if field in values:
+                continue
+            parent = DEPENDS_ON.get(field)
+            if parent and values.get(parent) == NA:
+                values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
+            elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
+                values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
+            elif field in EQUIPMENT and complete_table:
+                values[field], provenance[field] = NA, {'status': 'official', 'na_reason': 'not listed in the official feature comparison',
+                                                        'source_url': self.table_url(key)}
+            else:
+                reason = 'not_found_after_web_search' if searched and field not in NOT_RESEARCHED else 'not_published_or_not_searched'
+                values[field], provenance[field] = ERR, {'status': 'not_found', 'na_reason': reason}
+        for field in NUMERIC:
+            values[field] = self.number(values[field], provenance[field].get('quote', '') if field != 'msrp' else '')
+        for proof in provenance.values():
+            proof['review_status'] = 'unreviewed'
+        return {'maker': self.request['brand'].upper(), 'model': self.request['model'], 'my': str(config['year']),
+                'trim': config['trim'], 'pt': config['pt'], 'staging_id': self.run.id, 'source_url': self.table_url(key),
+                **values, 'provenance': provenance, 'verbatim_citations': citations}
+
+    def choose(self, field, present):
+        official_items = [i for i in present if i['official']]
+        chosen = official_items or present
+        standard = list(dict.fromkeys(i['value'] for i in chosen if i['availability'] == 'standard'))
+        optional = [v for v in dict.fromkeys(i['value'] for i in chosen if i['availability'] == 'optional') if v not in standard]
+        value = combine(standard, optional)
+        best = next(i for i in chosen if i['availability'] == ('standard' if standard else 'optional'))
+        proof = self.proof(best)
+        others = [i for i in present if i['official'] != best['official'] and i['value'] != best['value']]
+        if others:
+            proof['status'] = 'conflict'
+        if len(present) > 1:
+            proof['candidates'] = [self.proof(i) for i in present[:8]]
+        packages = sorted({i['package'] for i in chosen if i['package']})
+        if packages:
+            proof['package'] = '; '.join(packages)
+        return value, proof
+
+    def proof(self, item, **extra):
+        source = self.sources[item['source_id']]
+        return {'value': item['value'], 'availability': item['availability'], 'package': item['package'],
+                'quote': item['quote'], 'applicability_quote': item['applicability_quote'], 'source_url': source['url'],
+                'retrieved_at': source['retrieved_at'], 'status': 'official' if item['official'] else 'third_party', **extra}
+
+    def table_url(self, key):
+        for items in self.evidence[key].values():
+            for item in items:
+                if item['official']:
+                    return self.sources[item['source_id']]['url']
+        return self.request['site_url']
+
+    @staticmethod
+    def number(value, unit_text=''):
+        """MSRP in USD, weights in kg (converted when the source gives pounds)."""
+        match = re.search(r'\d[\d,]*(\.\d+)?', str(value or '').replace('$', ''))
+        if not match or value in (NA, ERR):
+            return None
+        number = float(match.group(0).replace(',', ''))
+        if re.search(r'\b(lbs?|pounds?)\b', f'{value} {unit_text}', re.I):
+            number = round(number * 0.45359237, 1)
+        return number
+
+    def publish(self, searched):
+        rows = []
+        for key in self.configs:
+            row = self.settle(key, searched)
+            existing = (supabase.table('fcri_features').select('*').eq('maker', row['maker']).eq('model', row['model'])
+                        .eq('my', row['my']).eq('trim', row['trim']).eq('pt', row['pt']).execute().data)
+            if existing:
+                keep_supported_values(row, existing[0])
+            supabase.table('fcri_features').upsert(row, on_conflict='maker,model,my,trim,pt').execute()
+            rows.append(row)
+        self.run.data['results'] = rows
+        self.run.data['configurations'] = list(self.configs.values())
+        self.run.data['route'] = {'complete': self.route_complete,
+                                  'urls': [s['url'] for s in self.sources.values() if s['kind'] == 'official' and s['grids']]}
+
+
+def combine(standard, optional):
+    """Standard values, then options: 'MAN (PWR OPTION)', 'OPTION', 'CLOTH (LEATHER OPTION)'."""
+    option = ' / '.join(optional)
+    option_text = 'OPTION' if option in ('', 'O') else f'{option} OPTION'
+    if standard and optional:
+        return f"{' / '.join(standard)} ({option_text})"
+    return ' / '.join(standard) if standard else option_text
+
+
+def keep_supported_values(row, old):
+    """A failed or incomplete search never erases a value an earlier run documented."""
+    for field in FIELDS:
+        if row[field] in (ERR, None) and old.get(field) not in (None, '', NA, ERR):
+            row[field] = old[field]
+            previous = (old.get('provenance') or {}).get(field) or {}
+            row['provenance'][field] = dict(previous, latest_search=row['provenance'][field])
+            if field in (old.get('verbatim_citations') or {}):
+                row['verbatim_citations'][field] = old['verbatim_citations'][field]
+
+
+async def collect(run_id, request, reuse_sources=None):
+    run = Run(run_id, request)
+    collector = Collector(run)
+    searched = False
+    try:
+        if reuse_sources:
+            collector.sources.update({sid: s for sid, s in reuse_sources.items() if s.get('kind') == 'official'})
+        else:
+            await collector.find_official_pages()
+        if not collector.sources:
+            raise RuntimeError('No official page could be captured.')
+        await collector.read_tables()
+        await collector.read_official_text()
+        if not collector.configs:
+            raise RuntimeError('No trims could be identified on the captured official pages.')
+        note = await collector.web_search()
+        searched = request['web_search'] and not note
+        if note:
+            run.limit(note)
+        await run.phase('saving results')
+        await asyncio.to_thread(collector.publish, searched)
+        run.data['phase'] = 'finished'
+        await run.save('partial' if run.data['limitations'] else 'success')
+    except Exception as exc:
+        logger.exception('Run %s stopped', run_id)
+        run.data['error'] = f"{run.data['phase']}: {exc}"
+        run.data['phase'] = 'stopped'
+        if collector.configs:
+            try:
+                await asyncio.to_thread(collector.publish, searched)
+            except Exception:
+                logger.exception('Run %s: saving partial results failed', run_id)
+        await run.save('partial' if run.data['results'] else 'failed')

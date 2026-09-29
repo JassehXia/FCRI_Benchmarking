@@ -152,56 +152,12 @@ def interpret_staging_entry(job: dict[str, Any]) -> dict[str, Any]:
 {cleaned_json_payload}
 """
 
-        client = get_gemini_client()
-        system_instruction = (
-            "You are an expert automotive interior seating benchmarking engineer for Honda FCRI. "
-            "Extract the vehicle trim seating configurations into the provided schema. "
-            "Rules:\n"
-            "1. If a feature is not applicable or not available (such as 2nd/3rd row on a 2-seater or unmentioned features), set value to 'NA'.\n"
-            "2. For every present feature, copy the exact verbatim sentence from the source feature as the quote.\n"
-            "3. Identify all distinct trims and grades. Set pt to 'ICE', 'FHEV', 'PHEV', or 'BEV'. Set my to the model year (e.g. '2026')."
+        from services.llm_service import extract
+        extraction = extract(
+            "Extract only documented vehicle trim seating facts. Copy exact quotes. "
+            "Use NA for missing facts. Do not infer trim applicability. " + prompt_content,
+            PageExtractionResponse,
         )
-
-        # Multi-model fallback and backoff for rate limits and daily quota caps
-        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
-        candidate_models = [primary_model, "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-        candidate_models = list(dict.fromkeys(candidate_models))
-
-        response = None
-        last_exc = None
-        for model_candidate in candidate_models:
-            for attempt in range(3):
-                try:
-                    response = client.models.generate_content(
-                        model=model_candidate,
-                        contents=[prompt_content],
-                        config={
-                            "response_mime_type": "application/json",
-                            "response_schema": PageExtractionResponse,
-                            "system_instruction": system_instruction,
-                            "temperature": 0.0,
-                        },
-                    )
-                    break
-                except Exception as exc:
-                    last_exc = exc
-                    exc_str = str(exc)
-                    # If daily quota limit hit for this specific model, break to try next model
-                    if "RESOURCE_EXHAUSTED" in exc_str and "GenerateRequestsPerDay" in exc_str:
-                        break
-                    # Transient 429 RPM or 503 spike -> backoff and retry
-                    if attempt < 2:
-                        sleep_s = 15 if "429" in exc_str else (2 ** attempt + 2)
-                        time.sleep(sleep_s)
-                    else:
-                        break
-            if response is not None:
-                break
-
-        if response is None and last_exc is not None:
-            raise last_exc
-
-        extraction: PageExtractionResponse = response.parsed
         db_rows = extraction.to_supabase_rows(staging_id=job_id, source_url=source_url)
 
         # Upsert into fcri_features

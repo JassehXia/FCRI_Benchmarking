@@ -9,8 +9,7 @@ python-multipart>=0.0.20
 # Database & Supabase
 supabase>=2.10.0
 
-# LLM & Structured Extraction
-instructor>=1.7.0
+# LLM (OSU LiteLLM gateway via the OpenAI client; google-genai for the vision/interpretation endpoints)
 google-genai>=0.2.0
 openai>=1.55.0
 
@@ -20,11 +19,9 @@ python-pptx>=1.0.2
 xlsxwriter>=3.2.0
 pandas>=2.2.0
 
-# Web Scraping & Agentic Navigation
+# Seat collection: browser agent + deterministic page capture
 playwright>=1.49.0
-beautifulsoup4>=4.12.0
-browser-use>=0.1.30
-langchain-google-genai>=2.0.0
+browser-use>=0.11,<0.12
 
 # Vision & Object Detection (YOLO / Image Processing)
 ultralytics>=8.3.0
