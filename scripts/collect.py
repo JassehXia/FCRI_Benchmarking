@@ -12,7 +12,7 @@ import logging
 from db import supabase
 from routers.agent import collection_status
 from schemas.agent import CollectionRequest
-from services.seat_pipeline import collect
+from services.agent.seat_pipeline import collect
 
 SHOW = ['positions', 'trim_matl', 'dr_recline', 'dr_slide', 'dr_height', 'dr_lumbar', 'dr_memory', 'fr_heat', 'fr_avs',
         'mid_arrangement', 'rr_arrangement', 'msrp']

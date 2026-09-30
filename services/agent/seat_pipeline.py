@@ -13,12 +13,12 @@ import re
 import time
 
 from db import supabase
-from services import browsing, web_search
-from services.interpret import extract_facts, identify_columns, identify_trims, interpret_rows
-from services.page_capture import cell_status, seat_text
-from services.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_RESEARCHED, NUMERIC,
+from services.agent import browsing, web_search
+from services.interpretation.interpret import extract_facts, identify_columns, identify_trims, interpret_rows
+from services.scraping.page_capture import cell_status, seat_text
+from services.interpretation.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_RESEARCHED, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
-from services.validation_service import official
+from services.validation.validator import official
 
 logger = logging.getLogger(__name__)
 DRIVES = [(r'front[- ]wheel drive|\bfwd\b', 'FWD'), (r'all[- ]wheel drive|\bawd\b', 'AWD'),

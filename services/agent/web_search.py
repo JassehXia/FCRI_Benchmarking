@@ -10,7 +10,7 @@ import os
 
 from openai import OpenAI
 
-from services.llm_service import settings
+from services.llm.client import settings
 
 logger = logging.getLogger(__name__)
 

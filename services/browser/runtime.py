@@ -21,4 +21,15 @@ async def browser_profile():
             '`python -m playwright install chromium`, then restart the backend. '
             'Alternatively set BROWSER_EXECUTABLE_PATH to an installed Chrome executable.'
         )
-    return BrowserProfile(headless=True, executable_path=str(path), enable_default_extensions=False)
+    return BrowserProfile(
+        headless=True,
+        executable_path=str(path),
+        enable_default_extensions=False,
+        args=['--disable-blink-features=AutomationControlled'],
+        user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        headers={
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Upgrade-Insecure-Requests': '1',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        },
+    )

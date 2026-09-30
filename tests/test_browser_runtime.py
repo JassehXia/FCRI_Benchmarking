@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 from pathlib import Path
-from services.browser_runtime import browser_profile, BrowserSetupError
+from services.browser.runtime import browser_profile, BrowserSetupError
 
 
 class BrowserRuntimeTests(unittest.IsolatedAsyncioTestCase):

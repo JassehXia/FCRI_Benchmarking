@@ -17,7 +17,7 @@ def settings():
 
 
 def browser_llm():
-    from services.browser_llm import GatewayBrowserLLM as ChatOpenAI
+    from services.browser.browser_llm import GatewayBrowserLLM as ChatOpenAI
     model = os.getenv('LLM_BROWSER_MODEL', 'gemini-3-flash-preview')
     # Bedrock-backed Claude deployments may reject forced tool choice.
     prompt_mode = os.getenv('LLM_BROWSER_OUTPUT_MODE', 'prompt' if 'claude' in model.lower() else 'schema') == 'prompt'
@@ -50,5 +50,5 @@ def extract(prompt, schema, timeout=60):
     if not response.choices or response.choices[0].finish_reason != 'stop':
         raise ValueError('Extraction did not return a complete response (finish_reason=' + str(response.choices[0].finish_reason if response.choices else 'no_choices') + '); no facts accepted.')
     # Fail closed: malformed JSON and invalid values never reach persistence.
-    from services.json_output import parse_output
+    from services.interpretation.json_output import parse_output
     return parse_output(response.choices[0].message.content, schema)

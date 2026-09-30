@@ -5,10 +5,10 @@ import re
 
 from playwright.async_api import async_playwright
 
-from services.browser_runtime import browser_profile
-from services.llm_service import browser_llm
-from services.page_capture import capture
-from services.validation_service import official, public_url
+from services.browser.runtime import browser_profile
+from services.llm.client import browser_llm
+from services.scraping.page_capture import capture
+from services.validation.validator import official, public_url
 
 logger = logging.getLogger(__name__)
 USER_AGENT = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
@@ -58,8 +58,16 @@ async def open_pages(urls, pages, kind='official', require_tables=True):
     profile = await browser_profile()
     kept = 0
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True, executable_path=profile.executable_path)
-        page = await browser.new_page(viewport={'width': 1500, 'height': 1000}, user_agent=USER_AGENT)
+        browser = await playwright.chromium.launch(
+            headless=True,
+            executable_path=profile.executable_path,
+            args=['--disable-blink-features=AutomationControlled'],
+        )
+        page = await browser.new_page(
+            viewport={'width': 1500, 'height': 1000},
+            user_agent=getattr(profile, 'user_agent', None) or USER_AGENT,
+            extra_http_headers=getattr(profile, 'headers', None) or {},
+        )
         try:
             for url in urls:
                 try:

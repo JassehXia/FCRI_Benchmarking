@@ -5,7 +5,7 @@ import httpx
 from openai import BadRequestError
 from pydantic import ValidationError
 from schemas.evidence import Facts
-from services.llm_service import extract, browser_llm
+from services.llm.client import extract, browser_llm
 
 
 def error(message):
@@ -22,10 +22,10 @@ class GatewayTests(unittest.TestCase):
         client.chat.completions.create.side_effect = outputs
         return client
 
-    @patch('services.llm_service.settings', return_value={'api_key':'test', 'base_url':'https://gateway.example'})
+    @patch('services.llm.client.settings', return_value={'api_key':'test', 'base_url':'https://gateway.example'})
     def test_tool_choice_fallback(self, _):
         client = self.run_extract([error('tool_choice: type tool and any are not supported for this model'), response('{"facts": []}')])
-        with patch('services.llm_service.OpenAI', return_value=client), patch.dict('os.environ', {'LLM_EXTRACTION_MODEL':'schema-model'}):
+        with patch('services.llm.client.OpenAI', return_value=client), patch.dict('os.environ', {'LLM_EXTRACTION_MODEL':'schema-model'}):
             result = extract('test', Facts)
         self.assertEqual(result.facts, [])
         calls = client.chat.completions.create.call_args_list
@@ -33,26 +33,26 @@ class GatewayTests(unittest.TestCase):
         self.assertNotIn('response_format', calls[1].kwargs)
         self.assertEqual(calls[0].kwargs['model'], calls[1].kwargs['model'])
 
-    @patch('services.llm_service.settings', return_value={'api_key':'test'})
+    @patch('services.llm.client.settings', return_value={'api_key':'test'})
     def test_unrelated_error_not_retried(self, _):
         client = self.run_extract([error('invalid model')])
-        with patch('services.llm_service.OpenAI', return_value=client), self.assertRaises(BadRequestError):
+        with patch('services.llm.client.OpenAI', return_value=client), self.assertRaises(BadRequestError):
             extract('test', Facts)
         self.assertEqual(client.chat.completions.create.call_count, 1)
 
-    @patch('services.llm_service.settings', return_value={'api_key':'test'})
+    @patch('services.llm.client.settings', return_value={'api_key':'test'})
     def test_invalid_json_rejected(self, _):
         client = self.run_extract([error('tool_choice not supported'), response('Not JSON')])
-        with patch('services.llm_service.OpenAI', return_value=client), self.assertRaises(ValidationError):
+        with patch('services.llm.client.OpenAI', return_value=client), self.assertRaises(ValidationError):
             extract('test', Facts)
 
-    @patch('services.llm_service.settings', return_value={'api_key':'test'})
+    @patch('services.llm.client.settings', return_value={'api_key':'test'})
     def test_truncated_output_rejected(self, _):
         client = self.run_extract([response('{}', 'length')])
-        with patch('services.llm_service.OpenAI', return_value=client), self.assertRaises(ValueError):
+        with patch('services.llm.client.OpenAI', return_value=client), self.assertRaises(ValueError):
             extract('test', Facts)
 
-    @patch('services.llm_service.settings', return_value={'api_key':'test'})
+    @patch('services.llm.client.settings', return_value={'api_key':'test'})
     def test_browser_claude_uses_prompt_schema(self, _):
         with patch.dict('os.environ', {'LLM_BROWSER_MODEL':'claude-opus-5.5', 'LLM_BROWSER_OUTPUT_MODE':'prompt'}):
             client = browser_llm()
@@ -61,10 +61,10 @@ class GatewayTests(unittest.TestCase):
 
 class JsonEnvelopeTests(unittest.TestCase):
     def test_single_fence_is_validated(self):
-        from services.json_output import parse_output
+        from services.interpretation.json_output import parse_output
         self.assertFalse(parse_output('```json\n{"facts": []}\n```', Facts).facts)
 
     def test_prose_is_not_silently_accepted(self):
-        from services.json_output import parse_output
+        from services.interpretation.json_output import parse_output
         with self.assertRaises(ValidationError):
             parse_output('Here is my guess: {"facts": []}', Facts)

@@ -2,9 +2,9 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from schemas.evidence import Column, PageIdentity
-from services.page_capture import cell_status, is_seat_row
-from services.seat_fields import seat_rows
-from services.seat_pipeline import Collector, Run, combine, keep_supported_values, short_drive
+from services.scraping.page_capture import cell_status, is_seat_row
+from services.interpretation.seat_fields import seat_rows
+from services.agent.seat_pipeline import Collector, Run, combine, keep_supported_values, short_drive
 
 REQUEST = {'brand': 'Toyota', 'model': 'Camry', 'market': 'US', 'site_url': 'https://www.toyota.com/camry/features/',
            'official_domains': ['toyota.com'], 'years': [2026], 'max_configurations': 20, 'max_steps': 30,
@@ -80,8 +80,8 @@ class TableTests(unittest.IsolatedAsyncioTestCase):
         identity = PageIdentity(year=2026, year_quote='2026 CAMRY', columns=[
             Column(trim='LE', configuration='Front-Wheel Drive', quote='LE\nFront-Wheel Drive'),
             Column(trim='SE', configuration='Front-Wheel Drive', quote='SE\nFront-Wheel Drive')])
-        with patch('services.seat_pipeline.identify_columns', AsyncMock(return_value=identity)), \
-                patch('services.seat_pipeline.interpret_rows', fake_rows):
+        with patch('services.agent.seat_pipeline.identify_columns', AsyncMock(return_value=identity)), \
+                patch('services.agent.seat_pipeline.interpret_rows', fake_rows):
             await c.read_tables()
         rows = {}
         for key, config in c.configs.items():
@@ -122,8 +122,8 @@ class TableTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_fields_skip_equipment_when_table_is_complete(self):
         c = collector()
         identity = PageIdentity(year=2026, columns=[Column(trim='LE', quote='LE'), Column(trim='SE', quote='SE')])
-        with patch('services.seat_pipeline.identify_columns', AsyncMock(return_value=identity)), \
-                patch('services.seat_pipeline.interpret_rows', fake_rows):
+        with patch('services.agent.seat_pipeline.identify_columns', AsyncMock(return_value=identity)), \
+                patch('services.agent.seat_pipeline.interpret_rows', fake_rows):
             await c.read_tables()
         missing = c.missing_fields()
         self.assertIn('dr_height', missing)
@@ -137,7 +137,7 @@ class MergeTests(unittest.TestCase):
         row = {'dr_height': 'ERR', 'msrp': None, 'fr_heat': 'NA',
                'provenance': {'dr_height': {'status': 'not_found'}, 'msrp': {'status': 'not_found'}, 'fr_heat': {}},
                'verbatim_citations': {}}
-        row.update({f: 'NA' for f in __import__('services.seat_fields', fromlist=['FIELDS']).FIELDS if f not in row})
+        row.update({f: 'NA' for f in __import__('services.interpretation.seat_fields', fromlist=['FIELDS']).FIELDS if f not in row})
         old = {'dr_height': 'PWR', 'msrp': 29600.0, 'fr_heat': 'O', 'provenance': {'dr_height': {'quote': 'power height'}},
                'verbatim_citations': {'dr_height': 'power height'}}
         keep_supported_values(row, old)

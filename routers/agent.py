@@ -183,7 +183,7 @@ def get_job_status(staging_id: int):
 @router.get("/feature-definitions")
 def feature_definitions():
     """Returns the comprehensive 72-feature seating taxonomy dictionary."""
-    from services.seat_fields import DICTIONARY
+    from services.interpretation.seat_fields import DICTIONARY
     return DICTIONARY
 
 
@@ -191,9 +191,9 @@ def feature_definitions():
 async def start_collection(payload: CollectionRequest, background_tasks: BackgroundTasks):
     """Start a seat collection run for one vehicle and model year. Poll /collections/{run_id} for progress."""
     from urllib.parse import urlparse
-    from services.llm_service import settings
-    from services.seat_pipeline import collect
-    from services.validation_service import public_url
+    from services.llm.client import settings
+    from services.agent.seat_pipeline import collect
+    from services.validation.validator import public_url
 
     if not public_url(payload.site_url):
         raise HTTPException(422, "Provide a public HTTP(S) starting URL")

@@ -11,7 +11,10 @@ import ast
 import json
 from pathlib import Path
 
-DICTIONARY = json.loads((Path(__file__).resolve().parents[1] / 'config/seat_features.json').read_text())
+_config_path = Path(__file__).resolve().parents[2] / 'config/seat_features.json'
+if not _config_path.exists():
+    _config_path = Path(__file__).resolve().parents[1] / 'config/seat_features.json'
+DICTIONARY = json.loads(_config_path.read_text())
 FIELDS = list(DICTIONARY)
 
 NA, ERR = 'NA', 'ERR'

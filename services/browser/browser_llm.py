@@ -2,7 +2,7 @@ import json
 from browser_use.llm.openai.chat import ChatOpenAI
 from browser_use.llm.messages import UserMessage
 from browser_use.llm.views import ChatInvokeCompletion
-from services.json_output import parse_output
+from services.interpretation.json_output import parse_output
 
 
 class GatewayBrowserLLM(ChatOpenAI):

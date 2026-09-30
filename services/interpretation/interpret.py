@@ -10,9 +10,9 @@ import json
 import re
 
 from schemas.evidence import Facts, PageIdentity, RowMeanings
-from services.llm_service import extract
-from services.seat_fields import FIELDS, definitions
-from services.validation_service import contains_quote
+from services.llm.client import extract
+from services.interpretation.seat_fields import FIELDS, definitions
+from services.validation.validator import contains_quote
 
 MAPPING_RULES = '''Mapping rules:
 - Use only what the text states. Do not guess.
