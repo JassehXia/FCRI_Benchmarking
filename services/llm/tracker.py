@@ -1,5 +1,6 @@
 """Token usage and cost tracking across agent runs."""
 import contextvars
+import threading
 from typing import Any, Dict, Optional
 
 # Public commercial API rates per 1,000,000 tokens (input_usd, output_usd)
@@ -30,12 +31,21 @@ def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> flo
 
 
 class TokenUsageTracker:
-    def __init__(self):
+    def __init__(self, max_calls=None):
+        self._lock = threading.Lock()
+        self.max_calls = max_calls
+        self.model_calls = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.total_tokens = 0
         self.total_cost_usd = 0.0
         self.by_model: Dict[str, Dict[str, Any]] = {}
+
+    def reserve_call(self):
+        with self._lock:
+            if self.max_calls is not None and self.model_calls >= self.max_calls:
+                raise RuntimeError('Model-call budget exhausted; saved progress can be resumed.')
+            self.model_calls += 1
 
     def record_call(self, model: str, prompt_tokens: int, completion_tokens: int, cost: Optional[float] = None):
         self.prompt_tokens += prompt_tokens
@@ -86,6 +96,8 @@ class TokenUsageTracker:
 
     def summary(self) -> Dict[str, Any]:
         return {
+            'model_calls': self.model_calls,
+            'max_model_calls': self.max_calls,
             'prompt_tokens': self.prompt_tokens,
             'completion_tokens': self.completion_tokens,
             'total_tokens': self.total_tokens,
@@ -104,3 +116,9 @@ def get_tracker() -> Optional[TokenUsageTracker]:
 def set_tracker(tracker: Optional[TokenUsageTracker]):
     return _current_tracker.set(tracker)
 
+
+
+def reserve_call():
+    tracker = get_tracker()
+    if tracker:
+        tracker.reserve_call()

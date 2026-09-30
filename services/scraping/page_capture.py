@@ -3,6 +3,7 @@
 Works on any site that renders specs as <table> or ARIA table/grid markup. Pages without
 such tables still keep their text, which the LLM reads with exact-quote validation.
 """
+import asyncio
 import json
 import re
 from datetime import datetime, timezone
@@ -73,10 +74,28 @@ SEAT_TERMS = re.compile(
     r'massage|ventilat|heated|memory|reclin|fold|bench|captain|ottoman|cushion|bolster|\brows?\b|'
     r'\d+-way|passenger capacity|seating|msrp|curb weight', re.I)
 SAFETY_ONLY = re.compile(r'seat ?belt|airbag|seat reminder|latch|child seat anchor', re.I)
+# Other equipment that shares seat words ("leather-trimmed heated steering wheel", "rear-seat vents").
+NOT_SEAT = re.compile(
+    r'steering wheel|shift (knob|lever)|gear ?(knob|selector)|pedals?|climate control|'
+    r'\b(rear|front|2nd|3rd|second|third)[- ](row|seat)[- ](vents?|air|climate|usb|charging|ports?|entertainment|cup ?holders?)', re.I)
+SEAT_OBJECT = re.compile(r'seat|lumbar|head ?rest|head restraint|cushion|bolster|massage|reclin|bench|captain|ottoman|\d+-way', re.I)
 
 
 def is_seat_row(label):
-    return bool(SEAT_TERMS.search(label)) and not (SAFETY_ONLY.search(label) and not re.search(r'heated|power|lumbar', label, re.I))
+    rest = NOT_SEAT.sub(' ', label)
+    if rest != label and not SEAT_OBJECT.search(rest):
+        return False
+    return bool(SEAT_TERMS.search(rest)) and not (SAFETY_ONLY.search(label) and not re.search(r'heated|power|lumbar', label, re.I))
+
+
+def package_name(cell):
+    """The named package in a cell ("Cold Weather Package"), or None for generic wording
+    such as "available as part of an option package"."""
+    for part in cell.split('|'):
+        if re.search(r'package|pkg', part, re.I) and re.sub(
+                r'\b(available|as|part|of|an?|the|with|in|only|included|options?|optional|packages?|pkg)\b|\W', '', part.casefold()):
+            return part.strip()
+    return None
 
 
 def cell_status(text):
@@ -93,8 +112,50 @@ def cell_status(text):
     return 'value'
 
 
+# Collapsed spec sections often hold no table until opened. Only in-page section toggles are clicked,
+# never navigation menus, links or popups.
+EXPAND_JS = r'''() => {
+  const SECTION = /interior|seat|dimension|weight|capacit|package|spec|comfort|convenience|option|feature|price|msrp/i;
+  let opened = 0;
+  for (const b of document.querySelectorAll('button[aria-expanded="false"],[role="button"][aria-expanded="false"]')) {
+    const label = (b.innerText || b.getAttribute('aria-label') || '').trim();
+    if (!label || label.length > 40 || !SECTION.test(label) || b.getAttribute('aria-haspopup')
+        || b.closest('nav,header,footer,[role="navigation"],[role="dialog"],[aria-modal="true"]')) continue;
+    b.click();
+    opened++;
+  }
+  return opened;
+}'''
+
+# Consent banners stay in the agent's element list after closing and it keeps re-clicking them.
+DISMISS_JS = r'''() => {
+  const BANNER = '[id*="cookie" i],[class*="cookie-banner" i],[id*="consent" i],[id*="onetrust" i],[class*="consent-banner" i]';
+  for (const b of document.querySelectorAll('button,[role="button"]')) {
+    const label = (b.getAttribute('aria-label') || b.innerText || '').trim();
+    if (b.closest(BANNER) && /^(close|reject all|decline|accept( all)?( cookies)?|i accept|agree|got it|ok)$|close cookie/i.test(label)) {
+      try { b.click(); } catch (e) {}
+    }
+  }
+  for (const el of document.querySelectorAll(BANNER)) {
+    if (el.closest('main,[role="main"]') || el === document.body) continue;
+    el.style.setProperty('display', 'none', 'important');
+  }
+}'''
+
+
+async def prepare(page):
+    """Dismiss consent banners and open collapsed spec sections before reading the page."""
+    try:
+        await page.evaluate(DISMISS_JS)
+        if await page.evaluate(EXPAND_JS):
+            await asyncio.sleep(1.5)  # sections render their tables after opening
+    except Exception:
+        pass
+
+
 async def capture(page, kind='official'):
     """Run CAPTURE_JS on a Playwright or browser-use page and return a source record."""
+    await prepare(page)
     raw = await page.evaluate(CAPTURE_JS)
     data = json.loads(raw) if isinstance(raw, str) else raw
     for grid in data['grids']:

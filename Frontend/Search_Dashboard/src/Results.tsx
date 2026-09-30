@@ -1,5 +1,6 @@
-import { Fragment, useMemo, useState } from 'react'
-import { FieldEvidence, sourceLabel } from './EvidencePanel'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { EvidenceCard, FieldEvidence, sourceLabel } from './EvidencePanel'
 import { GROUPS, featureLabel, fullLabel, isAvailable, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
 
 const KIND_STYLE: Record<Kind, string> = {
@@ -23,6 +24,7 @@ export function Legend() {
   </div>
 }
 
+const trimKey = (row: Row) => String(row.id ?? `${vehicleName(row)}|${row.trim}|${row.pt}`)
 const trimOrder = (a: Row, b: Row) => vehicleName(a).localeCompare(vehicleName(b)) || (Number(a.msrp) || 0) - (Number(b.msrp) || 0) || String(a.trim).localeCompare(String(b.trim))
 
 /** One feature: one line per trim with its value and source; click a line for the proof. */
@@ -60,19 +62,90 @@ export function FeatureTable({ rows, field }: { rows: Row[], field: string }) {
   </div>
 }
 
+/** The proof for one cell, floating next to it. Closes on Escape, an outside click, scrolling or resizing. */
+function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: string, anchor: DOMRect, onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ top: anchor.bottom + 8, left: anchor.left })
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect()
+    if (!box) return
+    const gap = 8, edge = 16
+    const left = Math.min(Math.max(anchor.left, edge), window.innerWidth - box.width - edge)
+    const below = anchor.bottom + gap
+    const top = below + box.height <= window.innerHeight - edge ? below : Math.max(edge, anchor.top - gap - box.height)
+    setPos({ top, left })
+  }, [anchor])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    const onMove = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('scroll', onMove, true)
+    window.addEventListener('resize', onClose)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('scroll', onMove, true)
+      window.removeEventListener('resize', onClose)
+    }
+  }, [onClose])
+  // Rendered on <body>: the page's card styles would otherwise shift a fixed element away from its cell.
+  return createPortal(<div ref={ref} role="dialog" aria-label={`Source for ${fullLabel(field)}`} style={{ top: pos.top, left: pos.left }}
+    className="fixed z-50 w-[26rem] max-w-[calc(100vw-32px)] max-h-[70vh] overflow-auto rounded-xl border border-neutral-300 bg-white shadow-2xl ring-1 ring-black/5">
+    <EvidenceCard row={row} field={field} onClose={onClose} />
+  </div>, document.body)
+}
+
 /** All features side by side: features down, trims across. Click a cell for its proof. */
 export function CompareGrid({ rows, fields, availableOnly }: { rows: Row[], fields: string[], availableOnly: boolean }) {
   const [find, setFind] = useState('')
-  const [selected, setSelected] = useState<{ row: number, field: string } | null>(null)
-  const trims = useMemo(() => [...rows].sort(trimOrder), [rows])
+  const [selected, setSelected] = useState<{ row: number, field: string, anchor: DOMRect } | null>(null)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [onlyDiffer, setOnlyDiffer] = useState(false)
+  const allTrims = useMemo(() => [...rows].sort(trimOrder), [rows])
+  // No trims picked means every trim is shown.
+  const trims = picked.size ? allTrims.filter(r => picked.has(trimKey(r))) : allTrims
+  const closeProof = useCallback(() => setSelected(null), [])
+  const togglePick = (row: Row) => {
+    setSelected(null)
+    setPicked(prev => {
+      const next = new Set(prev)
+      const key = trimKey(row)
+      if (next.has(key)) next.delete(key); else next.add(key)
+      return next
+    })
+  }
   const multipleVehicles = new Set(rows.map(vehicleName)).size > 1
+  const differs = (f: string) => new Set(trims.map(r => String(r[f] ?? ''))).size > 1
   const visible = fields.filter(f => (!availableOnly || trims.some(r => isAvailable(r, f)))
+    && (!onlyDiffer || differs(f))
     && `${fullLabel(f)} ${f}`.toLowerCase().includes(find.trim().toLowerCase()))
   const hidden = fields.length - visible.length
   return <div>
+    <div className="mb-4 p-3 rounded-xl border border-neutral-200 bg-neutral-50">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+          Compare trims · {picked.size ? `${picked.size} selected` : 'showing all — click trims to compare only those'}
+        </p>
+        {picked.size > 0 && <button className="text-xs underline text-neutral-600 hover:text-neutral-900" onClick={() => { setSelected(null); setPicked(new Set()) }}>Clear selection</button>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {allTrims.map(row => {
+          const on = picked.has(trimKey(row))
+          return <button key={trimKey(row)} aria-pressed={on} onClick={() => togglePick(row)}
+            className={`rounded-full border px-3 py-1 text-xs transition-colors ${on ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-300 hover:border-neutral-500'}`}>
+            {on && '✓ '}{multipleVehicles && `${String(row.model ?? '')} `}{String(row.trim)}<span className={on ? 'text-neutral-300' : 'text-neutral-400'}> · {String(row.pt ?? '')}</span>
+          </button>
+        })}
+      </div>
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-      <input aria-label="Find a feature" className="border border-neutral-200 rounded-lg px-3 py-2 text-sm w-64 max-w-full" placeholder="Find a feature…" value={find} onChange={e => setFind(e.target.value)} />
-      <p className="text-xs text-neutral-500">{visible.length} features × {trims.length} trims{hidden > 0 && ` · ${hidden} hidden${availableOnly ? ' (not on any trim)' : ''}`}</p>
+      <div className="flex flex-wrap items-center gap-4">
+        <input aria-label="Find a feature" className="border border-neutral-200 rounded-lg px-3 py-2 text-sm w-64 max-w-full" placeholder="Find a feature…" value={find} onChange={e => setFind(e.target.value)} />
+        <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={onlyDiffer} onChange={e => setOnlyDiffer(e.target.checked)} />Only rows that differ</label>
+      </div>
+      <p className="text-xs text-neutral-500">{visible.length} features × {trims.length} trims{hidden > 0 && ` · ${hidden} hidden`}</p>
     </div>
     <div className="overflow-auto max-h-[70vh] border border-neutral-200 rounded-xl">
       <table className="text-sm border-separate border-spacing-0">
@@ -94,15 +167,15 @@ export function CompareGrid({ rows, fields, availableOnly }: { rows: Row[], fiel
               {trims.map((row, i) => {
                 const active = selected?.row === i && selected.field === field
                 return <td key={i} className={`p-1.5 border-b border-neutral-100 cursor-pointer ${active ? 'bg-blue-50 outline outline-2 outline-blue-300' : ''}`}
-                  onClick={() => setSelected(active ? null : { row: i, field })}><Badge row={row} field={field} /></td>
+                  onMouseDown={e => active && e.stopPropagation()}
+                  onClick={e => setSelected(active ? null : { row: i, field, anchor: e.currentTarget.getBoundingClientRect() })}><Badge row={row} field={field} /></td>
               })}
             </tr>)}
           </Fragment>
         })}</tbody>
       </table>
     </div>
-    {selected
-      ? <div className="mt-3 p-4 rounded-xl border border-blue-200 bg-blue-50/40"><FieldEvidence row={trims[selected.row]} field={selected.field} /></div>
-      : <p className="mt-2 text-xs text-neutral-500">Click any cell to see the quote and source behind it.</p>}
+    <p className="mt-2 text-xs text-neutral-500">Click any cell to see the quote and source behind it.</p>
+    {selected && <EvidencePopover row={trims[selected.row]} field={selected.field} anchor={selected.anchor} onClose={closeProof} />}
   </div>
 }

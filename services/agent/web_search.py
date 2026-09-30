@@ -17,10 +17,15 @@ logger = logging.getLogger(__name__)
 
 def cited_urls(question, limit=5):
     client = OpenAI(**settings(), timeout=90, max_retries=0)
+    from services.llm.tracker import reserve_call, get_tracker
+    reserve_call()
     response = client.chat.completions.create(
         model=os.getenv('LLM_SEARCH_MODEL', 'gemini-3-flash-preview'),
         messages=[{'role': 'user', 'content': question}],
         extra_body={'tools': [{'googleSearch': {}}]})
+    tracker = get_tracker()
+    if tracker and response.usage:
+        tracker.record_call(response.model, response.usage.prompt_tokens or 0, response.usage.completion_tokens or 0)
     message = response.choices[0].message
     urls = [a.url_citation.url for a in (message.annotations or []) if a.type == 'url_citation']
     chunks = ((response.model_extra or {}).get('vertex_ai_grounding_metadata') or [{}])

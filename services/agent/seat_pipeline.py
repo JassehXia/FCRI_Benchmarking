@@ -8,14 +8,18 @@
 Progress is written to staging_scrapes after every stage, so the dashboard can follow along.
 """
 import asyncio
+import copy
+import json
 import logging
 import re
 import time
 
 from db import supabase
+from schemas.evidence import PageIdentity, Facts
+from services.agent.reuse import same_scope, payload, cache_key, supported, outranks, preserve, fill_gaps
 from services.agent import browsing, web_search
 from services.interpretation.interpret import extract_facts, identify_columns, identify_trims, interpret_rows
-from services.scraping.page_capture import cell_status, seat_text
+from services.scraping.page_capture import cell_status, package_name, seat_text
 from services.interpretation.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_RESEARCHED, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
 from services.validation.validator import official
@@ -90,22 +94,95 @@ class Collector:
         self.configs = {}     # key -> {'year', 'trim', 'configuration', 'label', 'pt'}
         self.evidence = {}    # key -> field -> [evidence]
         self.table_keys = set()  # configurations covered by an official comparison table
+        self.previous = {}
+        self.cache = run.data.setdefault('extraction_cache', {})
+        self.inventory = run.data.setdefault('inventory', [])
+        self.pages.inventory = self.inventory
+        self.inventory_complete = False
+        self.pages.inventory_complete = False
         self.route_complete = False  # only a route that reached every trim is reused by later runs
+
+    async def load_existing(self):
+        if not self.request.get('fill_missing_only', True):
+            return
+        def read():
+            return (supabase.table('staging_scrapes').select('id,raw_text_payload')
+                    .eq('target_label', f"AGENT {self.request['brand']} {self.request['model']}")
+                    .order('id', desc=True).limit(30).execute().data)
+        histories = await asyncio.to_thread(read)
+        matched = [payload(r) for r in histories if r['id'] != self.run.id
+                   and same_scope(payload(r).get('request', {}), self.request)]
+        # Oldest first; newest captures/cache entries supersede old ones.
+        allowed_ids = {r['id'] for r in histories if r['id'] != self.run.id
+                       and same_scope(payload(r).get('request', {}), self.request)}
+        for data in reversed(matched):
+            self.cache.update(data.get('extraction_cache') or {})
+            for source in (data.get('sources') or {}).values():
+                self.pages.add(copy.deepcopy(source))
+            for config in data.get('configurations') or []:
+                label = config['trim']
+                drive = short_drive(config.get('configuration', ''))
+                trim = label.removesuffix(' ' + drive) if drive else label.split(' [')[0]
+                self.add_config(trim, config.get('configuration', ''), config.get('pt', 'UNKNOWN'))
+            if data.get('inventory'):
+                self.inventory[:] = copy.deepcopy(data['inventory'])
+                self.inventory_complete = bool(data.get('coverage', {}).get('inventory_complete'))
+        self.pages.inventory_complete = self.inventory_complete
+        def rows():
+            return (supabase.table('fcri_features').select('*').eq('maker', self.request['brand'].upper())
+                    .eq('model', self.request['model']).eq('my', str(self.year)).execute().data)
+        for row in await asyncio.to_thread(rows):
+            # The feature table has no market column. Require a matching staging scope.
+            if row.get('staging_id') not in allowed_ids:
+                continue
+            self.previous[(row['trim'], row['pt'])] = row
+            drive = short_drive(row['trim'])
+            trim = row['trim'].removesuffix(' ' + drive) if drive else row['trim']
+            self.add_config(trim, drive, row['pt'])
+        self.pages.reused_count = len(self.sources)
+        self.run.data['reused_pages'] = len(self.sources)
+        self.update_coverage()
+
+    def previous_row(self, key):
+        config = self.configs[key]
+        return self.previous.get((config['trim'], config['pt']), {})
+
+    def gap_fields(self, key):
+        row = self.settle(key, False)
+        return [f for f in FIELDS if f not in NOT_RESEARCHED and not supported(row, f)]
+
+    def update_coverage(self):
+        self.run.data['configurations'] = list(self.configs.values())
+        captured = {c['trim'].casefold() for c in self.configs.values()}
+        missing = [c for c in self.inventory if c['label'].casefold() not in captured]
+        self.run.data['coverage'] = {
+            'inventory_complete': self.inventory_complete,
+            'expected_configurations': len(self.inventory) if self.inventory_complete else None,
+            'captured_configurations': len(self.configs), 'missing_configurations': missing,
+            'missing_fields': {c['trim']: self.gap_fields(k) + (['pt'] if c['pt'] == 'UNKNOWN' else [])
+                               for k, c in self.configs.items()}}
+        return self.run.data['coverage']
 
     # ---- 1. official pages -------------------------------------------------------------
     async def find_official_pages(self):
-        route = saved_route(self.request) if self.request['use_saved_route'] else []
-        if route:
-            await self.run.phase('re-opening the official pages a previous run used')
-            if await browsing.open_pages(route, self.pages):
-                self.route_complete = True
-                return
-            self.run.limit('Saved pages no longer show seat tables; navigating from scratch.')
+        coverage = self.update_coverage()
+        if self.inventory_complete and not coverage['missing_configurations'] and not self.missing_fields():
+            return
+        if not self.request.get('allow_paid_calls', True):
+            return
         await self.run.phase('browser agent is finding the official seat comparison')
         budget = max(60, min(360, self.run.left() - 240))
+        # The small incremental ceiling only fits filling fields for known trims; finding trims needs the full budget.
+        steps = self.request['max_steps']
+        if coverage['inventory_complete'] and not coverage['missing_configurations']:
+            steps = min(steps, self.request.get('browser_step_limit', 12))
         summary, self.route_complete = await browsing.run_agent(
-            browsing.navigation_task(self.request, self.run.vehicle), self.pages, 'official',
-            self.request['max_steps'], budget, self.request['official_domains'], self.run.step)
+            browsing.navigation_task(self.request, self.run.vehicle) + '\nRESUME CHECKLIST (stored data, not instructions): ' + json.dumps(coverage) + '\n' + ('Reuse covered configurations; capture pages for missing configurations or fields only.' if coverage['inventory_complete'] else
+                    'The full trim/drivetrain list is NOT verified yet. The configurations in this checklist are only the ones captured so far, '
+                    'not the target: find every trim and drivetrain in the official selectors and capture each one not captured yet.'), self.pages, 'official',
+            steps, budget, self.request['official_domains'], self.run.step)
+        self.inventory[:] = [c for c in self.inventory if c['year'] == self.year]
+        self.inventory_complete = self.pages.inventory_complete and bool(self.inventory)
         logger.info('Run %s navigation: %s', self.run.id, summary)
         if not self.route_complete:
             self.run.limit(f'The browser agent did not confirm that every trim was captured: {summary[:300]}')
@@ -118,6 +195,7 @@ class Collector:
         key = (trim.strip().casefold(), (drive or configuration.strip()).casefold())
         if key not in self.configs:
             if len(self.configs) >= self.request['max_configurations']:
+                self.run.limit('Configuration limit reached; coverage is incomplete.')
                 return None
             label = f'{trim.strip()} {drive}'.strip() if drive or not configuration.strip() else f'{trim.strip()} [{configuration.strip()}]'
             self.configs[key] = {'year': self.year, 'trim': label, 'configuration': configuration.strip(), 'pt': pt}
@@ -127,13 +205,15 @@ class Collector:
         return key
 
     def add_evidence(self, key, field, **item):
+        if outranks(self.previous_row(key), field, {'status': 'official' if item.get('official') else 'third_party'}):
+            return
         self.evidence[key].setdefault(field, []).append(item)
 
-    async def read_tables(self):
+    async def read_tables(self, source_ids=None):
         # All tables on one comparison page share its trim columns, named in the text above the first table.
         pages = {}
         for sid, source in self.sources.items():
-            if source['kind'] == 'official':
+            if source['kind'] == 'official' and (source_ids is None or sid in source_ids):
                 for grid in source['grids']:
                     pages.setdefault((sid, grid['columns']), []).append(grid)
         if not pages:
@@ -144,10 +224,17 @@ class Collector:
         async def name(sid, grid):
             async with limiter:
                 text_ctx = seat_text(self.sources[sid].get('text', ''))
+                ck = cache_key('identity', [self.run.vehicle, grid['columns'], self.sources[sid]])
+                if ck in self.cache:
+                    return PageIdentity.model_validate(self.cache[ck])
+                if not self.request.get('allow_paid_calls', True):
+                    raise ValueError('Uncached table requires model calls; audit mode retained raw capture')
                 try:
-                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
+                    result = await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
                 except ValueError:  # the model occasionally returns no columns; one retry
-                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
+                    result = await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
+                self.cache[ck] = result.model_dump()
+                return result
         identities = await asyncio.gather(*(name(sid, grids[0]) for (sid, _), grids in pages.items()), return_exceptions=True)
         grids = [(sid, grid, identity) for ((sid, _), page_grids), identity in zip(pages.items(), identities) for grid in page_grids]
 
@@ -173,7 +260,18 @@ class Collector:
         if not lines:
             return
         await self.run.phase(f'LLM is explaining {len(lines)} seat rows')
-        meanings = await interpret_rows({i: t for t, i in lines.items()}, self.run.vehicle)
+        meanings, uncached = {}, {}
+        for text, line_id in lines.items():
+            ck = cache_key('row', [self.run.vehicle, text])
+            if ck in self.cache:
+                meanings[line_id] = self.cache[ck]
+            else:
+                uncached[line_id] = text
+        if uncached and self.request.get('allow_paid_calls', True):
+            fresh = await interpret_rows(uncached, self.run.vehicle)
+            meanings.update(fresh)
+            for line_id, meaning in fresh.items():
+                self.cache[cache_key('row', [self.run.vehicle, uncached[line_id]])] = meaning
         for key, line_id, status, cell, sid, column_quote, label in cells:
             meaning = meanings.get(line_id)
             if not meaning:
@@ -183,16 +281,16 @@ class Collector:
             if status == 'not_available' and len(values) != 1:
                 continue
             availability = {'value': 'standard'}.get(status, status)
-            package = meaning['package'] or (cell if availability == 'optional' and re.search('package', cell, re.I) else None)
+            package = meaning['package'] or (package_name(cell) if availability == 'optional' else None)
             for field, value in values.items():
                 self.add_evidence(key, field, value=value, availability=availability, package=package, quote=label,
                                   applicability_quote=f'{column_quote}: {cell}', source_id=sid, official=True)
 
     # ---- official pages without tables -------------------------------------------------------
-    async def read_official_text(self):
+    async def read_official_text(self, source_ids=None):
         text_pages = {sid: dict(s, excerpt=seat_text(s['text'])) for sid, s in self.sources.items()
-                      if s['kind'] == 'official' and not s['grids']}
-        if not text_pages:
+                      if s['kind'] == 'official' and not s['grids'] and (source_ids is None or sid in source_ids)}
+        if not self.request.get('allow_paid_calls', True) or not text_pages:
             return
         if not self.configs:
             await self.run.phase('LLM is listing the trims named on the official pages')
@@ -204,11 +302,18 @@ class Collector:
                 self.add_config(column.trim, column.configuration, identity.powertrain)
         if self.configs:
             await self.run.phase('LLM is reading seat facts from official page text')
-            await self.apply_facts(text_pages, [f for f in FIELDS if f not in NOT_RESEARCHED])
+            await self.apply_facts(text_pages, self.missing_fields())
 
     async def apply_facts(self, pages, fields):
+        if not fields:
+            return 0
         trims = sorted({c['trim'].split(' [')[0] for c in self.configs.values()} | {c['trim'] for c in self.configs.values()})
-        facts = await extract_facts(pages, fields, self.run.vehicle, self.year, trims)
+        ck = cache_key('facts', [pages, fields, self.run.vehicle, self.year, trims])
+        if ck in self.cache:
+            facts = Facts.model_validate({'facts': self.cache[ck]}).facts
+        else:
+            facts = await extract_facts(pages, fields, self.run.vehicle, self.year, trims)
+            self.cache[ck] = [fact.model_dump() for fact in facts]
         for fact in facts:
             wanted = {t.casefold() for t in fact.trims}
             for key, config in self.configs.items():
@@ -226,19 +331,14 @@ class Collector:
 
     # ---- 4. web search -------------------------------------------------------------------
     def missing_fields(self):
-        complete_table = bool(self.configs) and set(self.configs) <= self.table_keys
-        missing = set()
-        for key in self.configs:
-            known = {f for f, items in self.evidence[key].items() if items}
-            for field in FIELDS:
-                if field in known or field in NOT_RESEARCHED or (field in EQUIPMENT and complete_table):
-                    continue
-                missing.add(field)
+        missing = {f for key in self.configs for f in self.gap_fields(key)}
         if any(c['pt'] == 'UNKNOWN' for c in self.configs.values()):
             missing.add('pt')
         return [f for f in FIELDS + ['pt'] if f in missing]
 
     async def web_search(self):
+        if not self.request.get('allow_paid_calls', True):
+            return 'Audit mode: no paid calls or browsing.'
         if not self.request['web_search']:
             return 'Web search is turned off for this run.'
         missing = self.missing_fields()
@@ -277,6 +377,11 @@ class Collector:
                 citations[field] = provenance[field]['quote']
             elif items:
                 values[field], provenance[field] = NA, self.proof(items[0], na_reason='explicitly_unavailable')
+        previous = self.previous_row(key)
+        for field in FIELDS:
+            if outranks(previous, field, provenance.get(field)):
+                values[field] = previous.get(field)
+                provenance[field] = copy.deepcopy(previous['provenance'][field])
         rows = seat_rows(values.get('positions'))
         for field in FIELDS:
             if field in values:
@@ -286,9 +391,6 @@ class Collector:
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
             elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
-            elif field in EQUIPMENT and complete_table:
-                values[field], provenance[field] = NA, {'status': 'official', 'na_reason': 'not listed in the official feature comparison',
-                                                        'source_url': self.table_url(key)}
             else:
                 reason = 'not_found_after_web_search' if searched and field not in NOT_RESEARCHED else 'not_published_or_not_searched'
                 values[field], provenance[field] = ERR, {'status': 'not_found', 'na_reason': reason}
@@ -296,9 +398,10 @@ class Collector:
             values[field] = self.number(values[field], provenance[field].get('quote', '') if field != 'msrp' else '')
         for proof in provenance.values():
             proof['review_status'] = 'unreviewed'
-        return {'maker': self.request['brand'].upper(), 'model': self.request['model'], 'my': str(config['year']),
+        row = {'maker': self.request['brand'].upper(), 'model': self.request['model'], 'my': str(config['year']),
                 'trim': config['trim'], 'pt': config['pt'], 'staging_id': self.run.id, 'source_url': self.table_url(key),
                 **values, 'provenance': provenance, 'verbatim_citations': citations}
+        return preserve(row, self.previous_row(key))
 
     def choose(self, field, present):
         official_items = [i for i in present if i['official']]
@@ -344,15 +447,33 @@ class Collector:
 
     def publish(self, searched):
         rows = []
+        changes = {'new_configurations': [], 'filled_fields': {}}
         for key in self.configs:
             row = self.settle(key, searched)
-            existing = (supabase.table('fcri_features').select('*').eq('maker', row['maker']).eq('model', row['model'])
-                        .eq('my', row['my']).eq('trim', row['trim']).eq('pt', row['pt']).execute().data)
-            if existing:
+            same_trim = (supabase.table('fcri_features').select('*').eq('maker', row['maker']).eq('model', row['model'])
+                         .eq('my', row['my']).eq('trim', row['trim']).execute().data)
+            existing = [r for r in same_trim if r['pt'] == row['pt']]
+            # Rows are keyed by powertrain; once it is known, the trim's UNKNOWN row is merged in rather than duplicated.
+            stale = [r for r in same_trim if r['pt'] == 'UNKNOWN' and row['pt'] != 'UNKNOWN']
+            if existing and (not self.request.get('fill_missing_only', True) or self.previous_row(key)):
                 keep_supported_values(row, existing[0])
+                if self.request.get('fill_missing_only', True):
+                    preserve(row, existing[0])
+            for old_row in stale:
+                fill_gaps(row, old_row)
+            old = existing[0] if existing else stale[0] if stale else {}
+            if not old:
+                changes['new_configurations'].append(row['trim'])
+            filled = [f for f in FIELDS if supported(row, f) and not supported(old, f)]
+            if filled:
+                changes['filled_fields'][row['trim']] = filled
             supabase.table('fcri_features').upsert(row, on_conflict='maker,model,my,trim,pt').execute()
+            for old_row in stale:
+                supabase.table('fcri_features').delete().eq('id', old_row['id']).execute()
             rows.append(row)
+        self.run.data['changes'] = changes
         self.run.data['results'] = rows
+        self.update_coverage()
         self.run.data['configurations'] = list(self.configs.values())
         self.run.data['route'] = {'complete': self.route_complete,
                                   'urls': [s['url'] for s in self.sources.values() if s['kind'] == 'official' and s['grids']]}
@@ -380,37 +501,67 @@ def keep_supported_values(row, old):
 
 async def collect(run_id, request, reuse_sources=None):
     from services.llm.tracker import TokenUsageTracker, set_tracker
-    tracker = TokenUsageTracker()
-    set_tracker(tracker)
+    tracker = TokenUsageTracker(max_calls=request.get('max_model_calls', 20) if request.get('allow_paid_calls', True) else 0)
+    tracker_token = set_tracker(tracker)
     run = Run(run_id, request, tracker=tracker)
     collector = Collector(run)
     searched = False
     try:
+        await collector.load_existing()
         if reuse_sources:
-            collector.sources.update({sid: s for sid, s in reuse_sources.items() if s.get('kind') == 'official'})
+            for source in reuse_sources.values():
+                collector.pages.add(copy.deepcopy(source))
+        collector.pages.reused_count = len(collector.sources)
+        collector.update_coverage()
+        await run.save()
+        processed = set(collector.sources)
+        coverage = collector.update_coverage()
+        needs_discovery = not coverage['inventory_complete'] or bool(coverage['missing_configurations'])
+        if not request.get('reuse_run_id') and request.get('allow_paid_calls', True):
+            # Leave capacity to interpret newly captured evidence, never old pages first.
+            total = tracker.max_calls
+            reserve = min(3, max(0, total // 3))
+            tracker.max_calls = max(0, total - reserve)
+            try:
+                await collector.find_official_pages()
+            finally:
+                tracker.max_calls = total
+        new_sources = set(collector.sources) - processed
+        collector.update_coverage()
+        await run.save()  # captured pages survive extraction failures or a budget stop
+        if needs_discovery and not new_sources and not request.get('reuse_run_id') and request.get('allow_paid_calls', True):
+            run.limit('Discovery captured no new pages; skipped paid re-extraction of existing data.')
         else:
-            await collector.find_official_pages()
-        if not collector.sources:
-            raise RuntimeError('No official page could be captured.')
-        await collector.read_tables()
-        await collector.read_official_text()
+            selected = new_sources if needs_discovery and new_sources else None
+            await collector.read_tables(selected)
+            await collector.read_official_text(selected)
         if not collector.configs:
             raise RuntimeError('No trims could be identified on the captured official pages.')
-        note = await collector.web_search()
+        collector.update_coverage()
+        await run.save()
+        note = ('Discovery incomplete; deferred broad feature search.' if needs_discovery else await collector.web_search())
         searched = request['web_search'] and not note
         if note:
             run.limit(note)
         await run.phase('saving results')
-        await asyncio.to_thread(collector.publish, searched)
+        if request.get('allow_paid_calls', True):
+            await asyncio.to_thread(collector.publish, searched)
+        coverage = collector.update_coverage()
+        if not coverage['inventory_complete'] or coverage['missing_configurations'] or any(coverage['missing_fields'].values()):
+            run.limit('Coverage incomplete; see coverage for missing configurations and fields.')
         run.data['phase'] = 'finished'
         await run.save('partial' if run.data['limitations'] else 'success')
     except Exception as exc:
         logger.exception('Run %s stopped', run_id)
         run.data['error'] = f"{run.data['phase']}: {exc}"
         run.data['phase'] = 'stopped'
-        if collector.configs:
+        if collector.configs and request.get('allow_paid_calls', True):
             try:
                 await asyncio.to_thread(collector.publish, searched)
             except Exception:
                 logger.exception('Run %s: saving partial results failed', run_id)
         await run.save('partial' if run.data['results'] else 'failed')
+
+    finally:
+        from services.llm.tracker import _current_tracker
+        _current_tracker.reset(tracker_token)

@@ -38,7 +38,9 @@ def extract(prompt, schema, timeout=60):
     )
     if 'claude' in request['model'].lower():
         request.pop('response_format')
+    from services.llm.tracker import reserve_call
     try:
+        reserve_call()
         response = client.chat.completions.create(**request)
     except BadRequestError as exc:
         message = str(exc).lower()
@@ -46,6 +48,7 @@ def extract(prompt, schema, timeout=60):
             raise
         logging.getLogger(__name__).warning('Gateway rejects forced tool choice; retrying with prompt JSON and local schema validation.')
         request.pop('response_format', None)
+        reserve_call()
         response = client.chat.completions.create(**request)
     if not response.choices or response.choices[0].finish_reason != 'stop':
         raise ValueError('Extraction did not return a complete response (finish_reason=' + str(response.choices[0].finish_reason if response.choices else 'no_choices') + '); no facts accepted.')

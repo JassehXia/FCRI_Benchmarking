@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from schemas.evidence import Column, PageIdentity
-from services.scraping.page_capture import cell_status, is_seat_row
+from services.scraping.page_capture import cell_status, is_seat_row, package_name
 from services.interpretation.seat_fields import seat_rows
 from services.agent.seat_pipeline import Collector, Run, combine, keep_supported_values, short_drive
 
@@ -59,6 +59,17 @@ class CellTests(unittest.TestCase):
         self.assertTrue(is_seat_row('60/40 split fold-down rear seat'))
         self.assertFalse(is_seat_row('Rear seat reminder'))
         self.assertFalse(is_seat_row('Dual zone automatic climate control'))
+        self.assertFalse(is_seat_row('Dual zone automatic climate control with air filter, humidity sensor and rear-seat vents'))
+        self.assertFalse(is_seat_row('Leather-trimmed heated tilt/telescopic steering wheel with paddle shifters'))
+        self.assertFalse(is_seat_row('Leather-trimmed shift knob'))
+        self.assertTrue(is_seat_row('Heated front seats and steering wheel'))
+        self.assertTrue(is_seat_row('Leather-trimmed front seats; 8-way power-adjustable driver seat'))
+
+    def test_package_name(self):
+        self.assertIsNone(package_name('available | available as part of an option package'))
+        self.assertIsNone(package_name('Optional'))
+        self.assertEqual(package_name('available | Cold Weather Package'), 'Cold Weather Package')
+        self.assertEqual(package_name('Available with Premium Pkg'), 'Available with Premium Pkg')
 
     def test_helpers(self):
         self.assertEqual(combine(['MAN'], ['PWR']), 'MAN (PWR OPTION)')
@@ -106,8 +117,8 @@ class TableTests(unittest.IsolatedAsyncioTestCase):
         le, se = rows['LE FWD'], rows['SE FWD']
         self.assertEqual(se['fr_heat'], 'NA')                       # the table says not available
         self.assertEqual(se['provenance']['fr_heat']['na_reason'], 'explicitly_unavailable')
-        self.assertEqual(le['fr_avs'], 'NA')                        # never offered on this trim
-        self.assertEqual(le['dr_massage'], 'NA')                    # not in the official list at all
+        self.assertEqual(le['fr_avs'], 'ERR')                        # combined unavailable row does not prove a single field
+        self.assertEqual(le['dr_massage'], 'ERR')                    # absence from a captured table is unresolved
         self.assertEqual(le['dr_height'], 'ERR')                    # every seat has some height answer; no source said
         self.assertEqual(le['provenance']['dr_height']['status'], 'not_found')
         self.assertIsNone(le['msrp'])                               # numeric column: empty, reason in provenance
@@ -119,7 +130,7 @@ class TableTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows['LE FWD']['provenance']['rr_arrangement']['status'], 'not_applicable')
         self.assertEqual(rows['LE FWD']['mid_arrangement'], 'ERR')
 
-    async def test_missing_fields_skip_equipment_when_table_is_complete(self):
+    async def test_missing_fields_include_unproven_equipment(self):
         c = collector()
         identity = PageIdentity(year=2026, columns=[Column(trim='LE', quote='LE'), Column(trim='SE', quote='SE')])
         with patch('services.agent.seat_pipeline.identify_columns', AsyncMock(return_value=identity)), \
@@ -128,7 +139,7 @@ class TableTests(unittest.IsolatedAsyncioTestCase):
         missing = c.missing_fields()
         self.assertIn('dr_height', missing)
         self.assertIn('pt', missing)
-        self.assertNotIn('dr_massage', missing)
+        self.assertIn('dr_massage', missing)
         self.assertNotIn('dr_wt', missing)
 
 

@@ -7,6 +7,8 @@ from services.interpretation.json_output import parse_output
 
 class GatewayBrowserLLM(ChatOpenAI):
     async def ainvoke(self, messages, output_format=None, **kwargs):
+        from services.llm.tracker import reserve_call
+        reserve_call()
         if output_format is None or not self.dont_force_structured_output:
             return await super().ainvoke(messages, output_format, **kwargs)
         instructions = UserMessage(content='Return ONLY one JSON object, no reasoning outside JSON and no markdown. Required schema: ' + json.dumps(output_format.model_json_schema()))
