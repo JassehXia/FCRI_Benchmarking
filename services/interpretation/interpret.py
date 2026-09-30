@@ -16,8 +16,11 @@ from services.validation.validator import contains_quote
 
 MAPPING_RULES = '''Mapping rules:
 - Use only what the text states. Do not guess.
-- A power-adjustable seat (any way-count) means slide and recline are PWR; a manual seat means MAN.
-  Never infer height, tilt, lumbar, cushion extension or bolsters from a way-count; they need their own words.
+- Power and manual seat way-counts:
+  * 8-way power seat means slide=PWR, recline=PWR, height=PWR, tilt=PWR.
+  * 6-way seat means slide=PWR (or MAN), recline=PWR (or MAN), height=PWR (or MAN).
+  * 4-way seat means slide and recline only.
+  * Lumbar, cushion extension, bolsters and massage always need their own words (e.g. "with lumbar").
 - Lumbar: 2WAY or 4WAY when stated, otherwise O when lumbar support is present.
 - Equipment the car has (heated, ventilated, memory, massage, ...): value O. Memory with N positions: *_memory=O and *_memory_position_count=N.
 - mid_* is the 2nd seating row (the back seat of a 2-row car). rr_* is the 3rd row only.
@@ -42,23 +45,24 @@ async def ask(prompt, schema, timeout=60):
     return await asyncio.wait_for(asyncio.to_thread(extract, prompt, schema, timeout=timeout), timeout + 10)
 
 
-async def identify_columns(grid, title, vehicle):
+async def identify_columns(grid, title, vehicle, page_text=''):
     """Returns PageIdentity with validated columns, or raises ValueError when the columns can't be named."""
     context = f"{title}\n{' | '.join(grid['header'])}\n{grid['context']}"
+    full_context = f"{context}\n\nPAGE CONTEXT:\n{page_text[:4000]}" if page_text else context
     identity = await ask(
         f'A seat-feature comparison table for the {vehicle} has {grid["columns"]} value columns. '
         f'Name each column, left to right, from the page text just above the table (header cells first if present). '
         f'Give the model year and powertrain (ICE, FHEV = hybrid, PHEV = plug-in hybrid, BEV = electric) only if this text states them, '
-        f'with the exact words as quotes; otherwise leave year empty and powertrain UNKNOWN.\n\nTEXT:\n{context}',
+        f'with the exact words as quotes; otherwise leave year empty and powertrain UNKNOWN.\n\nTEXT:\n{full_context}',
         PageIdentity, 45)
     if len(identity.columns) != grid['columns']:
         raise ValueError(f'expected {grid["columns"]} columns, LLM named {len(identity.columns)}')
     for column in identity.columns:
-        if not contains_quote(column.quote, context) or column.trim.casefold() not in column.quote.casefold():
+        if not (contains_quote(column.quote, context) or contains_quote(column.quote, full_context)) or column.trim.casefold() not in column.quote.casefold():
             raise ValueError(f'column "{column.trim}" is not supported by the page text')
-    if identity.year and not (str(identity.year) in identity.year_quote and contains_quote(identity.year_quote, context)):
+    if identity.year and not (str(identity.year) in identity.year_quote and (contains_quote(identity.year_quote, context) or contains_quote(identity.year_quote, full_context))):
         identity.year = None
-    if not powertrain_supported(identity, [context]):
+    if not powertrain_supported(identity, [context, full_context]):
         identity.powertrain = 'UNKNOWN'
     return identity
 
@@ -115,11 +119,25 @@ async def extract_facts(sources, fields, vehicle, year, trims):
         f'FIELDS: {json.dumps(defs)}\n\nPAGES: {json.dumps(pages, ensure_ascii=False)}',
         Facts, 120)
     known = {t.casefold() for t in trims}
+    vehicle_words = {w.casefold() for w in vehicle.split() if len(w) > 2}
     accepted = []
     for fact in result.facts:
         source = sources.get(fact.source_id)
-        if (source is None or fact.field not in wanted or not contains_quote(fact.quote, source['text'])
-                or not all(t.upper() == 'ALL' or t.casefold() in known for t in fact.trims)):
+        if source is None or fact.field not in wanted or not contains_quote(fact.quote, source['text']):
             continue
+        normalized_trims = []
+        is_valid = True
+        for t in fact.trims:
+            u, c = t.upper(), t.casefold()
+            if u == 'ALL' or c in vehicle_words or c == vehicle.casefold():
+                normalized_trims.append('ALL')
+            elif c in known:
+                normalized_trims.append(t)
+            else:
+                is_valid = False
+                break
+        if not is_valid or not normalized_trims:
+            continue
+        fact.trims = ['ALL'] if 'ALL' in normalized_trims else normalized_trims
         accepted.append(fact)
     return accepted

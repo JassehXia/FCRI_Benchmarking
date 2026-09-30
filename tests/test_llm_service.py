@@ -68,3 +68,24 @@ class JsonEnvelopeTests(unittest.TestCase):
         from services.interpretation.json_output import parse_output
         with self.assertRaises(ValidationError):
             parse_output('Here is my guess: {"facts": []}', Facts)
+
+
+class TokenUsageTrackerTests(unittest.TestCase):
+    def test_token_tracking_and_cost_estimation(self):
+        from services.llm.tracker import TokenUsageTracker, set_tracker, get_tracker
+        tracker = TokenUsageTracker()
+        set_tracker(tracker)
+        self.assertIs(get_tracker(), tracker)
+
+        tracker.record_call('claude-sonnet-5', prompt_tokens=1000, completion_tokens=200)
+        tracker.record_call('gemini-3-flash-preview', prompt_tokens=5000, completion_tokens=500)
+
+        summary = tracker.summary()
+        self.assertEqual(summary['prompt_tokens'], 6000)
+        self.assertEqual(summary['completion_tokens'], 700)
+        self.assertEqual(summary['total_tokens'], 6700)
+        self.assertGreater(summary['estimated_cost_usd'], 0.0)
+        self.assertIn('claude-sonnet-5', summary['by_model'])
+        self.assertIn('gemini-3-flash-preview', summary['by_model'])
+        set_tracker(None)
+

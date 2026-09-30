@@ -42,6 +42,11 @@ def main():
 
     status = collection_status(run_id)
     print(f"\nRun {run_id}: {status['status']} in {status.get('elapsed_seconds')}s, {len(status.get('sources', {}))} pages")
+    usage = status.get('token_usage') or {}
+    if usage and usage.get('total_tokens'):
+        print(f"Token Usage: {usage['total_tokens']:,} tokens (${usage.get('estimated_cost_usd', 0.0):.4f})")
+        for model, m_data in usage.get('by_model', {}).items():
+            print(f"  - {model}: {m_data['total_tokens']:,} tokens (${m_data.get('cost_usd', 0.0):.4f}, {m_data.get('calls', 0)} calls)")
     for note in status.get('limitations', []):
         print('  limitation:', note)
     if status.get('error'):

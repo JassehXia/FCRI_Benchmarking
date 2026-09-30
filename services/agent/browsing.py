@@ -133,6 +133,13 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
                   max_actions_per_step=3, max_failures=3, llm_timeout=60, step_timeout=90)
     try:
         history = await asyncio.wait_for(agent.run(max_steps=max_steps, on_step_end=step_end), timeout)
+        try:
+            from services.llm.tracker import get_tracker
+            tracker = get_tracker()
+            if tracker and hasattr(history, 'usage') and history.usage:
+                tracker.record_browser_usage(history.usage)
+        except Exception as exc:
+            logger.debug('Recording browser usage failed: %s', exc)
         if kind == 'official' and not any(s['kind'] == 'official' for s in pages.sources.values()):
             await capture_current()  # the agent may stop on the right page without saving it
         return history.final_result() or 'Agent stopped without a summary.', bool(history.is_done() and history.is_successful())

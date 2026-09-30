@@ -26,12 +26,12 @@ DRIVES = [(r'front[- ]wheel drive|\bfwd\b', 'FWD'), (r'all[- ]wheel drive|\bawd\
 
 
 class Run:
-    def __init__(self, run_id, request):
-        self.id, self.request = run_id, request
+    def __init__(self, run_id, request, tracker=None):
+        self.id, self.request, self.tracker = run_id, request, tracker
         self.started = time.monotonic()
         self.deadline = self.started + request['total_timeout']
         self.data = {'request': request, 'phase': 'starting', 'steps': 0, 'elapsed_seconds': 0, 'sources': {},
-                     'route': {}, 'configurations': [], 'results': [], 'limitations': []}
+                     'route': {}, 'configurations': [], 'results': [], 'limitations': [], 'token_usage': {}}
         self.vehicle = f"{request['years'][0]} {request['brand']} {request['model']}"
 
     def left(self):
@@ -44,6 +44,8 @@ class Run:
 
     async def save(self, status='processing'):
         self.data['elapsed_seconds'] = round(time.monotonic() - self.started)
+        if self.tracker:
+            self.data['token_usage'] = self.tracker.summary()
         payload = {'raw_text_payload': self.data, 'status': status}
         await asyncio.to_thread(lambda: supabase.table('staging_scrapes').update(payload).eq('id', self.id).execute())
 
@@ -141,10 +143,11 @@ class Collector:
 
         async def name(sid, grid):
             async with limiter:
+                text_ctx = seat_text(self.sources[sid].get('text', ''))
                 try:
-                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle)
+                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
                 except ValueError:  # the model occasionally returns no columns; one retry
-                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle)
+                    return await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
         identities = await asyncio.gather(*(name(sid, grids[0]) for (sid, _), grids in pages.items()), return_exceptions=True)
         grids = [(sid, grid, identity) for ((sid, _), page_grids), identity in zip(pages.items(), identities) for grid in page_grids]
 
@@ -376,7 +379,10 @@ def keep_supported_values(row, old):
 
 
 async def collect(run_id, request, reuse_sources=None):
-    run = Run(run_id, request)
+    from services.llm.tracker import TokenUsageTracker, set_tracker
+    tracker = TokenUsageTracker()
+    set_tracker(tracker)
+    run = Run(run_id, request, tracker=tracker)
     collector = Collector(run)
     searched = False
     try:

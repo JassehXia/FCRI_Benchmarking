@@ -27,11 +27,11 @@ OTHER = {'dr_other', 'as_other', 'mid_other', 'rr_other'}
 EQUIPMENT = {
     'optional_positions',
     'dr_lumbar', 'dr_cush_ext', 'dr_bolster_adj', 'dr_memory', 'dr_massage',
-    'as_lumbar', 'as_cush_ext', 'as_bolster_adj', 'as_memory', 'as_massage',
+    'as_height', 'as_tilt', 'as_lumbar', 'as_cush_ext', 'as_bolster_adj', 'as_memory', 'as_massage',
     'fr_heat', 'fr_avs', 'fr_res', 'fr_hr_speaker', 'fr_haptics',
-    'mid_option_arrangement', 'mid_walk_in', 'mid_row_removable', 'mid_ctr_removable',
+    'mid_option_arrangement', 'mid_recline', 'mid_slide', 'mid_walk_in', 'mid_row_removable', 'mid_ctr_removable',
     'mid_remote_fold', 'mid_remote_raise', 'mid_heat', 'mid_avs', 'mid_massage', 'mid_zero_g', 'mid_ottoman',
-    'rr_remote_fold', 'rr_remote_raise', 'rr_heat', 'rr_avs', 'rr_massage',
+    'rr_recline', 'rr_remote_fold', 'rr_remote_raise', 'rr_heat', 'rr_avs', 'rr_massage',
 } | OTHER
 # mid_* is the 2nd seating row, rr_* the 3rd (per the field meanings in config/seat_features.json).
 # A 2-row car's back seat therefore goes in mid_*, and rr_* is NA.

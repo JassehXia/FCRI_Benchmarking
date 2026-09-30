@@ -49,6 +49,17 @@ def extract(prompt, schema, timeout=60):
         response = client.chat.completions.create(**request)
     if not response.choices or response.choices[0].finish_reason != 'stop':
         raise ValueError('Extraction did not return a complete response (finish_reason=' + str(response.choices[0].finish_reason if response.choices else 'no_choices') + '); no facts accepted.')
+    try:
+        from services.llm.tracker import get_tracker
+        tracker = get_tracker()
+        if tracker and hasattr(response, 'usage') and response.usage:
+            tracker.record_call(
+                model=request.get('model', 'unknown'),
+                prompt_tokens=response.usage.prompt_tokens or 0,
+                completion_tokens=response.usage.completion_tokens or 0,
+            )
+    except Exception:
+        pass
     # Fail closed: malformed JSON and invalid values never reach persistence.
     from services.interpretation.json_output import parse_output
     return parse_output(response.choices[0].message.content, schema)
