@@ -70,3 +70,5 @@ Thumbs.db
 
 # Models
 *.pt
+# Built dashboard copied in by the Dockerfile
+/static/

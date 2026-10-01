@@ -1,0 +1,33 @@
+# Render Blueprint: one Docker web service that runs the FastAPI API and serves the dashboard at "/".
+services:
+  - type: web
+    name: fcri-benchmarking
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    autoDeploy: true
+    branch: main
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_JWKS_URL
+        sync: false
+      - key: LLM_PROVIDER
+        sync: false
+      - key: LITELLM_BASE_URL
+        sync: false
+      - key: LITE_LLM_API_KEY
+        sync: false
+      - key: LITELLM_MODEL
+        sync: false
+      - key: LITELLM_NAV_MODEL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false

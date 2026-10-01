@@ -1,6 +1,14 @@
 # ==============================================================================
 # Dockerfile for Honda FCRI Benchmarking API
 # ==============================================================================
+# Build the React dashboard; the API serves it from /app/static
+FROM node:22-slim AS dashboard
+WORKDIR /dashboard
+COPY Frontend/Search_Dashboard/package.json Frontend/Search_Dashboard/package-lock.json ./
+RUN npm ci
+COPY Frontend/Search_Dashboard/ ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 # Prevent Python from writing .pyc files and enable unbuffered logging
@@ -37,6 +45,7 @@ RUN python -c "from ultralytics import YOLOWorld; YOLOWorld('yolov8s-world.pt')"
 
 # Copy project source code into container
 COPY . .
+COPY --from=dashboard /dashboard/dist ./static
 
 # Expose API port
 EXPOSE 8000

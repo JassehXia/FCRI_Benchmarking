@@ -39,3 +39,7 @@ scratch/
 yolov8s-world.pt
 weights/
 
+
+# Frontend build artifacts (rebuilt inside the image)
+**/node_modules/
+**/dist/
