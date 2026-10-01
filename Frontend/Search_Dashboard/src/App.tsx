@@ -1,3 +1,4 @@
+import GraphsPage from './GraphsPage'
 import CollectionPanel from './CollectionPanel'
 import { CompareGrid, FeatureTable, Legend } from './Results'
 import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
@@ -28,7 +29,7 @@ type FieldModes = {
   grade: Mode
 }
 
-export default function App() {
+function DataDashboard() {
   const [params, setParams] = useState<SearchParams>({
     manufacturer: 'Toyota',
     model: '',
@@ -329,4 +330,20 @@ const controlStyle: React.CSSProperties = {
   color: '#111',
   fontFamily: 'var(--font-mono)',
   cursor: 'inherit',
+}
+
+export default function App() {
+  const [view, setView] = useState<'data' | 'graphs'>('data')
+  const tab = (key: 'data' | 'graphs', label: string) => (
+    <button onClick={() => setView(key)} style={{ padding: '6px 16px', borderRadius: 999, border: 'none', cursor: 'pointer', fontSize: 13, background: view === key ? '#111' : 'transparent', color: view === key ? '#fff' : '#555' }}>{label}</button>
+  )
+  return (
+    <>
+      <div style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 1000, display: 'flex', gap: 4, padding: 4, borderRadius: 999, background: 'rgba(255,255,255,0.9)', boxShadow: '0 2px 12px rgba(0,0,0,0.12)' }}>
+        {tab('data', 'Dashboard')}
+        {tab('graphs', 'Graphs')}
+      </div>
+      {view === 'data' ? <DataDashboard /> : <GraphsPage />}
+    </>
+  )
 }
