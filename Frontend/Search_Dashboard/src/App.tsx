@@ -1,4 +1,5 @@
 import GraphsPage from './GraphsPage'
+import SeatInsights from './SeatInsights'
 import CollectionPanel from './CollectionPanel'
 import { CompareGrid, FeatureTable, Legend } from './Results'
 import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
@@ -333,8 +334,8 @@ const controlStyle: React.CSSProperties = {
 }
 
 export default function App() {
-  const [view, setView] = useState<'data' | 'graphs'>('data')
-  const tab = (key: 'data' | 'graphs', label: string) => (
+  const [view, setView] = useState<'data' | 'graphs' | 'insights'>('data')
+  const tab = (key: 'data' | 'graphs' | 'insights', label: string) => (
     <button onClick={() => setView(key)} style={{ padding: '6px 16px', borderRadius: 999, border: 'none', cursor: 'pointer', fontSize: 13, background: view === key ? '#111' : 'transparent', color: view === key ? '#fff' : '#555' }}>{label}</button>
   )
   return (
@@ -342,8 +343,9 @@ export default function App() {
       <div style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 1000, display: 'flex', gap: 4, padding: 4, borderRadius: 999, background: 'rgba(255,255,255,0.9)', boxShadow: '0 2px 12px rgba(0,0,0,0.12)' }}>
         {tab('data', 'Dashboard')}
         {tab('graphs', 'Graphs')}
+        {tab('insights', 'Seat Insights')}
       </div>
-      {view === 'data' ? <DataDashboard /> : <GraphsPage />}
+      {view === 'data' ? <DataDashboard /> : view === 'graphs' ? <GraphsPage /> : <SeatInsights />}
     </>
   )
 }
