@@ -229,10 +229,10 @@ export default function SeatInsights() {
   const focusName = focusFeature ? fullLabel(focusFeature) : 'Feature'
 
   return <div style={{ background: T.page, minHeight: '100vh' }}>
-    <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-20 pb-12">
+    <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 pb-12">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
-          <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>FC/RI Summary · Seats</p>
+          <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Step 1 · Seat insights</p>
           <h1 className="text-3xl font-semibold" style={{ color: T.ink }}>Seat Benchmark Summary</h1>
           <p className="text-sm mt-1" style={{ color: T.ink2 }}>{models.length} model{models.length === 1 ? '' : 's'} · {data.length} trims benchmarked{models.length ? ` · ${models.join(', ')}` : ''}</p>
         </div>

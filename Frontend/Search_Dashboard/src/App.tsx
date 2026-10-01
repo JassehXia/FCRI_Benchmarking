@@ -1,349 +1,162 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
 import SeatInsights from './SeatInsights'
-import { CompareGrid, FeatureTable, Legend } from './Results'
-import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
-import { useEffect, useMemo, useState } from 'react'
+import type { Row } from './features'
 
-type FeatureRow = Row
-const ALL = ''
-const AVAILABLE = '__available'
-const display = (value: unknown): string => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
-const contains = (value: unknown, term: string) => display(value).toLowerCase().includes(term.trim().toLowerCase())
-const matchesChoice = (value: unknown, term: string, mode: Mode) => !term || (mode === 'select' ? String(value).toLowerCase() === term.toLowerCase() : contains(value, term))
+// App shell: home page + three steps, with a top nav. The view lives in the URL hash so Back/links work.
+type View = 'home' | 'insights' | 'builder' | 'table'
+const NAV_H = 56
+const RED = '#c0392b'
 
-type SearchParams = {
-  manufacturer: string
-  model: string
-  year: string
-  grade: string
-  feature: string
-  other: string
-}
+const STEPS: { view: Exclude<View, 'home'>, n: number, title: string, nav: string, blurb: string, bullets: string[], cta: string }[] = [
+  {
+    view: 'insights', n: 1, title: 'See the seat insights', nav: 'Seat Insights', cta: 'Open insights',
+    blurb: 'A ready-made summary in the style of the FC/RI review deck. Start here.',
+    bullets: ['Heat / ventilation by row', 'PWR vs. MAN split per seat function', 'Where a feature starts on MSRP', 'Win / Lose vs. competitors'],
+  },
+  {
+    view: 'builder', n: 2, title: 'Build your own graphs', nav: 'Build Graphs', cta: 'Open graph builder',
+    blurb: 'Search the database and chart any data point you choose.',
+    bullets: ['Pick makes, models, years and trims', 'Choose fields to compare', 'Bar, line or pie, with trend lines', 'Keep several comparisons in tabs'],
+  },
+  {
+    view: 'table', n: 3, title: 'Check the data', nav: 'Data Table', cta: 'Open data table',
+    blurb: 'A spreadsheet-style view of every trim and feature, with sources.',
+    bullets: ['Filter by make, model, year, grade', 'Compare one feature across trims', 'See all features side by side', 'Click a value to see its source'],
+  },
+]
 
-type Mode = 'type' | 'select'
+const CODES: [string, string, string, string][] = [
+  ['PWR', '#0b7fb0', '#fff', 'Power-operated (standard)'],
+  ['O', '#0b7fb0', '#fff', 'Standard on this trim'],
+  ['OPT', '#d4a73a', '#2b2410', 'Option or package'],
+  ['MAN', '#b4552a', '#fff', 'Manual'],
+  ['–', '#c9ccc6', '#3d403c', 'Not available (NA)'],
+  ['?', '#eeeeea', '#8a8984', 'No source found yet'],
+]
 
-type FieldModes = {
-  manufacturer: Mode
-  model: Mode
-  year: Mode
-  grade: Mode
-}
-
-function DataDashboard() {
-  const [params, setParams] = useState<SearchParams>({
-    manufacturer: 'Toyota',
-    model: '',
-    year: '',
-    grade: '',
-    feature: '',
-    other: '',
-  })
-  const [modes, setModes] = useState<FieldModes>({
-    manufacturer: 'select',
-    model: 'select',
-    year: 'select',
-    grade: 'select',
-  })
-  const [rows, setRows] = useState<FeatureRow[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      setLoading(true)
-      setError('')
-      try {
-        const all: FeatureRow[] = []
-        for (;;) {
-          const response = await fetch(`/api/features?offset=${all.length}&limit=500`, { signal: controller.signal })
-          if (!response.ok) throw new Error('Unable to load vehicle data. Check that the backend is running and connected to Supabase.')
-          const data = await response.json()
-          if (!Array.isArray(data.rows)) throw new Error('The vehicle API returned an invalid response.')
-          all.push(...data.rows)
-          if (data.rows.length === 0) break
-        }
-        setRows(all)
-      } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load vehicle data.')
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
-      }
-    }
-    void load()
-    return () => controller.abort()
-  }, [reload])
-
-  function set(key: keyof SearchParams, val: string) {
-    if (key === 'manufacturer') {
-      setParams(p => ({ ...p, manufacturer: val, model: '', year: '', grade: '' }))
-    } else if (key === 'model') {
-      setParams(p => ({ ...p, model: val, year: '', grade: '' }))
-    } else {
-      setParams(p => ({ ...p, [key]: val }))
-    }
-  }
-
-  function toggleMode(key: keyof FieldModes) {
-    setModes(m => ({ ...m, [key]: m[key] === 'select' ? 'type' : 'select' }))
-    set(key as keyof SearchParams, '')
-  }
-
-  // Filters apply as you change them; the feature choice only changes how results are shown.
-  const results = useMemo(() => rows.filter(row =>
-    matchesChoice(row.maker, params.manufacturer, 'select') && matchesChoice(row.model, params.model, modes.model) &&
-    (!params.year.trim() || String(row.my) === params.year.trim()) && matchesChoice(row.trim, params.grade, modes.grade) &&
-    contains(Object.values(row).map(display).join(' '), params.other)
-  ), [rows, params, modes])
-
-  function handleReset() {
-    setParams({ manufacturer: 'Toyota', model: '', year: '', grade: '', feature: ALL, other: '' })
-  }
-
-  const activeFilters = Object.entries(params).filter(([k, v]) => v.trim() !== '' && k !== 'feature')
-  const options = (key: string, source = rows) => [...new Set(source.map(row => row[key]).filter(value => value != null).map(String))].sort()
-  const manufacturerRows = rows.filter(row => matchesChoice(row.maker, params.manufacturer, 'select'))
-  const modelOptions = options('model', manufacturerRows)
-  const gradeOptions = options('trim', manufacturerRows.filter(row => matchesChoice(row.model, params.model, modes.model)))
-  const fields = [...new Set(rows.flatMap(row => Object.keys(row).filter(isFeatureKey)))]
-
-  return (
-    <div className="min-h-screen" style={{ background: 'transparent' }}>
-      {/* Header */}
-      <header
-        className="px-10 py-4 flex items-center justify-between"
-        style={{
-          background: 'rgba(255,255,255,0.6)',
-          backdropFilter: 'blur(16px)',
-          borderBottom: '1px solid rgba(0,0,0,0.06)',
-        }}
-      >
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-medium tracking-widest uppercase" style={{ color: '#aaa', fontFamily: 'var(--font-mono)' }}>
-            DB/Query
-          </span>
-          <span style={{ color: '#ddd' }}>|</span>
-          <span className="text-sm font-medium" style={{ color: '#111' }}>Vehicle Database Search</span>
-        </div>
-        <span className="text-xs" style={{ color: '#bbb', fontFamily: 'var(--font-mono)' }}>v1.0</span>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-12">
-        {/* TITLE */}
-        <div className="mb-10 text-center">
-          <h1
-            className="text-5xl font-semibold tracking-tight mb-4"
-            style={{ color: '#111', letterSpacing: '-0.02em' }}
-          >
-            HONDA
-          </h1>
-          <p className="text-sm max-w-md mx-auto" style={{ color: '#888' }}>
-            Narrow down the vehicles, then pick one feature to compare it across trims — or see every feature side by side.
-          </p>
-        </div>
-
-        {/* Card */}
-        <div
-          style={{
-            background: 'rgba(255,255,255,0.88)',
-            backdropFilter: 'blur(20px)',
-            borderRadius: '20px',
-            boxShadow: '0 4px 48px rgba(0,0,0,0.08)',
-            overflow: 'hidden',
-          }}
-        >
-          {/* Fields — all same background, no separators */}
-          <div className="px-8 pt-8 pb-4 space-y-3">
-
-            <Field label="Manufacturer">
-              <select aria-label="Manufacturer" value={params.manufacturer} onChange={e => set('manufacturer', e.target.value)} style={controlStyle}>
-                <option value="">All manufacturers</option>{[...new Set(["Toyota", ...options("maker")])].map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </Field>
-
-            <Field label="Model" mode={modes.model} onToggle={() => toggleMode('model')} hasDropdown>
-              {modes.model === 'select' ? (
-                <select aria-label="Model" disabled={loading || !!error || modelOptions.length === 0} value={params.model} onChange={e => set('model', e.target.value)} style={controlStyle}>
-                  <option value="">— any —</option>
-                  {modelOptions.map(m => <option key={m}>{m}</option>)}
-                </select>
-              ) : (
-                <input type="text" placeholder="e.g. Camry" value={params.model} onChange={e => set('model', e.target.value)} style={controlStyle} />
-              )}
-            </Field>
-
-            <Field label="Year" mode={modes.year} onToggle={() => toggleMode('year')} hasDropdown>
-              {modes.year === 'select' ? (
-                <select value={params.year} onChange={e => set('year', e.target.value)} style={controlStyle}>
-                  <option value="">— any —</option>
-                  {options('my').reverse().map(y => <option key={y}>{y}</option>)}
-                </select>
-              ) : (
-                <input type="text" placeholder="e.g. 2019" value={params.year} onChange={e => set('year', e.target.value)} style={controlStyle} />
-              )}
-            </Field>
-
-            <Field label="Grade / Trim" mode={modes.grade} onToggle={() => toggleMode('grade')} hasDropdown={gradeOptions.length > 0}>
-              {modes.grade === 'select' && gradeOptions.length > 0 ? (
-                <select value={params.grade} onChange={e => set('grade', e.target.value)} style={controlStyle}>
-                  <option value="">— any —</option>
-                  {gradeOptions.map(g => <option key={g}>{g}</option>)}
-                </select>
-              ) : (
-                <input type="text" placeholder="e.g. XLE, TRD Pro" value={params.grade} onChange={e => set('grade', e.target.value)} style={controlStyle} />
-              )}
-            </Field>
-
-            <Field label="Feature">
-              <select aria-label="Feature" value={params.feature} onChange={e => set('feature', e.target.value)} disabled={loading || !!error} style={controlStyle}>
-                <option value={ALL}>All features — compare side by side</option>
-                <option value={AVAILABLE}>Available features only — hide what no trim has</option>
-                {GROUPS.map(group => {
-                  const keys = fields.filter(group.match)
-                  return keys.length ? <optgroup key={group.title} label={group.title}>
-                    {keys.map(key => <option key={key} value={key}>{fullLabel(key)}</option>)}
-                  </optgroup> : null
-                })}
-              </select>
-            </Field>
-
-            <Field label="Other">
-              <input type="text" placeholder="Any additional filter…" value={params.other} onChange={e => set('other', e.target.value)} style={controlStyle} />
-            </Field>
-          </div>
-
-          {/* Active chips */}
-          {activeFilters.length > 0 && (
-            <div className="px-8 pb-4 flex flex-wrap gap-2">
-              {activeFilters.map(([k, v]) => (
-                <span
-                  key={k}
-                  className="text-xs px-3 py-1"
-                  style={{ background: 'var(--accent)', color: 'var(--background)', fontFamily: 'var(--font-mono)', borderRadius: '999px' }}
-                >
-                  {k}={v}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Actions */}
-          {activeFilters.length > 0 && <div className="px-8 pb-6">
-            <button onClick={handleReset} className="px-5 py-2 text-sm font-medium transition-opacity hover:opacity-60" style={{ background: '#f0f0f0', color: '#444', borderRadius: '12px' }}>
-              Clear filters
-            </button>
-          </div>}
-        </div>
-
-        {error && <div role="alert" className="mt-6 text-red-700">{error} <button className="underline" onClick={() => setReload(v => v + 1)}>Retry</button></div>}
-        {loading && !error && <p role="status" className="mt-6 text-sm text-neutral-500">Loading vehicle records…</p>}
-        {/* Results */}
-        {!loading && !error && (
-          <div className="mt-6 p-6 sm:p-8" style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(16px)', boxShadow: '0 2px 24px rgba(0,0,0,0.06)' }}>
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-              <p className="text-sm"><span className="font-semibold">{results.length}</span> of {rows.length} trims match
-                {params.feature && params.feature !== AVAILABLE && <> · showing <span className="font-semibold">{fullLabel(params.feature)}</span></>}</p>
-              <Legend />
-            </div>
-            {results.length === 0
-              ? <p className="text-sm text-neutral-500">No vehicle records match these filters.</p>
-              : params.feature && params.feature !== AVAILABLE
-                ? <FeatureTable rows={results} field={params.feature} />
-                : <CompareGrid rows={results} fields={fields} availableOnly={params.feature === AVAILABLE} />}
-          </div>
-        )}
-      </main>
-    </div>
-  )
-}
-
-function Field({
-  label,
-  children,
-  mode,
-  onToggle,
-  hasDropdown,
-}: {
-  label: string
-  children: React.ReactNode
-  mode?: Mode
-  onToggle?: () => void
-  hasDropdown?: boolean
-}) {
-  return (
-    <div>
-      {/* Red category label */}
-      <span
-        className="block text-xs font-semibold uppercase tracking-wider mb-1"
-        style={{ color: '#c0392b' }}
-      >
-        {label}
-      </span>
-
-      {/* Input row — grey pill containing the control + optional manual button */}
-      <div
-        className="flex items-center gap-2"
-        style={{
-          background: '#f2f2f2',
-          borderRadius: '10px',
-          padding: '0 10px 0 14px',
-          height: '44px',
-        }}
-      >
-        <div className="flex-1 h-full flex items-center">
-          {children}
-        </div>
-
-        {onToggle && hasDropdown && (
-          <button
-            onClick={onToggle}
-            className="shrink-0 text-xs px-3 py-1 transition-colors hover:bg-neutral-300"
-            style={{
-              background: '#d9d9d9',
-              color: '#666',
-              borderRadius: '7px',
-              fontFamily: 'var(--font-mono)',
-              border: 'none',
-              whiteSpace: 'nowrap',
-              height: '28px',
-              lineHeight: '28px',
-              padding: '0 10px',
-            }}
-          >
-            {mode === 'select' ? 'manual' : 'dropdown'}
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-const controlStyle: React.CSSProperties = {
-  width: '100%',
-  height: '100%',
-  background: 'transparent',
-  border: 'none',
-  outline: 'none',
-  fontSize: '0.82rem',
-  color: '#111',
-  fontFamily: 'var(--font-mono)',
-  cursor: 'inherit',
+const readView = (): View => {
+  const v = window.location.hash.replace(/^#\/?/, '')
+  return v === 'insights' || v === 'builder' || v === 'table' ? v : 'home'
 }
 
 export default function App() {
-  const [view, setView] = useState<'data' | 'graphs' | 'insights'>('data')
-  const tab = (key: 'data' | 'graphs' | 'insights', label: string) => (
-    <button onClick={() => setView(key)} style={{ padding: '6px 16px', borderRadius: 999, border: 'none', cursor: 'pointer', fontSize: 13, background: view === key ? '#111' : 'transparent', color: view === key ? '#fff' : '#555' }}>{label}</button>
-  )
-  return (
-    <>
-      <div style={{ position: 'fixed', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 1000, display: 'flex', gap: 4, padding: 4, borderRadius: 999, background: 'rgba(255,255,255,0.9)', boxShadow: '0 2px 12px rgba(0,0,0,0.12)' }}>
-        {tab('data', 'Dashboard')}
-        {tab('graphs', 'Graphs')}
-        {tab('insights', 'Seat Insights')}
+  const [view, setView] = useState<View>(readView)
+  useEffect(() => {
+    const onHash = () => { setView(readView()); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+  const go = (v: View) => { window.location.hash = v === 'home' ? '' : `/${v}` }
+
+  return <div style={{ ['--app-nav-h' as string]: `${NAV_H}px` }}>
+    <nav className="sticky top-0 z-50 flex items-center gap-2 sm:gap-6 px-4 sm:px-8 bg-white" style={{ height: NAV_H, borderBottom: '1px solid #e6e9e5' }}>
+      <button onClick={() => go('home')} className="flex items-baseline gap-2 shrink-0 cursor-pointer" aria-label="Home">
+        <span className="text-xl font-bold tracking-tight" style={{ color: '#111' }}>HONDA</span>
+        <span className="hidden md:inline text-[11px] uppercase tracking-wider" style={{ color: RED, fontFamily: 'var(--font-mono)' }}>Seat Benchmarking</span>
+      </button>
+      <div className="flex items-center gap-1 overflow-x-auto ml-auto">
+        {STEPS.map(s => {
+          const active = view === s.view
+          return <button key={s.view} onClick={() => go(s.view)} aria-current={active ? 'page' : undefined}
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap cursor-pointer"
+            style={{ background: active ? '#fff3f1' : 'transparent', color: active ? '#a83225' : '#4d554e', fontWeight: active ? 600 : 400 }}>
+            <span className="grid place-items-center w-5 h-5 rounded-full text-[11px] font-semibold"
+              style={{ background: active ? RED : '#eef0ed', color: active ? '#fff' : '#5b625c' }}>{s.n}</span>
+            {s.nav}
+          </button>
+        })}
       </div>
-      {view === 'data' ? <DataDashboard /> : view === 'graphs' ? <GraphsPage /> : <SeatInsights />}
-    </>
-  )
+    </nav>
+
+    {view === 'home' && <Home go={go} />}
+    {view === 'insights' && <SeatInsights />}
+    {view === 'builder' && <GraphsPage onHome={() => go('home')} />}
+    {view === 'table' && <DataTable />}
+  </div>
+}
+
+function Home({ go }: { go: (v: View) => void }) {
+  const [rows, setRows] = useState<Row[] | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    ;(async () => {
+      try {
+        const all: Row[] = []
+        for (;;) {
+          const res = await fetch(`/api/features?offset=${all.length}&limit=500`, { signal: controller.signal })
+          if (!res.ok) throw new Error()
+          const page = (await res.json()).rows as Row[]
+          if (!Array.isArray(page) || !page.length) break
+          all.push(...page)
+        }
+        setRows(all)
+      } catch { if (!controller.signal.aborted) setRows([]) }
+    })()
+    return () => controller.abort()
+  }, [])
+
+  const models = rows ? new Set(rows.map(r => `${r.maker} ${r.model}`)).size : null
+  const makes = rows ? new Set(rows.map(r => String(r.maker))).size : null
+  const years = rows ? [...new Set(rows.map(r => String(r.my ?? '')).filter(Boolean))].sort() : []
+
+  return <div style={{ background: 'linear-gradient(160deg, #fafbf9 0%, #eef1ed 100%)', minHeight: `calc(100vh - ${NAV_H}px)` }}>
+    <main className="max-w-6xl mx-auto px-4 sm:px-8 py-12 sm:py-16">
+      <section className="text-center mb-12">
+        <p className="text-[11px] uppercase tracking-[0.2em] mb-3" style={{ color: RED, fontFamily: 'var(--font-mono)' }}>FC/RI · ID3 Seats</p>
+        <h1 className="text-6xl sm:text-7xl font-semibold tracking-tight" style={{ color: '#171b18' }}>HONDA</h1>
+        <p className="text-base sm:text-lg mt-4 max-w-2xl mx-auto" style={{ color: '#5b625c' }}>
+          Seat benchmarking across competitor vehicles: which seat features the market offers, at what price, and where we win or lose.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3 mt-8">
+          <Stat label="Makes" value={makes} />
+          <Stat label="Models" value={models} />
+          <Stat label="Trims" value={rows?.length ?? null} />
+          <Stat label="Model years" value={rows ? (years.length ? (years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0]) : '—') : null} />
+        </div>
+      </section>
+
+      <p className="text-sm mb-4 font-medium" style={{ color: '#303631' }}>New here? Follow the three steps in order.</p>
+      <section className="grid gap-5 md:grid-cols-3 mb-12">
+        {STEPS.map(s => <button key={s.view} onClick={() => go(s.view)}
+          className="group text-left rounded-xl p-6 bg-white flex flex-col cursor-pointer transition-shadow hover:shadow-lg"
+          style={{ border: '1px solid #e3e7e2', boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
+          <span className="grid place-items-center w-9 h-9 rounded-full text-sm font-semibold mb-4 text-white" style={{ background: RED }}>{s.n}</span>
+          <h2 className="text-lg font-semibold" style={{ color: '#1d211e' }}>{s.title}</h2>
+          <p className="text-sm mt-1 mb-4" style={{ color: '#5b625c' }}>{s.blurb}</p>
+          <ul className="text-sm space-y-1.5 mb-6" style={{ color: '#414842' }}>
+            {s.bullets.map(b => <li key={b} className="flex gap-2"><span style={{ color: RED }}>›</span>{b}</li>)}
+          </ul>
+          <span className="mt-auto inline-flex items-center gap-1 text-sm font-semibold" style={{ color: RED }}>
+            {s.cta} <span className="transition-transform group-hover:translate-x-1">→</span>
+          </span>
+        </button>)}
+      </section>
+
+      <section className="rounded-xl p-6 bg-white" style={{ border: '1px solid #e3e7e2' }}>
+        <h2 className="text-sm font-semibold mb-1" style={{ color: '#1d211e' }}>How to read the codes</h2>
+        <p className="text-xs mb-4" style={{ color: '#5b625c' }}>The same codes as the FC/RI spec sheets are used on every page.</p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {CODES.map(([code, bg, ink, label]) => <Code key={code} code={code} bg={bg} ink={ink}>{label}</Code>)}
+        </div>
+        <p className="text-xs mt-4" style={{ color: '#8b918b' }}>Rows: DR = driver · AS = passenger · FR = front row · MID = 2nd row · RR = 3rd row. AVS = ventilated seat.</p>
+      </section>
+    </main>
+  </div>
+}
+
+function Stat({ label, value }: { label: string, value: ReactNode }) {
+  return <div className="rounded-lg px-5 py-3 bg-white min-w-[120px]" style={{ border: '1px solid #e3e7e2' }}>
+    <div className="text-2xl font-semibold" style={{ color: '#1d211e' }}>{value ?? '…'}</div>
+    <div className="text-[11px] uppercase tracking-wider" style={{ color: '#8b918b', fontFamily: 'var(--font-mono)' }}>{label}</div>
+  </div>
+}
+
+function Code({ code, bg, ink, children }: { code: string, bg: string, ink: string, children: ReactNode }) {
+  return <div className="flex items-center gap-3 text-sm" style={{ color: '#414842' }}>
+    <span className="inline-grid place-items-center min-w-[44px] rounded px-1.5 py-0.5 text-[11px] font-semibold"
+      style={{ background: bg, color: ink, border: code === '?' ? '1px dashed #c3c6c0' : undefined, fontFamily: 'var(--font-mono)' }}>{code}</span>
+    {children}
+  </div>
 }

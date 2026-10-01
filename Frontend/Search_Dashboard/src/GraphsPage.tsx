@@ -105,8 +105,7 @@ function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'
   }
 }
 
-export default function GraphsPage() {
-  const [showHome, setShowHome] = useState(true)
+export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => [createComparison(1)])
   const [activeComparisonId, setActiveComparisonId] = useState(1)
   const [editingComparisonId, setEditingComparisonId] = useState<number | null>(null)
@@ -177,7 +176,6 @@ export default function GraphsPage() {
     const id = Math.max(...comparisons.map(item => item.id)) + 1
     setComparisons(current => [...current, createComparison(id, 'graphs')])
     setActiveComparisonId(id)
-    setShowHome(false)
   }
 
   function deleteComparison(id: number) {
@@ -506,13 +504,11 @@ export default function GraphsPage() {
     setRequestMessage(matched ? 'Selection updated from your request.' : 'No matching fields or filters found. Try a make, model, year, feature, or chart type.')
   }
 
-  if (showHome) return <HomeScreen onSearch={() => setShowHome(false)} />
-
   return (
     <div className="database-workspace">
       <header className="workspace-header">
         <div className="workspace-navigation">
-          <button type="button" className="workspace-home" onClick={() => setShowHome(true)}>Home</button>
+          {onHome && <button type="button" className="workspace-home" onClick={onHome}>Home</button>}
           <div className="workspace-view-switch" role="group" aria-label="Comparison view">
             <button type="button" aria-pressed={activeTab === 'data'} onClick={() => setActiveTab('data')}>Data</button>
             <button type="button" aria-pressed={activeTab === 'graphs'} onClick={() => setActiveTab('graphs')}>Graphs</button>
@@ -731,23 +727,6 @@ export default function GraphsPage() {
   )
 }
 
-function HomeScreen({ onSearch }: { onSearch: () => void }) {
-  return <div className="home-screen">
-    <header className="workspace-header">
-      <span className="workspace-version">v1.0</span>
-    </header>
-    <main className="home-content">
-      <div className="home-brand-mark">
-        <h1>HONDA</h1>
-        <p>Vehicle intelligence workspace</p>
-      </div>
-      <div className="home-actions">
-        <button type="button" onClick={onSearch}>Search database</button>
-        <button type="button" disabled>Export data</button>
-      </div>
-    </main>
-  </div>
-}
 
 function chartValue(row: FeatureRow, key: string): number | null {
   if (key === '__count') return 1
