@@ -1,5 +1,5 @@
 import { Badge } from './Results'
-import { GROUPS, featureLabel, fullLabel, isAvailable, isFeatureKey, type Row } from './features'
+import { GROUPS, featureLabel, fullLabel, isAvailable, isFeatureKey, valueText, type Row } from './features'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 
 const ChartView = lazy(() => import('./ChartView'))
@@ -12,7 +12,23 @@ const identityFields = ['maker', 'model', 'my', 'trim', 'pt', 'class']
 const identityLabels: Record<string, string> = { maker: 'Make', model: 'Model', my: 'Year', trim: 'Grade / trim', pt: 'Powertrain', class: 'Vehicle class' }
 const chartColors = ['#bd382a']
 const variableColorPalette = ['#bd382a', '#3f6f91', '#b07e27', '#805c79', '#59834d', '#7f2436']
-const chartMeasures = new Set(['msrp', 'positions', 'optional_positions', 'total_weight'])
+const chartMeasures = new Set(['msrp', 'positions', 'optional_positions', 'total_weight', 'dr_wt', 'as_wt', 'mid_row_wt', 'rr_row_wt', 'dr_memory_position_count', 'as_memory_position_count', 'rr_passengers'])
+
+const knownSupabaseColumns = [
+  'maker', 'model', 'my', 'trim', 'pt', 'class',
+  'msrp', 'positions', 'optional_positions', 'trim_matl', 'total_weight',
+  'dr_recline', 'dr_slide', 'dr_height', 'dr_tilt', 'dr_lumbar', 'dr_cush_ext', 'dr_bolster_adj',
+  'dr_memory', 'dr_memory_position_count', 'dr_massage', 'dr_other', 'dr_wt',
+  'as_recline', 'as_slide', 'as_height', 'as_tilt', 'as_lumbar', 'as_cush_ext', 'as_bolster_adj',
+  'as_memory', 'as_memory_position_count', 'as_massage', 'as_other', 'as_wt',
+  'fr_heat', 'fr_avs', 'fr_res', 'fr_hr_speaker', 'fr_haptics',
+  'mid_arrangement', 'mid_option_arrangement', 'mid_recline', 'mid_slide', 'mid_f_d',
+  'mid_walk_in', 'mid_walk_in_type', 'mid_row_removable', 'mid_ctr_removable',
+  'mid_remote_fold', 'mid_remote_raise', 'mid_heat', 'mid_avs', 'mid_massage', 'mid_zero_g',
+  'mid_ottoman', 'mid_other', 'mid_row_wt',
+  'rr_arrangement', 'rr_passengers', 'rr_recline', 'rr_remote_fold', 'rr_remote_raise',
+  'rr_heat', 'rr_avs', 'rr_massage', 'rr_other', 'rr_row_wt',
+]
 
 type SearchParams = {
   manufacturer: string
@@ -285,6 +301,7 @@ export default function GraphsPage() {
   }
 
   function variableLabel(key: string) {
+    if (key === '__count') return 'Record count'
     return identityLabels[key] ?? fullLabel(key).replace(/^ · /, '')
   }
 
@@ -297,17 +314,18 @@ export default function GraphsPage() {
   const makeOptions = options('maker')
   const yearOptions = options('my').sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
   const dataMetadata = new Set(['id', 'staging_id', 'source_url', 'created_at', 'updated_at', 'provenance', 'verbatim_citations'])
-  const dataKeys = [...new Set(rows.flatMap(row => Object.keys(row).filter(key => !dataMetadata.has(key))))]
+  const dataKeys = [...new Set([...knownSupabaseColumns, ...rows.flatMap(row => Object.keys(row).filter(key => !dataMetadata.has(key)))])]
   const fields = dataKeys.filter(isFeatureKey).sort((a, b) => fullLabel(a).localeCompare(fullLabel(b)))
   const featureSections = [
-    { id: 'dr', title: 'DR', keys: fields.filter(key => key.startsWith('dr_')) },
-    { id: 'as', title: 'AS', keys: fields.filter(key => key.startsWith('as_')) },
-    { id: 'fr', title: 'FR', keys: fields.filter(key => key.startsWith('fr_')) },
-    { id: 'mid', title: 'MID', keys: fields.filter(key => key.startsWith('mid_')) },
-    { id: 'rr', title: 'RR', keys: fields.filter(key => key.startsWith('rr_')) },
+    { id: 'dr', title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
+    { id: 'as', title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },
+    { id: 'fr', title: 'Front row (FR)', keys: fields.filter(key => key.startsWith('fr_')) },
+    { id: 'mid', title: '2nd row (MID)', keys: fields.filter(key => key.startsWith('mid_')) },
+    { id: 'rr', title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
   ]
   const groupedFeatureKeys = new Set(featureSections.flatMap(section => section.keys))
-  const otherFieldKeys = dataKeys.filter(key => key !== 'msrp' && !identityFields.includes(key) && !groupedFeatureKeys.has(key))
+  const vehicleSpecKeys = ['msrp', 'positions', 'optional_positions', 'total_weight', 'trim_matl'].filter(key => dataKeys.includes(key))
+  const otherFieldKeys = dataKeys.filter(key => !vehicleSpecKeys.includes(key) && !identityFields.includes(key) && !groupedFeatureKeys.has(key))
   const variableSections = [
     { id: 'make', title: 'Make', fieldKeys: ['maker'], groups: [{ key: 'maker', label: 'Makes', values: makeOptions }] },
     { id: 'model', title: 'Model', fieldKeys: ['model', 'class'], groups: [{ key: 'model', label: 'Models', values: allModelOptions }, { key: 'class', label: 'Classes', values: options('class') }] },
@@ -319,37 +337,51 @@ export default function GraphsPage() {
     { id: 'search', title: 'Search', fieldKeys: dataKeys, groups: [] as { key: string; label: string; values: string[] }[] },
   ]
   const variableSearchKeys = dataKeys.filter(key => `${identityLabels[key] ?? fullLabel(key)} ${key}`.toLowerCase().includes(variableSearch.trim().toLowerCase()))
-  const graphFieldOptions = selectedDataPoints.filter(key => dataKeys.includes(key))
-  const graphMeasureOptions = selectedDataPoints.filter(key => dataKeys.includes(key) && (chartMeasures.has(key) || isFeatureKey(key) && key !== 'trim_matl'))
-  const effectiveYAxis = graphMeasureOptions.includes(yAxis) ? yAxis : graphMeasureOptions[0] ?? ''
+
+  const effectiveXAxis = groupBy && dataKeys.includes(groupBy) ? groupBy : (dataKeys.includes('my') ? 'my' : (dataKeys[0] ?? ''))
+  const effectiveYAxis = yAxis === '__count' || dataKeys.includes(yAxis) ? yAxis : (dataKeys.includes('msrp') ? 'msrp' : (dataKeys[0] ?? ''))
   const selectedMeasures = effectiveYAxis ? [effectiveYAxis] : []
-  const effectiveXAxis = graphFieldOptions.includes(groupBy) ? groupBy : graphFieldOptions[0] ?? ''
+  const effectiveColorBy = colorBy && dataKeys.includes(colorBy) ? colorBy : ''
   const tableFields = [...new Set([...selectedDataPoints, effectiveXAxis, ...selectedMeasures])]
     .filter(key => dataKeys.includes(key))
-  const axisOptions = graphFieldOptions
-  const colorOptions = graphFieldOptions
-  const effectiveColorBy = colorOptions.includes(colorBy) ? colorBy : ''
+
   const graphAxisSections = [
-    { title: 'Make', keys: ['maker'] },
-    { title: 'Model', keys: ['model', 'class'] },
-    { title: 'Year', keys: ['my'] },
-    { title: 'MSRP', keys: ['msrp'] },
-    { title: 'Trim', keys: ['trim', 'pt'] },
-    ...featureSections.map(section => ({ title: section.title, keys: section.keys })),
-    { title: 'Other', keys: otherFieldKeys },
-  ].map(section => ({ ...section, keys: section.keys.filter(key => graphFieldOptions.includes(key)) })).filter(section => section.keys.length > 0)
-  const graphYAxisSections = graphAxisSections.map(section => ({ ...section, keys: section.keys.filter(key => graphMeasureOptions.includes(key)) })).filter(section => section.keys.length > 0)
+    { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class'].filter(key => dataKeys.includes(key)) },
+    { title: 'Vehicle specs', keys: vehicleSpecKeys },
+    { title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
+    { title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },
+    { title: 'Front row (FR)', keys: fields.filter(key => key.startsWith('fr_')) },
+    { title: '2nd row (MID)', keys: fields.filter(key => key.startsWith('mid_')) },
+    { title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
+    { title: 'Other columns', keys: otherFieldKeys },
+  ].filter(section => section.keys.length > 0)
+
+  const graphYAxisSections = [
+    { title: 'Vehicle specs & metrics', keys: vehicleSpecKeys.filter(key => key !== 'trim_matl') },
+    { title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
+    { title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },
+    { title: 'Front row (FR)', keys: fields.filter(key => key.startsWith('fr_')) },
+    { title: '2nd row (MID)', keys: fields.filter(key => key.startsWith('mid_')) },
+    { title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
+    { title: 'Other columns', keys: otherFieldKeys },
+  ].filter(section => section.keys.length > 0)
 
   const chartData = useMemo(() => {
     const grouped = new Map<string, FeatureRow[]>()
     results.forEach(row => {
-      const category = effectiveXAxis ? display(row[effectiveXAxis]) : '—'
+      const category = effectiveXAxis
+        ? (isFeatureKey(effectiveXAxis) ? valueText(row, effectiveXAxis) : display(row[effectiveXAxis]))
+        : '—'
       if (category !== '—') grouped.set(category, [...(grouped.get(category) ?? []), row])
     })
     return [...grouped.entries()].map(([category, categoryRows]) => {
       const point: Record<string, string | number> = { category }
-      const values = effectiveYAxis ? categoryRows.map(row => chartValue(row, effectiveYAxis)).filter((value): value is number => value != null) : []
-      if (values.length) point[effectiveYAxis] = values.reduce((sum, value) => sum + value, 0) / values.length
+      if (effectiveYAxis === '__count') {
+        point.__count = categoryRows.length
+      } else if (effectiveYAxis) {
+        const values = categoryRows.map(row => chartValue(row, effectiveYAxis)).filter((value): value is number => value != null)
+        if (values.length) point[effectiveYAxis] = values.reduce((sum, value) => sum + value, 0) / values.length
+      }
       if (effectiveColorBy) point.colorCategory = display(categoryRows[0]?.[effectiveColorBy])
       return point
     })
@@ -385,7 +417,7 @@ export default function GraphsPage() {
   }))
 
   const displayTitle = activeTab === 'graphs'
-    ? `${identityLabels[groupBy] ?? fullLabel(groupBy)} by ${selectedMeasures.length ? selectedMeasures.map(fullLabel).join(' + ') : 'selected data'}`
+    ? `${variableLabel(effectiveXAxis)} by ${selectedMeasures.length ? selectedMeasures.map(variableLabel).join(' + ') : 'selected data'}`
     : `${[params.manufacturer, params.model, params.year, params.grade].filter(Boolean).join(' ') || 'All makes'} data`
 
   function toggleDataPoint(key: string) {
@@ -567,7 +599,7 @@ export default function GraphsPage() {
                     : !selectedMeasures.length ? <p className="workspace-empty">Select a measurable data point in the panel to build a graph.</p>
                       : chartKind === 'pie' && selectedMeasures.length !== 1 ? <p className="workspace-empty">Choose one data point for a pie chart.</p>
                         : !visibleChartData.length ? <p className="workspace-empty">All graph categories are hidden. Show one in Sort.</p>
-                          : <div className="graph-canvas"><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={variableLabel(groupBy)} yAxisLabel={selectedMeasures.map(variableLabel).join(', ')} showTrendLine={chartKind === 'line' && trendLine} /></Suspense></div>}
+                          : <div className="graph-canvas"><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={variableLabel(effectiveXAxis)} yAxisLabel={selectedMeasures.map(variableLabel).join(', ')} showTrendLine={chartKind === 'line' && trendLine} /></Suspense></div>}
                 <p className="graph-note">Feature values show availability; vehicle measurements are averaged by group.</p>
               </div>
             )}
@@ -641,18 +673,53 @@ export default function GraphsPage() {
             <section className="graph-builder" aria-label="Graph setup">
               <div className="selector-section-heading"><h2>Graph setup</h2></div>
               <label>X axis
-                <select value={effectiveXAxis} onChange={event => setGroupBy(event.target.value)}>
-                  <option value="">Select an X variable</option>{graphAxisSections.map(section => <optgroup key={section.title} label={section.title}>{section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}</optgroup>)}
+                <select value={effectiveXAxis} onChange={event => {
+                  const val = event.target.value
+                  setGroupBy(val)
+                  setCategoryOrder([])
+                  if (val && !selectedDataPoints.includes(val)) {
+                    setSelectedDataPoints(cur => [...cur, val])
+                  }
+                }}>
+                  <option value="">Select an X variable</option>
+                  {graphAxisSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
               <label>Y axis
-                <select value={effectiveYAxis} onChange={event => setYAxis(event.target.value)}>
-                  <option value="">Select a Y variable</option>{graphYAxisSections.map(section => <optgroup key={section.title} label={section.title}>{section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}</optgroup>)}
+                <select value={effectiveYAxis} onChange={event => {
+                  const val = event.target.value
+                  setYAxis(val)
+                  if (val && val !== '__count' && !selectedDataPoints.includes(val)) {
+                    setSelectedDataPoints(cur => [...cur, val])
+                  }
+                }}>
+                  <option value="">Select a Y variable</option>
+                  <option value="__count">Record count (Number of vehicles / trims)</option>
+                  {graphYAxisSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
               <label>Variable color <span>(optional)</span>
-                <select value={effectiveColorBy} onChange={event => setColorBy(event.target.value)}>
-                  <option value="">No color variable</option>{graphAxisSections.map(section => <optgroup key={section.title} label={section.title}>{section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}</optgroup>)}
+                <select value={effectiveColorBy} onChange={event => {
+                  const val = event.target.value
+                  setColorBy(val)
+                  if (val && !selectedDataPoints.includes(val)) {
+                    setSelectedDataPoints(cur => [...cur, val])
+                  }
+                }}>
+                  <option value="">No color variable</option>
+                  {graphAxisSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
             </section>
@@ -683,11 +750,16 @@ function HomeScreen({ onSearch }: { onSearch: () => void }) {
 }
 
 function chartValue(row: FeatureRow, key: string): number | null {
-  if (chartMeasures.has(key)) {
-    const value = row[key]
-    if (value == null) return null
-    const numeric = Number(String(value).replace(/[$,]/g, ''))
-    return Number.isFinite(numeric) ? numeric : null
+  if (key === '__count') return 1
+  const raw = row[key]
+  if (raw == null) return null
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  const str = String(raw).trim()
+  if (!str) return null
+  const cleaned = str.replace(/[$,]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isNaN(num) && Number.isFinite(num) && cleaned !== '') {
+    return num
   }
   return isAvailable(row, key) ? 100 : 0
 }
