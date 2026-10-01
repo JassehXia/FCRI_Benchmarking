@@ -7,7 +7,7 @@ services:
     plan: starter
     healthCheckPath: /health
     autoDeploy: true
-    branch: main
+    branch: production
     envVars:
       - key: SUPABASE_URL
         sync: false
