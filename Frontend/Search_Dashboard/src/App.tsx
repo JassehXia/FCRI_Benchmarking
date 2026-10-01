@@ -1,6 +1,5 @@
 import GraphsPage from './GraphsPage'
 import SeatInsights from './SeatInsights'
-import CollectionPanel from './CollectionPanel'
 import { CompareGrid, FeatureTable, Legend } from './Results'
 import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
 import { useEffect, useMemo, useState } from 'react'
@@ -144,7 +143,6 @@ function DataDashboard() {
           </p>
         </div>
 
-        <CollectionPanel onComplete={({ brand, model, year }) => { setReload(v => v + 1); setParams(p => ({ ...p, manufacturer: brand, model, year, grade: '', other: '' })) }} />
         {/* Card */}
         <div
           style={{

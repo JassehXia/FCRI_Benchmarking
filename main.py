@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -9,8 +10,10 @@ from routers.agent import router as agent_router
 app = FastAPI(title="Honda FCRI Benchmarking API")
 
 app.include_router(features_router)
-app.include_router(vision_router)
-app.include_router(agent_router)
+# Data collection (scraping) and vision endpoints are off unless explicitly enabled, so the public site is read-only.
+if os.getenv("ENABLE_COLLECTION", "").lower() in ("1", "true", "yes"):
+    app.include_router(vision_router)
+    app.include_router(agent_router)
 
 
 @app.get("/health")
