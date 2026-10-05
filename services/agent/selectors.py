@@ -3,18 +3,18 @@ import json
 
 SELECTORS_JS = r'''() => {
  const visible = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
- const text = e => (e.innerText || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+ const text = e => (e.innerText || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100);
  const found = [...document.querySelectorAll('select,[role="combobox"],[aria-haspopup],[aria-expanded],[aria-label]')]
    .filter(e => visible(e) && (e.matches('select,[role="combobox"],[aria-haspopup],[aria-expanded]') || /select|trim|grade|drive|configuration/i.test(e.getAttribute('aria-label') || '')));
  // Styled selects pair a hidden native SELECT with a custom trigger of the same label; list the SELECT only.
  const nativeLabels = new Set(found.filter(e => e.tagName === 'SELECT').map(e => e.getAttribute('aria-label')).filter(Boolean));
  const controls = found.filter(e => e.tagName === 'SELECT' || !nativeLabels.has(e.getAttribute('aria-label')))
-   .slice(0, 60).map(e => ({tag: e.tagName, role: e.getAttribute('role'), label: e.getAttribute('aria-label') || text(e),
+   .slice(0, 30).map(e => ({tag: e.tagName, role: e.getAttribute('role'), label: e.getAttribute('aria-label') || text(e),
      id: e.id, expanded: e.getAttribute('aria-expanded'), native: e.tagName === 'SELECT', disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true',
      in_dialog: !!e.closest('[role="dialog"],[aria-modal="true"]'),
      options: e.tagName === 'SELECT' ? [...e.options].map(o => ({text:text(o), value:o.value, disabled:o.disabled})).filter(o => /\w/.test(o.text)) : []}));
  const options = [...document.querySelectorAll('[role="option"],[role="menuitem"],[role="listbox"] li,[role="dialog"] li')]
-   .filter(visible).slice(0, 100).map(e => ({text:text(e), role:e.getAttribute('role'), id:e.id}));
+   .filter(visible).slice(0, 40).map(e => ({text:text(e), role:e.getAttribute('role'), id:e.id}));
  return {controls, options, guidance:'Native SELECT: dropdown actions. Custom control: click trigger, inspect, then click visible option; never use native dropdown actions on a DIV.'};
 }'''
 
