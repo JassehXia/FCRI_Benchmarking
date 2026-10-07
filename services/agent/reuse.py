@@ -18,8 +18,17 @@ def payload(row):
     return json.loads(data) if isinstance(data, str) else data
 
 
+def cache_content(data):
+    """Ignore capture timestamps, while retaining content and source identifiers."""
+    if isinstance(data, dict):
+        return {k: cache_content(v) for k, v in data.items() if k != 'retrieved_at'}
+    if isinstance(data, (list, tuple)):
+        return [cache_content(v) for v in data]
+    return data
+
+
 def cache_key(kind, data):
-    encoded = json.dumps([CACHE_VERSION, kind, data], sort_keys=True, ensure_ascii=False)
+    encoded = json.dumps([CACHE_VERSION, kind, cache_content(data)], sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
@@ -30,15 +39,19 @@ def supported(row, field):
     if proof.get('na_reason') == 'not listed in the official feature comparison':
         return False  # absence from a partial table is not evidence of absence
     if row.get(field) == NA or row.get(field) is None:
-        return proof.get('status') == 'not_applicable' or proof.get('na_reason') == 'explicitly_unavailable'
+        return proof.get('status') in ('not_applicable', 'not_listed') or proof.get('na_reason') == 'explicitly_unavailable'
     return row.get(field) not in ('', None, ERR) and bool(proof.get('quote') or
         (row.get('verbatim_citations') or {}).get(field))
 
 
 def outranks(previous, field, proof):
-    """An earlier supported value stands, unless it came from a third party and official evidence now exists."""
+    """An earlier supported value stands, unless it came from a third party and official evidence now exists,
+    or it was only inferred from absence (not_listed) and any source now documents the field."""
     earlier = ((previous.get('provenance') or {}).get(field) or {}).get('status')
-    return supported(previous, field) and not (earlier == 'third_party' and (proof or {}).get('status') == 'official')
+    new = (proof or {}).get('status')
+    if earlier == 'not_listed' and new in ('official', 'third_party'):
+        return False
+    return supported(previous, field) and not (earlier == 'third_party' and new == 'official')
 
 
 def preserve(row, previous):

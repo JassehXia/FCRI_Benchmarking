@@ -160,3 +160,21 @@ class MergeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TextGridTests(unittest.TestCase):
+    def test_box_layout_comparison_is_read_from_page_text(self):
+        from services.scraping.page_capture import seat_grids, text_grids
+        text = ('2027 Carnival MPV\nLX\nLXS\nEX\nInterior Features\n'
+                "6-Way Manual Driver's Seat\nStandard\nNot Available\nNot Available\n"
+                "Heated Front Seats*\nNot Available\nStandard\nStandard\n"
+                'Leather Seat Trim\nNot Available\nNot Available\nAvailable\n'
+                'Privacy Glass\nStandard\nStandard\nStandard\n')
+        grid = seat_grids(text_grids(text))[0]
+        self.assertEqual(grid['columns'], 3)
+        self.assertEqual([r['label'] for r in grid['rows']], ["6-Way Manual Driver's Seat", 'Heated Front Seats', 'Leather Seat Trim'])
+        self.assertIn('2027 Carnival MPV', grid['context'])
+
+    def test_ordinary_text_is_not_a_grid(self):
+        from services.scraping.page_capture import text_grids
+        self.assertEqual(text_grids('Seats\nStandard\nfeatures heated seats\nAvailable\nOptional\n'), [])

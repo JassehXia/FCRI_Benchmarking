@@ -3,7 +3,7 @@ import { fullLabel, kindOf, provenanceOf, valueText, type Row } from './features
 const text = (v: unknown) => v == null ? '' : String(v)
 const SOURCE: Record<string, string> = {
   official: 'Official source', third_party: 'Third-party source', conflict: 'Sources disagree',
-  not_applicable: 'Does not apply', not_found: 'No source found',
+  not_applicable: 'Does not apply', not_found: 'No source found', not_listed: 'Not listed on official spec page',
 }
 export const sourceLabel = (status: unknown) => SOURCE[text(status)] ?? 'Unverified'
 
@@ -38,6 +38,7 @@ const STATUS_STYLE: Record<string, string> = {
   third_party: 'bg-amber-50 text-amber-800 border-amber-200',
   conflict: 'bg-rose-50 text-rose-700 border-rose-200',
   not_found: 'bg-rose-50 text-rose-700 border-rose-200',
+  not_listed: 'bg-sky-50 text-sky-800 border-sky-200',
 }
 
 /** The proof for one value as a self-contained card: header, value, quote, and a button to the source. */

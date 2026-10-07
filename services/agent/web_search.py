@@ -34,9 +34,11 @@ def cited_urls(question, limit=5):
     return list(dict.fromkeys(urls))[:limit]
 
 
-async def find_pages(scope, questions, official_domains):
-    """questions: list of short question strings. Returns de-duplicated cited URLs from a few parallel searches."""
-    groups = [questions[i:i + 6] for i in range(0, len(questions), 6)][:4]
+async def find_pages(scope, questions, official_domains, max_queries=4):
+    """questions: list of short question strings. Returns de-duplicated cited URLs from at most max_queries
+    parallel searches; questions are spread across them so none is dropped."""
+    size = max(6, -(-len(questions) // max(1, max_queries)))
+    groups = [questions[i:i + size] for i in range(0, len(questions), size)][:max_queries]
     prompts = [f'Find detailed specification pages (manufacturer site {", ".join(official_domains)} or its newsroom first, then '
                f'spec/review sites such as cars.com, caranddriver.com, motortrend.com, kbb.com) that answer these questions '
                f'about the {scope}:\n' + '\n'.join(f'- {q}' for q in group) for group in groups]

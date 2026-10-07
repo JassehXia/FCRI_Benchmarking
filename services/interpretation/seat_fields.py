@@ -33,6 +33,12 @@ EQUIPMENT = {
     'mid_remote_fold', 'mid_remote_raise', 'mid_heat', 'mid_avs', 'mid_massage', 'mid_zero_g', 'mid_ottoman',
     'rr_recline', 'rr_remote_fold', 'rr_remote_raise', 'rr_heat', 'rr_avs', 'rr_massage',
 } | OTHER
+# Premium equipment a spec page always lists when the trim has it. Absent from a complete official page -> NA (not_listed).
+# Basic functions (recline, slide, walk-in, fold, removable rows) and rear entertainment are often left off spec pages:
+# in the MPV check, inferring them from absence was wrong every time, so they still need a source.
+NOT_LISTED_MEANS_NA = {f for f in EQUIPMENT if f.split('_', 1)[1] in {
+    'massage', 'avs', 'heat', 'memory', 'ottoman', 'zero_g', 'remote_fold', 'remote_raise', 'hr_speaker', 'haptics',
+    'bolster_adj', 'cush_ext', 'lumbar', 'ctr_removable'}}
 # mid_* is the 2nd seating row, rr_* the 3rd (per the field meanings in config/seat_features.json).
 # A 2-row car's back seat therefore goes in mid_*, and rr_* is NA.
 SECOND_ROW = {k for k in FIELDS if k.startswith('mid_')}

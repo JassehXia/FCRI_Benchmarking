@@ -45,6 +45,7 @@ const money = (n: number) => `$${Math.round(n / 1000)}k`
 const titleCase = (s: string) => s.length > 3 && s === s.toUpperCase() ? s[0] + s.slice(1).toLowerCase() : s
 const modelName = (r: Row) => `${titleCase(String(r.maker ?? ''))} ${r.model ?? ''}`.trim()
 const msrpOf = (r: Row) => Number(r.msrp) || 0
+const SOURCE_LABEL: Record<string, string> = { excel: 'Excel', scraped: 'Scraped' }
 
 // ---- Small building blocks ----
 function Section({ n, title, takeaway, children, right }: { n: number, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode }) {
@@ -128,9 +129,11 @@ export default function SeatInsights() {
   // Global filters
   const [year, setYear] = useState('')
   const [segment, setSegment] = useState('')
+  const [source, setSource] = useState('')
   const years = useMemo(() => [...new Set(rows.map(r => String(r.my ?? '')).filter(Boolean))].sort().reverse(), [rows])
   const segments = useMemo(() => [...new Set(rows.map(r => String(r.class ?? '')).filter(s => s && s !== 'null'))].sort(), [rows])
-  const data = useMemo(() => rows.filter(r => (!year || String(r.my) === year) && (!segment || String(r.class) === segment)), [rows, year, segment])
+  const sources = useMemo(() => [...new Set(rows.map(r => String(r.data_source ?? '')).filter(Boolean))].sort(), [rows])
+  const data = useMemo(() => rows.filter(r => (!year || String(r.my) === year) && (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source)), [rows, year, segment, source])
   const models = useMemo(() => [...new Set(data.map(modelName))].sort(), [data])
 
   const featureKeys = useMemo(() => [...new Set(rows.flatMap(r => Object.keys(r).filter(isFeatureKey)))]
@@ -140,7 +143,7 @@ export default function SeatInsights() {
   // Section controls
   const [donutRow, setDonutRow] = useState('fr')
   const [focusFeature, setFocusFeature] = useState('')
-  const [groupBy, setGroupBy] = useState<'class' | 'maker' | 'model'>('model')
+  const [groupBy, setGroupBy] = useState<'class' | 'maker' | 'model' | 'data_source'>('model')
   const [matrixModel, setMatrixModel] = useState('')
   const [target, setTarget] = useState('')
   const [evalRow, setEvalRow] = useState('fr')
@@ -175,7 +178,8 @@ export default function SeatInsights() {
   // 3. Application count by group (deck slide 4)
   const penetration = useMemo(() => {
     if (!focusFeature) return null
-    const groupOfRow = (r: Row) => groupBy === 'model' ? modelName(r) : groupBy === 'maker' ? titleCase(String(r.maker ?? '')) : String(r.class && r.class !== 'null' ? r.class : 'Unclassified')
+    const groupOfRow = (r: Row) => groupBy === 'model' ? modelName(r) : groupBy === 'maker' ? titleCase(String(r.maker ?? ''))
+      : groupBy === 'data_source' ? SOURCE_LABEL[String(r.data_source)] ?? String(r.data_source ?? 'Unknown') : String(r.class && r.class !== 'null' ? r.class : 'Unclassified')
     const cols = [...new Set(data.map(groupOfRow))].sort()
     const cats = CAT_ORDER.filter(c => data.some(r => catOf(r, focusFeature) === c))
     const cell = (c: Cat, g: string | null) => {
@@ -239,6 +243,7 @@ export default function SeatInsights() {
         <div className="flex flex-wrap gap-3">
           <Select label="Model year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
           <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
+          {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
         </div>
       </div>
 
@@ -293,7 +298,7 @@ export default function SeatInsights() {
       <Section n={3} title={`${focusName}: application count`} takeaway="Number and share of trims per application type, broken out by group."
         right={<div className="flex flex-wrap gap-3">
           <Select label="Feature" value={focusFeature} onChange={setFocusFeature} options={featureOptions} />
-          <Select label="Group by" value={groupBy} onChange={v => setGroupBy(v as typeof groupBy)} options={[{ value: 'model', label: 'Model' }, { value: 'maker', label: 'Make' }, { value: 'class', label: 'Segment' }]} />
+          <Select label="Group by" value={groupBy} onChange={v => setGroupBy(v as typeof groupBy)} options={[{ value: 'model', label: 'Model' }, { value: 'maker', label: 'Make' }, { value: 'class', label: 'Segment' }, ...(sources.length > 1 ? [{ value: 'data_source', label: 'Source' }] : [])]} />
         </div>}>
         {penetration ? <div className="overflow-x-auto">
           <table className="text-sm border-collapse">

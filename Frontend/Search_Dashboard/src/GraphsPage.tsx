@@ -8,14 +8,14 @@ type FeatureRow = Row
 const display = (value: unknown): string => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 const contains = (value: unknown, term: string) => display(value).toLowerCase().includes(term.trim().toLowerCase())
 const matchesChoice = (value: unknown, term: string, mode: Mode) => !term || (mode === 'select' ? String(value).toLowerCase() === term.toLowerCase() : contains(value, term))
-const identityFields = ['maker', 'model', 'my', 'trim', 'pt', 'class']
-const identityLabels: Record<string, string> = { maker: 'Make', model: 'Model', my: 'Year', trim: 'Grade / trim', pt: 'Powertrain', class: 'Vehicle class' }
+const identityFields = ['maker', 'model', 'my', 'trim', 'pt', 'class', 'data_source']
+const identityLabels: Record<string, string> = { maker: 'Make', model: 'Model', my: 'Year', trim: 'Grade / trim', pt: 'Powertrain', class: 'Vehicle class', data_source: 'Source' }
 const chartColors = ['#bd382a']
 const variableColorPalette = ['#bd382a', '#3f6f91', '#b07e27', '#805c79', '#59834d', '#7f2436']
 const chartMeasures = new Set(['msrp', 'positions', 'optional_positions', 'total_weight', 'dr_wt', 'as_wt', 'mid_row_wt', 'rr_row_wt', 'dr_memory_position_count', 'as_memory_position_count', 'rr_passengers'])
 
 const knownSupabaseColumns = [
-  'maker', 'model', 'my', 'trim', 'pt', 'class',
+  'maker', 'model', 'my', 'trim', 'pt', 'class', 'data_source',
   'msrp', 'positions', 'optional_positions', 'trim_matl', 'total_weight',
   'dr_recline', 'dr_slide', 'dr_height', 'dr_tilt', 'dr_lumbar', 'dr_cush_ext', 'dr_bolster_adj',
   'dr_memory', 'dr_memory_position_count', 'dr_massage', 'dr_other', 'dr_wt',
@@ -344,7 +344,7 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     .filter(key => dataKeys.includes(key))
 
   const graphAxisSections = [
-    { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class'].filter(key => dataKeys.includes(key)) },
+    { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class', 'data_source'].filter(key => dataKeys.includes(key)) },
     { title: 'Vehicle specs', keys: vehicleSpecKeys },
     { title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
     { title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },

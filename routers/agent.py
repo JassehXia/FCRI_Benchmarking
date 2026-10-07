@@ -17,9 +17,11 @@ async def start_collection(payload: CollectionRequest, background_tasks: Backgro
     from services.agent.seat_pipeline import collect
     from services.validation.validator import public_url
 
+    if payload.gap_fill and not payload.reuse_run_id:
+        raise HTTPException(422, "gap_fill needs reuse_run_id: the run whose saved pages to search from")
     if not public_url(payload.site_url):
         raise HTTPException(422, "Provide a public HTTP(S) starting URL")
-    if any(y < 1900 or y > 2100 for y in payload.years):
+    if any(y < 2010 or y > 2028 for y in payload.years):
         raise HTTPException(422, "Invalid model year")
     request = payload.model_dump()
     if not request["official_domains"]:

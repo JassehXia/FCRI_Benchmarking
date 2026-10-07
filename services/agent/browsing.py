@@ -142,9 +142,15 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
     async def capture_page() -> ActionResult:
         return ActionResult(extracted_content=await capture_current())
 
+    inventory_attempts = [0]
+
     @tools.action('Record the full trim/drivetrain inventory once the captured official comparison pages show every trim and drivetrain. Each column quote must be copied from a captured page and name its trim and configuration (e.g. "<trim> <engine> <drivetrain>" exactly as the page shows it). Mark complete only after inspecting all official selector options.')
     async def record_inventory(identity: PageIdentity, complete: bool = False) -> ActionResult:
         from services.agent.seat_pipeline import short_drive
+        if inventory_attempts[0] >= MAX_INVENTORY_ATTEMPTS:
+            return ActionResult(extracted_content='Inventory attempts used up; the captured pages are kept. '
+                                                  'Do not call record_inventory again. Call done now.')
+        inventory_attempts[0] += 1
         if isinstance(identity, dict):  # browser-use can pass nested models as plain dicts
             identity = PageIdentity.model_validate(identity)
         try:
@@ -158,9 +164,7 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
             return ActionResult(extracted_content='Inventory rejected: capture model year and inventory evidence first.')
         records, unproven = [], []
         for column in identity.columns:
-            source = next((s for s in official_sources if contains_quote(column.quote, s['text'])
-                           and contains_quote(column.trim, column.quote)
-                           and (not column.configuration or contains_quote(column.configuration, column.quote))), None)
+            source = next((s for s in official_sources if shows_configuration(column, s)), None)
             drive = short_drive(column.configuration)
             label = f'{column.trim.strip()} {drive}'.strip() if drive or not column.configuration.strip() else f'{column.trim.strip()} [{column.configuration.strip()}]'
             if source is None:
@@ -172,6 +176,8 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
         unrecorded = pages.unrecorded_options([c.trim for c in identity.columns]) if complete else []
         pages.inventory_complete = complete and not unproven and not unrecorded and bool(records)
         message = f'Recorded {len(records)} configurations.'
+        if not pages.inventory_complete and inventory_attempts[0] >= MAX_INVENTORY_ATTEMPTS:
+            message += ' That was the last inventory attempt: do not call record_inventory again; call done now.'
         if unrecorded:
             message += (f' Not complete: the official selector also offers {", ".join(unrecorded)}. Display and capture '
                         f'every drivetrain of those trims, then record the inventory again.')
@@ -246,6 +252,28 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
             await asyncio.wait_for(session.kill(), 10)
         except Exception:
             pass
+
+
+MAX_INVENTORY_ATTEMPTS = 2
+DRIVE_WORDS = {'FWD': r'front[- ]wheel|\bfwd\b', 'AWD': r'all[- ]wheel|\bawd\b|quattro|4matic|xdrive',
+               'RWD': r'rear[- ]wheel|\brwd\b', '4WD': r'four[- ]wheel|\b4wd\b|\b4x4\b', '2WD': r'\b2wd\b|\b4x2\b'}
+
+
+def shows_configuration(column, source):
+    """True when a captured page proves this trim/drivetrain: the quote is on the page, or (per-trim spec pages)
+    the trim is in the page address or title and the page text states that drive type. Headings are not used:
+    trim tabs repeat every trim name on every page."""
+    from services.agent.seat_pipeline import short_drive
+    if (contains_quote(column.quote, source['text']) and contains_quote(column.trim, column.quote)
+            and (not column.configuration or contains_quote(column.configuration, column.quote))):
+        return True
+    drive = short_drive(column.configuration)
+    if not drive or not source.get('grids'):
+        return False
+    address = re.sub(r'[^a-z0-9]+', ' ', source['url'].lower())
+    named = f" {address} {re.sub(r'[^a-z0-9]+', ' ', source.get('title', '').lower())} "
+    trim = ' '.join(re.sub(r'[^a-z0-9]+', ' ', column.trim.lower()).split())
+    return bool(trim) and f' {trim} ' in named and bool(re.search(DRIVE_WORDS[drive], source['text'], re.I))
 
 
 AGENT_RULES = ('File tools are disabled in this run: never plan to create or update todo.md or any other file; keep your '
