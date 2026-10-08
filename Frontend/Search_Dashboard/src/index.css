@@ -78,6 +78,25 @@ input, select, textarea {
 .workspace-home { min-width: 86px; height: 44px; padding: 0 14px; border: 0; border-radius: 4px; background: #c0392b; color: #fff; font: 600 12px var(--font-mono); cursor: pointer; box-shadow: 0 2px 7px rgba(192, 57, 43, 0.22); }
 .workspace-home:hover { background: #a83225; }
 .workspace-version { color: #858b85; font: 12px var(--font-mono); }
+.saved-views { position: relative; }
+.saved-views-toggle { min-height: 38px; padding: 0 13px; border: 1px solid #dce1dc; border-radius: 4px; background: #fff; color: #a83225; font: 11px var(--font-mono); white-space: nowrap; cursor: pointer; }
+.saved-views-toggle:hover, .saved-views-toggle[aria-expanded="true"] { border-color: #c0392b; background: #fff3f1; }
+.saved-views-popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: min(320px, calc(100vw - 24px)); max-height: min(440px, 70vh); overflow: auto; padding: 12px; border: 1px solid #dfe4de; border-radius: 6px; background: #fff; box-shadow: 0 12px 30px rgba(26, 35, 28, 0.16); }
+.saved-views-popover label, .saved-views-popover h3 { display: block; margin: 0 0 6px; color: #686f69; font: 10px var(--font-mono); text-transform: uppercase; }
+.saved-views-popover h3 { margin-top: 14px; padding-top: 10px; border-top: 1px solid #eceeeb; }
+.saved-views-save-row { display: flex; gap: 6px; }
+.saved-views-save-row input { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid #dfe4de; border-radius: 4px; font: 12px var(--font-mono); }
+.saved-views-save-row button { height: 34px; padding: 0 12px; border: 1px solid #a83225; border-radius: 4px; background: #c0392b; color: #fff; font: 11px var(--font-mono); cursor: pointer; }
+.saved-views-save-row button:disabled { opacity: 0.45; cursor: default; }
+.saved-views-note { margin: 6px 0 0; color: #858b85; font: 10px var(--font-mono); }
+.saved-views-popover ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.saved-views-popover li { display: flex; align-items: stretch; border: 1px solid #eceeeb; border-radius: 4px; background: #fafbf9; }
+.saved-view-open { display: grid; flex: 1; gap: 2px; min-width: 0; padding: 7px 9px; border: 0; background: transparent; color: #303731; font: 12px var(--font-mono); text-align: left; cursor: pointer; }
+.saved-view-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-view-open small { color: #858b85; font-size: 10px; }
+.saved-view-open:hover { background: #fff3f1; color: #a83225; }
+.saved-view-delete { width: 32px; border: 0; border-left: 1px solid #eceeeb; background: transparent; color: #858b85; font-size: 16px; cursor: pointer; }
+.saved-view-delete:hover { color: #a83225; }
 .comparison-tabs { display: flex; min-width: 0; max-width: min(760px, 60vw); align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .comparison-tab { position: relative; display: flex; flex: 0 0 auto; align-items: center; }
 .comparison-tab > button[role="tab"] { flex: 0 0 auto; min-width: 148px; height: 44px; padding: 0 34px 0 15px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #707770; font: 13px var(--font-mono); cursor: pointer; }
@@ -214,6 +233,11 @@ input, select, textarea {
 .chart-sort-popover > label { display: grid; gap: 6px; color: #686f69; font: 10px var(--font-mono); text-transform: uppercase; }
 .chart-sort-popover select { height: 34px; padding: 0 8px; border: 1px solid #dfe4de; border-radius: 4px; background: #fff; color: #303731; font: 11px var(--font-mono); text-transform: none; }
 .chart-sort-popover > p { margin: 9px 0 5px; color: #858b85; font: 10px var(--font-mono); }
+.chart-sort-toggle:disabled { opacity: 0.45; cursor: default; }
+.chart-export-popover { display: grid; gap: 4px; width: min(240px, calc(100vw - 40px)); padding: 6px; }
+.chart-export-popover button { display: grid; gap: 2px; padding: 8px 10px; border: 0; border-radius: 4px; background: transparent; color: #303731; font: 12px var(--font-mono); text-align: left; cursor: pointer; }
+.chart-export-popover button:hover { background: #fff3f1; color: #a83225; }
+.chart-export-popover small { color: #858b85; font-size: 10px; }
 .category-order-list { display: grid; gap: 3px; max-height: 200px; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .category-order-list li { display: grid; grid-template-columns: 18px minmax(0, 1fr) 22px auto; align-items: center; gap: 6px; min-height: 31px; padding: 0 7px; border: 1px solid #eceeeb; border-radius: 3px; background: #fafbf9; color: #4d554e; font-size: 10px; cursor: grab; }
 .category-order-list li:active { border-color: #c0392b; background: #fff3f1; cursor: grabbing; }

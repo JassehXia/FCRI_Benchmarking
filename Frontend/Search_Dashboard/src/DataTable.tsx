@@ -1,5 +1,6 @@
 import { CompareGrid, FeatureTable, Legend } from './Results'
-import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
+import { GROUPS, fullLabel, isAvailable, isFeatureKey, type Row } from './features'
+import { exportCsv } from './exportChart'
 import { useEffect, useMemo, useState } from 'react'
 
 type FeatureRow = Row
@@ -105,6 +106,16 @@ export default function DataTable() {
   const modelOptions = options('model', manufacturerRows)
   const gradeOptions = options('trim', manufacturerRows.filter(row => matchesChoice(row.model, params.model, modes.model)))
   const fields = [...new Set(rows.flatMap(row => Object.keys(row).filter(isFeatureKey)))]
+
+  // One row per trim, like the FCRI spreadsheet; columns follow the current Feature choice.
+  function exportResults() {
+    const identity: [string, string][] = [['maker', 'Make'], ['model', 'Model'], ['my', 'Year'], ['trim', 'Grade / trim'], ['pt', 'Powertrain'], ['class', 'Class'], ['data_source', 'Source']]
+    const shown = params.feature && params.feature !== AVAILABLE ? [params.feature]
+      : fields.filter(key => params.feature !== AVAILABLE || results.some(row => isAvailable(row, key)))
+    const columns = [...identity.filter(([key]) => results.some(row => row[key] != null)), ...GROUPS.flatMap(group => shown.filter(group.match).map(key => [key, fullLabel(key)] as [string, string])), ['source_url', 'Source URL'] as [string, string]]
+    const name = [params.manufacturer, params.model, params.year, params.grade].filter(Boolean).join(' ') || 'all vehicles'
+    exportCsv(`fcri data ${name}`, columns.map(([, label]) => label), results.map(row => columns.map(([key]) => row[key] == null ? '' : display(row[key]))))
+  }
 
   return (
     <div className="min-h-screen" style={{ background: 'transparent' }}>
@@ -219,7 +230,12 @@ export default function DataTable() {
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <p className="text-sm"><span className="font-semibold">{results.length}</span> of {rows.length} trims match
                 {params.feature && params.feature !== AVAILABLE && <> · showing <span className="font-semibold">{fullLabel(params.feature)}</span></>}</p>
-              <Legend />
+              <div className="flex items-center gap-4">
+                <Legend />
+                {results.length > 0 && <button onClick={exportResults} className="px-4 py-2 text-xs font-medium transition-opacity hover:opacity-80 shrink-0" style={{ background: '#c0392b', color: '#fff', borderRadius: '8px', fontFamily: 'var(--font-mono)' }}>
+                  Download CSV
+                </button>}
+              </div>
             </div>
             {results.length === 0
               ? <p className="text-sm text-neutral-500">No vehicle records match these filters.</p>

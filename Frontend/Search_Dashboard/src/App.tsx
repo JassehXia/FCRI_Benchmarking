@@ -28,12 +28,13 @@ const STEPS: { view: Exclude<View, 'home'>, n: number, title: string, nav: strin
 ]
 
 const CODES: [string, string, string, string][] = [
-  ['PWR', '#0b7fb0', '#fff', 'Power-operated (standard)'],
-  ['O', '#0b7fb0', '#fff', 'Standard on this trim'],
-  ['OPT', '#d4a73a', '#2b2410', 'Option or package'],
-  ['MAN', '#b4552a', '#fff', 'Manual'],
-  ['–', '#c9ccc6', '#3d403c', 'Not available (NA)'],
-  ['?', '#eeeeea', '#8a8984', 'No source found yet'],
+  ['PWR', '#1f6fb2', '#fff', 'Power-operated (standard)'],
+  ['O', '#2e8b57', '#fff', 'Standard on this trim'],
+  ['PWR opt', '#7b4fa8', '#fff', 'Power-operated, option or package'],
+  ['OPT', '#e0a526', '#2b2410', 'Option or package'],
+  ['MAN', '#c4572a', '#fff', 'Manual'],
+  ['–', '#d5d8d3', '#3d403c', 'Not available (NA)'],
+  ['?', '#fde2e4', '#b4233c', 'No source found yet'],
 ]
 
 const readView = (): View => {
@@ -156,7 +157,7 @@ function Stat({ label, value }: { label: string, value: ReactNode }) {
 function Code({ code, bg, ink, children }: { code: string, bg: string, ink: string, children: ReactNode }) {
   return <div className="flex items-center gap-3 text-sm" style={{ color: '#414842' }}>
     <span className="inline-grid place-items-center min-w-[44px] rounded px-1.5 py-0.5 text-[11px] font-semibold"
-      style={{ background: bg, color: ink, border: code === '?' ? '1px dashed #c3c6c0' : undefined, fontFamily: 'var(--font-mono)' }}>{code}</span>
+      style={{ background: bg, color: ink, border: code === '?' ? '1px dashed #d9667a' : undefined, fontFamily: 'var(--font-mono)' }}>{code}</span>
     {children}
   </div>
 }

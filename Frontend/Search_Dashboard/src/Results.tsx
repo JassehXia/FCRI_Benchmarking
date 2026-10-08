@@ -4,23 +4,32 @@ import { EvidenceCard, FieldEvidence, sourceLabel } from './EvidencePanel'
 import { GROUPS, featureLabel, fullLabel, isAvailable, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
 
 const KIND_STYLE: Record<Kind, string> = {
-  yes: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  option: 'bg-amber-50 text-amber-800 border-amber-200',
-  no: 'bg-neutral-100 text-neutral-500 border-neutral-200',
-  err: 'bg-white text-rose-700 border-rose-200 border-dashed',
+  yes: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+  option: 'bg-amber-50 text-amber-800 border-amber-300',
+  no: 'bg-neutral-100 text-neutral-500 border-neutral-300',
+  err: 'bg-rose-50 text-rose-700 border-rose-300 border-dashed',
+}
+// Power and manual seats get their own colors so they don't read as plain "standard".
+const CODE_STYLE: Record<string, string> = {
+  PWR: 'bg-blue-50 text-blue-800 border-blue-300',
+  MAN: 'bg-orange-50 text-orange-800 border-orange-300',
+}
+const badgeStyle = (row: Row, field: string) => {
+  const kind = kindOf(row, field)
+  return (kind === 'yes' && CODE_STYLE[String(row[field]).trim().toUpperCase()]) || KIND_STYLE[kind]
 }
 const KIND_ORDER: Record<Kind, number> = { yes: 0, option: 1, no: 2, err: 3 }
 
 export function Badge({ row, field }: { row: Row, field: string }) {
-  return <span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${KIND_STYLE[kindOf(row, field)]}`}>
+  return <span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${badgeStyle(row, field)}`}>
     {valueText(row, field)}
   </span>
 }
 
 export function Legend() {
-  const items: [Kind, string][] = [['yes', 'Standard / value'], ['option', 'Option or package'], ['no', "Not available (NA)"], ['err', 'No source found (ERR)']]
+  const items: [string, string][] = [[CODE_STYLE.PWR, 'Power (PWR)'], [KIND_STYLE.yes, 'Standard / value'], [KIND_STYLE.option, 'Option or package'], [CODE_STYLE.MAN, 'Manual (MAN)'], [KIND_STYLE.no, 'Not available (NA)'], [KIND_STYLE.err, 'No source found (ERR)']]
   return <div className="flex flex-wrap gap-3 text-xs text-neutral-600">
-    {items.map(([kind, label]) => <span key={kind} className="flex items-center gap-1"><span className={`inline-block w-3 h-3 rounded-sm border ${KIND_STYLE[kind]}`} />{label}</span>)}
+    {items.map(([style, label]) => <span key={label} className="flex items-center gap-1"><span className={`inline-block w-3 h-3 rounded-sm border ${style}`} />{label}</span>)}
   </div>
 }
 

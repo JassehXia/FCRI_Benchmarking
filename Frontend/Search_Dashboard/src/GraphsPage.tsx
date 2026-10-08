@@ -1,6 +1,7 @@
 import { Badge } from './Results'
 import { GROUPS, featureLabel, fullLabel, isAvailable, isFeatureKey, valueText, type Row } from './features'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { exportCsv, exportPng, exportSvg, type LegendItem } from './exportChart'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 const ChartView = lazy(() => import('./ChartView'))
 
@@ -76,6 +77,19 @@ type ComparisonWorkspace = {
   selectionCollapsed: boolean
 }
 
+// Saved views live in this browser's localStorage, so they persist across visits but are not shared.
+type SavedView = { name: string; savedAt: string; workspace: Omit<ComparisonWorkspace, 'id'> }
+const SAVED_VIEWS_KEY = 'fcri.savedViews'
+function loadSavedViews(): SavedView[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SAVED_VIEWS_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch { return [] }
+}
+function storeSavedViews(views: SavedView[]) {
+  try { localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views)) } catch { /* storage blocked; views last this session only */ }
+}
+
 function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'] = 'data'): ComparisonWorkspace {
   return {
     id,
@@ -115,6 +129,12 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [savedViews, setSavedViews] = useState<SavedView[]>(loadSavedViews)
+  const [savedOpen, setSavedOpen] = useState(false)
+  const [saveName, setSaveName] = useState('')
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const graphRef = useRef<HTMLDivElement>(null)
 
   const workspace = comparisons.find(item => item.id === activeComparisonId) ?? comparisons[0]
   function updateWorkspace<Key extends keyof ComparisonWorkspace>(key: Key, value: ComparisonWorkspace[Key] | ((current: ComparisonWorkspace[Key]) => ComparisonWorkspace[Key])) {
@@ -191,6 +211,29 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     setComparisons(current => current.map(item => item.id === id ? { ...item, title: title.trim() || item.title } : item))
     setEditingComparisonId(null)
   }
+  function updateSavedViews(next: SavedView[]) {
+    setSavedViews(next)
+    storeSavedViews(next)
+  }
+
+  function saveCurrentView(name: string) {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const { id: _id, ...state } = workspace
+    const view: SavedView = { name: trimmed, savedAt: new Date().toISOString(), workspace: { ...state, title: trimmed, sortOpen: false, requestMessage: '' } }
+    // Saving under an existing name replaces that view.
+    updateSavedViews([view, ...savedViews.filter(item => item.name !== trimmed)])
+    setComparisons(current => current.map(item => item.id === activeComparisonId ? { ...item, title: trimmed } : item))
+    setSaveName('')
+  }
+
+  function openSavedView(view: SavedView) {
+    const id = Math.max(...comparisons.map(item => item.id)) + 1
+    setComparisons(current => [...current, { ...createComparison(id), ...view.workspace, id }])
+    setActiveComparisonId(id)
+    setSavedOpen(false)
+  }
+
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
@@ -504,6 +547,31 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     setRequestMessage(matched ? 'Selection updated from your request.' : 'No matching fields or filters found. Try a make, model, year, feature, or chart type.')
   }
 
+  const exportLegend: LegendItem[] = chartKind === 'pie'
+    ? visiblePieData.map(point => ({ label: String(point.category), color: categoryColorMap[String(point.category)] }))
+    : effectiveColorBy ? Object.entries(colorValueColors).map(([label, color]) => ({ label: `${variableLabel(effectiveColorBy)}: ${label}`, color: categoryColors[label] ?? color })) : []
+
+  async function runExport(format: 'png' | 'svg' | 'csv') {
+    setExportOpen(false)
+    setExportError('')
+    try {
+      if (format === 'csv') {
+        const measure = selectedMeasures[0]
+        exportCsv(displayTitle, [variableLabel(effectiveXAxis), variableLabel(measure)],
+          visibleChartData.map(point => [String(point.category), point[measure] == null ? '' : String(point[measure])]))
+      } else if (graphRef.current) {
+        if (format === 'png') await exportPng(graphRef.current, displayTitle, exportLegend)
+        else exportSvg(graphRef.current, displayTitle)
+      }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Export failed.')
+    }
+  }
+
+  function exportTable() {
+    exportCsv(displayTitle, tableFields.map(field => identityLabels[field] ?? fullLabel(field)), results.map(row => tableFields.map(field => row[field] == null ? '' : display(row[field]))))
+  }
+
   return (
     <div className="database-workspace">
       <header className="workspace-header">
@@ -528,6 +596,30 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
         </div>
         <div className="workspace-header-tools">
           <span className="workspace-version">{loading ? 'CONNECTING' : `${rows.length} RECORDS`}</span>
+          <div className="saved-views">
+            <button type="button" className="saved-views-toggle" aria-expanded={savedOpen} onClick={() => { setSaveName(workspace.title); setSavedOpen(open => !open) }}>
+              Save / Saved{savedViews.length ? ` (${savedViews.length})` : ''}
+            </button>
+            {savedOpen && <section className="saved-views-popover" aria-label="Saved views">
+              <form onSubmit={event => { event.preventDefault(); saveCurrentView(saveName) }}>
+                <label htmlFor="save-view-name">Save this tab's filters and graph</label>
+                <div className="saved-views-save-row">
+                  <input id="save-view-name" value={saveName} onChange={event => setSaveName(event.target.value)} placeholder="View name" />
+                  <button type="submit" disabled={!saveName.trim()}>Save</button>
+                </div>
+                {savedViews.some(item => item.name === saveName.trim()) && <p className="saved-views-note">Replaces the saved view with this name.</p>}
+              </form>
+              <h3>Saved views</h3>
+              {savedViews.length === 0 ? <p className="saved-views-note">Nothing saved yet. Saved views stay in this browser.</p>
+                : <ul>{savedViews.map(view => <li key={view.name}>
+                  <button type="button" className="saved-view-open" onClick={() => openSavedView(view)} title="Open in a new tab">
+                    <span>{view.name}</span>
+                    <small>{view.workspace.activeTab === 'graphs' ? `${view.workspace.chartKind} graph` : 'data table'} · {new Date(view.savedAt).toLocaleDateString()}</small>
+                  </button>
+                  <button type="button" className="saved-view-delete" aria-label={`Delete saved view ${view.name}`} onClick={() => updateSavedViews(savedViews.filter(item => item.name !== view.name))}>×</button>
+                </li>)}</ul>}
+            </section>}
+          </div>
         </div>
       </header>
 
@@ -543,6 +635,7 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
               </div>
               <div className="workspace-main-actions">
                 <span>{loading ? 'Loading…' : `${results.length} of ${rows.length} records`}</span>
+                {activeTab === 'data' && results.length > 0 && tableFields.length > 0 && <button type="button" className="show-selection" onClick={exportTable}>Download CSV</button>}
                 {selectionCollapsed && <button type="button" className="show-selection" onClick={() => setSelectionCollapsed(false)}>Show selection</button>}
               </div>
             </div>
@@ -558,7 +651,7 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                     {(['bar', 'line', 'pie'] as const).map(kind => <button key={kind} type="button" aria-pressed={chartKind === kind} onClick={() => setChartKind(kind)}>{kind}</button>)}
                   </div>
                   <div className="chart-tools">
-                    <button type="button" className="chart-sort-toggle" aria-expanded={sortOpen} onClick={() => setSortOpen(open => !open)}>Sort</button>
+                    <button type="button" className="chart-sort-toggle" aria-expanded={sortOpen} onClick={() => { setExportOpen(false); setSortOpen(open => !open) }}>Sort</button>
                     {sortOpen && <section className="chart-sort-popover" aria-label="Chart sort options">
                       <label>Order
                         <select value={chartSort} onChange={event => {
@@ -587,6 +680,12 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                         })}
                       </ol>
                     </section>}
+                    <button type="button" className="chart-sort-toggle" aria-expanded={exportOpen} disabled={!visibleChartData.length || !selectedMeasures.length} onClick={() => { setSortOpen(false); setExportOpen(open => !open) }}>Download</button>
+                    {exportOpen && <section className="chart-sort-popover chart-export-popover" aria-label="Download graph">
+                      <button type="button" onClick={() => runExport('png')}>PNG image <small>for slides and email</small></button>
+                      <button type="button" onClick={() => runExport('svg')}>SVG vector <small>scales without blur</small></button>
+                      <button type="button" onClick={() => runExport('csv')}>CSV data <small>the values behind the graph</small></button>
+                    </section>}
                     {chartKind === 'line' && <button type="button" className="trend-line-toggle" aria-pressed={trendLine} onClick={() => setTrendLine(value => !value)}>{trendLine ? 'Remove trend line' : 'Add trend line'}</button>}
                   </div>
                 </div>
@@ -595,7 +694,8 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                     : !selectedMeasures.length ? <p className="workspace-empty">Select a measurable data point in the panel to build a graph.</p>
                       : chartKind === 'pie' && selectedMeasures.length !== 1 ? <p className="workspace-empty">Choose one data point for a pie chart.</p>
                         : !visibleChartData.length ? <p className="workspace-empty">All graph categories are hidden. Show one in Sort.</p>
-                          : <div className="graph-canvas"><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={variableLabel(effectiveXAxis)} yAxisLabel={selectedMeasures.map(variableLabel).join(', ')} showTrendLine={chartKind === 'line' && trendLine} /></Suspense></div>}
+                          : <div className="graph-canvas" ref={graphRef}><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={variableLabel(effectiveXAxis)} yAxisLabel={selectedMeasures.map(variableLabel).join(', ')} showTrendLine={chartKind === 'line' && trendLine} /></Suspense></div>}
+                {exportError && <p role="alert" className="request-message">{exportError}</p>}
                 <p className="graph-note">Feature values show availability; vehicle measurements are averaged by group.</p>
               </div>
             )}

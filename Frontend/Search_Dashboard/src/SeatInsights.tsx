@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, kindOf, type Row } from './features'
 
@@ -8,9 +8,9 @@ import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, kindOf, type Ro
 type Cat = 'PWR' | 'Standard' | 'PWR option' | 'Option' | 'MAN' | 'NA' | 'Not found'
 const CAT_ORDER: Cat[] = ['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA', 'Not found']
 const CAT_COLOR: Record<Cat, string> = {
-  PWR: '#0b7fb0', Standard: '#0b7fb0', 'PWR option': '#d4a73a', Option: '#d4a73a', MAN: '#b4552a', NA: '#c9ccc6', 'Not found': '#eeeeea',
+  PWR: '#1f6fb2', Standard: '#2e8b57', 'PWR option': '#7b4fa8', Option: '#e0a526', MAN: '#c4572a', NA: '#d5d8d3', 'Not found': '#fde2e4',
 }
-const CAT_INK: Record<Cat, string> = { PWR: '#fff', Standard: '#fff', 'PWR option': '#2b2410', Option: '#2b2410', MAN: '#fff', NA: '#3d403c', 'Not found': '#8a8984' }
+const CAT_INK: Record<Cat, string> = { PWR: '#fff', Standard: '#fff', 'PWR option': '#fff', Option: '#2b2410', MAN: '#fff', NA: '#3d403c', 'Not found': '#b4233c' }
 const CODE: Record<Cat, string> = { PWR: 'PWR', Standard: 'O', 'PWR option': 'PWR opt', Option: 'OPT', MAN: 'MAN', NA: '–', 'Not found': '?' }
 // Feature level used for Win/Lose: power/standard beats option beats manual beats none.
 const LEVEL: Record<Cat, number | null> = { PWR: 3, Standard: 3, 'PWR option': 2, Option: 2, MAN: 1, NA: 0, 'Not found': null }
@@ -49,7 +49,7 @@ const SOURCE_LABEL: Record<string, string> = { excel: 'Excel', scraped: 'Scraped
 
 // ---- Small building blocks ----
 function Section({ n, title, takeaway, children, right }: { n: number, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode }) {
-  return <section className="rounded-xl mb-6 overflow-hidden" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
+  return <section className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
     <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
         <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{String(n).padStart(2, '0')}</p>
@@ -69,7 +69,7 @@ function Empty({ children }: { children: ReactNode }) {
 function Legend({ cats }: { cats: Cat[] }) {
   return <div className="flex flex-wrap gap-4 text-xs" style={{ color: T.ink2 }}>
     {[...new Set(cats.map(c => CAT_COLOR[c]))].map(color => { const same = cats.filter(c => CAT_COLOR[c] === color); return <span key={color} className="flex items-center gap-1.5">
-      <span className="inline-block w-3 h-3 rounded-sm" style={{ background: color, border: same[0] === 'Not found' ? '1px dashed #b5b8b2' : undefined }} />{same.join(' / ')}
+      <span className="inline-block w-3 h-3 rounded-sm" style={{ background: color, border: same[0] === 'Not found' ? '1px dashed #d9667a' : undefined }} />{same.join(' / ')}
     </span> })}
   </div>
 }
@@ -83,9 +83,38 @@ function Select({ label, value, onChange, options }: { label: string, value: str
   </label>
 }
 
+// Dropdown checklist; an empty selection means "all".
+function MultiSelect({ label, options, value, onChange, allLabel = 'All' }: { label: string, options: string[], value: string[], onChange: (v: string[]) => void, allLabel?: string }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  const chosen = value.filter(v => options.includes(v))
+  const summary = !chosen.length ? allLabel : chosen.length === 1 ? chosen[0] : `${chosen.length} selected`
+  return <div ref={ref} className="relative flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>
+    {label}
+    <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} disabled={!options.length}
+      className="rounded-md border px-2.5 py-1.5 text-sm bg-white text-left max-w-[180px] truncate cursor-pointer disabled:opacity-50"
+      style={{ borderColor: chosen.length ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }}>{summary} ▾</button>
+    {open && <div className="absolute left-0 top-full mt-1 z-50 w-64 max-h-72 overflow-auto rounded-lg bg-white p-2 shadow-lg" style={{ border: `1px solid ${T.line}`, fontFamily: 'var(--font-sans)' }}>
+      <div className="flex justify-between px-1 pb-1 mb-1 text-xs" style={{ borderBottom: `1px solid ${T.line}` }}>
+        <button type="button" className="cursor-pointer" style={{ color: T.red }} onClick={() => onChange(options)}>Select all</button>
+        <button type="button" className="cursor-pointer" style={{ color: T.ink2 }} onClick={() => onChange([])}>Clear</button>
+      </div>
+      {options.map(o => <label key={o} className="flex items-center gap-2 px-1 py-1 text-sm rounded hover:bg-neutral-50 cursor-pointer" style={{ color: T.ink }}>
+        <input type="checkbox" checked={chosen.includes(o)} onChange={() => onChange(chosen.includes(o) ? chosen.filter(v => v !== o) : [...chosen, o])} />{o}
+      </label>)}
+    </div>}
+  </div>
+}
+
 function Chip({ cat, text }: { cat: Cat, text?: string }) {
   return <span title={cat} className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap"
-    style={{ background: CAT_COLOR[cat], color: CAT_INK[cat], border: cat === 'Not found' ? '1px dashed #c3c6c0' : undefined, fontFamily: 'var(--font-mono)' }}>{text ?? CODE[cat]}</span>
+    style={{ background: CAT_COLOR[cat], color: CAT_INK[cat], border: cat === 'Not found' ? '1px dashed #d9667a' : undefined, fontFamily: 'var(--font-mono)' }}>{text ?? CODE[cat]}</span>
 }
 
 function Marker({ shape, x, y, color }: { shape: typeof SHAPES[number], x: number, y: number, color: string }) {
@@ -126,15 +155,43 @@ export default function SeatInsights() {
     return () => controller.abort()
   }, [])
 
-  // Global filters
+  // Page filters (top bar): narrow the data every section below works from. Each list cascades from the ones before it.
   const [year, setYear] = useState('')
   const [segment, setSegment] = useState('')
   const [source, setSource] = useState('')
-  const years = useMemo(() => [...new Set(rows.map(r => String(r.my ?? '')).filter(Boolean))].sort().reverse(), [rows])
-  const segments = useMemo(() => [...new Set(rows.map(r => String(r.class ?? '')).filter(s => s && s !== 'null'))].sort(), [rows])
-  const sources = useMemo(() => [...new Set(rows.map(r => String(r.data_source ?? '')).filter(Boolean))].sort(), [rows])
-  const data = useMemo(() => rows.filter(r => (!year || String(r.my) === year) && (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source)), [rows, year, segment, source])
+  const [makes, setMakes] = useState<string[]>([])
+  const [modelPick, setModelPick] = useState<string[]>([])
+  const [pts, setPts] = useState<string[]>([])
+  const [msrpMin, setMsrpMin] = useState('')
+  const [msrpMax, setMsrpMax] = useState('')
+  const uniq = (list: Row[], f: (r: Row) => string) => [...new Set(list.map(f).filter(v => v && v !== 'null' && v !== 'undefined'))].sort()
+  const makeOf = (r: Row) => titleCase(String(r.maker ?? ''))
+  const years = useMemo(() => uniq(rows, r => String(r.my ?? '')).reverse(), [rows])
+  const segments = useMemo(() => uniq(rows, r => String(r.class ?? '')), [rows])
+  const sources = useMemo(() => uniq(rows, r => String(r.data_source ?? '')), [rows])
+  const scoped = useMemo(() => rows.filter(r => (!year || String(r.my) === year) && (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source)), [rows, year, segment, source])
+  const makeOptions = useMemo(() => uniq(scoped, makeOf), [scoped])
+  const byMake = useMemo(() => scoped.filter(r => !makes.length || makes.includes(makeOf(r))), [scoped, makes])
+  const modelOptions = useMemo(() => uniq(byMake, modelName), [byMake])
+  const byModel = useMemo(() => byMake.filter(r => !modelPick.length || modelPick.includes(modelName(r))), [byMake, modelPick])
+  const ptOptions = useMemo(() => uniq(byModel, r => String(r.pt ?? '')), [byModel])
+  const data = useMemo(() => byModel.filter(r => (!pts.length || pts.includes(String(r.pt ?? ''))) &&
+    (!msrpMin || msrpOf(r) >= Number(msrpMin)) && (!msrpMax || (msrpOf(r) > 0 && msrpOf(r) <= Number(msrpMax)))), [byModel, pts, msrpMin, msrpMax])
   const models = useMemo(() => [...new Set(data.map(modelName))].sort(), [data])
+  const filtersOn = Boolean(year || segment || source || makes.length || modelPick.length || pts.length || msrpMin || msrpMax)
+  const resetFilters = () => { setYear(''); setSegment(''); setSource(''); setMakes([]); setModelPick([]); setPts([]); setMsrpMin(''); setMsrpMax('') }
+
+  // Per-section refinement on top of the page filters: limit a single graph to some of the models.
+  const [refine, setRefine] = useState<Record<string, string[]>>({})
+  const refined = (section: string) => {
+    const pick = (refine[section] ?? []).filter(m => models.includes(m))
+    return pick.length ? data.filter(r => pick.includes(modelName(r))) : data
+  }
+  const refinePicker = (section: string, label = 'Models') => <MultiSelect label={label} options={models} value={refine[section] ?? []} onChange={v => setRefine(cur => ({ ...cur, [section]: v }))} allLabel="All in filter" />
+  const thermalData = useMemo(() => refined('thermal'), [data, refine])
+  const donutData = useMemo(() => refined('donut'), [data, refine])
+  const penData = useMemo(() => refined('pen'), [data, refine])
+  const priceData = useMemo(() => refined('price'), [data, refine])
 
   const featureKeys = useMemo(() => [...new Set(rows.flatMap(r => Object.keys(r).filter(isFeatureKey)))]
     .filter(k => groupOf(k) !== 'Vehicle' && !NOT_BINARY.has(part(k))), [rows])
@@ -156,10 +213,10 @@ export default function SeatInsights() {
   const thermal = useMemo(() => ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => featureKeys.includes(k)).map(key => {
     const point: Record<string, string | number> = { name: shortLabel(key).replace('Heated', 'Heat').replace('Ventilated', 'AVS') }
     const counts = { Standard: 0, Option: 0, NA: 0, 'Not found': 0 }
-    data.forEach(r => { const c = catOf(r, key); counts[c === 'PWR' || c === 'MAN' ? 'Standard' : c === 'PWR option' ? 'Option' : c]++ })
-    for (const [c, n] of Object.entries(counts)) point[c] = pct(n, data.length)
+    thermalData.forEach(r => { const c = catOf(r, key); counts[c === 'PWR' || c === 'MAN' ? 'Standard' : c === 'PWR option' ? 'Option' : c]++ })
+    for (const [c, n] of Object.entries(counts)) point[c] = pct(n, thermalData.length)
     return point
-  }), [featureKeys, data])
+  }), [featureKeys, thermalData])
   const expected = thermal.filter(p => Number(p.Standard) + Number(p.Option) >= 60).map(p => String(p.name))
   const lacking = thermal.filter(p => Number(p.Standard) + Number(p.Option) < 60 && Number(p['Not found']) < 100).map(p => `${p.name} ${Number(p.Standard) + Number(p.Option)}%`)
 
@@ -168,10 +225,10 @@ export default function SeatInsights() {
     const groups = ROWS.find(r => r.id === donutRow)!.groups
     return featureKeys.filter(k => groups.includes(groupOf(k))).map(key => {
       const counts = new Map<Cat, number>()
-      data.forEach(r => { const c = catOf(r, key); counts.set(c, (counts.get(c) ?? 0) + 1) })
+      donutData.forEach(r => { const c = catOf(r, key); counts.set(c, (counts.get(c) ?? 0) + 1) })
       return { key, slices: CAT_ORDER.filter(c => counts.has(c)).map(c => ({ name: c, value: counts.get(c)! })) }
     })
-  }, [featureKeys, data, donutRow])
+  }, [featureKeys, donutData, donutRow])
   const donutsKnown = donuts.filter(d => d.slices.some(s => s.name !== 'Not found'))
   const donutsUnknown = donuts.filter(d => !d.slices.some(s => s.name !== 'Not found'))
 
@@ -180,26 +237,26 @@ export default function SeatInsights() {
     if (!focusFeature) return null
     const groupOfRow = (r: Row) => groupBy === 'model' ? modelName(r) : groupBy === 'maker' ? titleCase(String(r.maker ?? ''))
       : groupBy === 'data_source' ? SOURCE_LABEL[String(r.data_source)] ?? String(r.data_source ?? 'Unknown') : String(r.class && r.class !== 'null' ? r.class : 'Unclassified')
-    const cols = [...new Set(data.map(groupOfRow))].sort()
-    const cats = CAT_ORDER.filter(c => data.some(r => catOf(r, focusFeature) === c))
+    const cols = [...new Set(penData.map(groupOfRow))].sort()
+    const cats = CAT_ORDER.filter(c => penData.some(r => catOf(r, focusFeature) === c))
     const cell = (c: Cat, g: string | null) => {
-      const pool = g == null ? data : data.filter(r => groupOfRow(r) === g)
+      const pool = g == null ? penData : penData.filter(r => groupOfRow(r) === g)
       const n = pool.filter(r => catOf(r, focusFeature) === c).length
       return { n, p: pct(n, pool.length) }
     }
     return { cols, cats, cell }
-  }, [focusFeature, data, groupBy])
+  }, [focusFeature, penData, groupBy])
 
   // 4. MSRP range: where the feature starts (deck slide 6)
   const priceRanges = useMemo(() => {
     if (!focusFeature) return []
-    return models.map(m => {
-      const trims = data.filter(r => modelName(r) === m && msrpOf(r) > 0)
+    return [...new Set(priceData.map(modelName))].sort().map(m => {
+      const trims = priceData.filter(r => modelName(r) === m && msrpOf(r) > 0)
       const withF = trims.filter(r => !['NA', 'Not found'].includes(catOf(r, focusFeature)))
       const prices = trims.map(msrpOf), fp = withF.map(msrpOf)
       return { model: m, min: Math.min(...prices), max: Math.max(...prices), fMin: fp.length ? Math.min(...fp) : null, fMax: fp.length ? Math.max(...fp) : null, n: withF.length, total: trims.length }
     }).filter(r => r.total > 0).sort((a, b) => (a.fMin ?? Infinity) - (b.fMin ?? Infinity))
-  }, [focusFeature, models, data])
+  }, [focusFeature, priceData])
   const entry = priceRanges.find(p => p.fMin != null)
 
   // 5. Trim walk (deck slides 17–21)
@@ -207,7 +264,8 @@ export default function SeatInsights() {
 
   // 6. Win / Lose eval vs competitors (deck slides 13–36)
   const evalData = useMemo(() => {
-    const comps = models.filter(m => m !== target).slice(0, SERIES.length)
+    const picked = (refine.eval ?? []).filter(m => models.includes(m))
+    const comps = (picked.length ? picked : models).filter(m => m !== target).slice(0, SERIES.length)
     if (!target || !comps.length) return null
     const best = (m: string, key: string) => {
       const lv = data.filter(r => modelName(r) === m).map(r => LEVEL[catOf(r, key)]).filter((v): v is number => v != null)
@@ -222,7 +280,7 @@ export default function SeatInsights() {
       return { key, scores, wl }
     }).filter(i => i.scores.some(s => s != null))
     return { comps, items }
-  }, [models, target, data, featureKeys, evalRow])
+  }, [models, target, data, featureKeys, evalRow, refine])
 
   if (loading) return <p className="text-center py-24 text-sm" style={{ color: T.ink2 }}>Loading seat data…</p>
   if (error) return <p className="text-center py-24 text-sm" style={{ color: T.red }}>Could not load data: {error}</p>
@@ -234,20 +292,35 @@ export default function SeatInsights() {
 
   return <div style={{ background: T.page, minHeight: '100vh' }}>
     <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 pb-12">
-      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
-        <div>
-          <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Step 1 · Seat insights</p>
-          <h1 className="text-3xl font-semibold" style={{ color: T.ink }}>Seat Benchmark Summary</h1>
-          <p className="text-sm mt-1" style={{ color: T.ink2 }}>{models.length} model{models.length === 1 ? '' : 's'} · {data.length} trims benchmarked{models.length ? ` · ${models.join(', ')}` : ''}</p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <Select label="Model year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
-          <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
-          {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
-        </div>
+      <div className="mb-4">
+        <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Step 1 · Seat insights</p>
+        <h1 className="text-3xl font-semibold" style={{ color: T.ink }}>Seat Benchmark Summary</h1>
+        <p className="text-sm mt-1" style={{ color: T.ink2 }}>Filter the data here first; every graph below uses it. Each graph can then be narrowed further with its own Models filter.</p>
       </div>
 
-      <Section n={1} title="Seat thermal comfort by row"
+      <section className="sticky z-40 mb-6 rounded-xl px-5 py-4" style={{ top: 'calc(var(--app-nav-h, 56px) + 8px)', background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(12px)', border: `1px solid ${T.line}`, boxShadow: '0 6px 24px rgba(28,36,30,0.08)' }} aria-label="Page filters">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <Select label="Year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
+          <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
+          {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
+          <MultiSelect label="Make" options={makeOptions} value={makes} onChange={setMakes} />
+          <MultiSelect label="Model" options={modelOptions} value={modelPick} onChange={setModelPick} />
+          <MultiSelect label="Powertrain" options={ptOptions} value={pts} onChange={setPts} />
+          <label className="flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>MSRP
+            <input type="number" inputMode="numeric" placeholder="min" value={msrpMin} onChange={e => setMsrpMin(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMin ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
+            –
+            <input type="number" inputMode="numeric" placeholder="max" value={msrpMax} onChange={e => setMsrpMax(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMax ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
+          </label>
+          {filtersOn && <button type="button" onClick={resetFilters} className="text-xs rounded-md px-3 py-1.5 cursor-pointer" style={{ background: '#f0f2ef', color: T.ink2, fontFamily: 'var(--font-mono)' }}>Reset</button>}
+        </div>
+        <p className="text-xs mt-3" style={{ color: T.ink2 }}>
+          <b style={{ color: T.ink }}>{data.length}</b> of {rows.length} trims · <b style={{ color: T.ink }}>{models.length}</b> model{models.length === 1 ? '' : 's'}{models.length && models.length <= 8 ? `: ${models.join(', ')}` : ''}
+        </p>
+      </section>
+
+      {!data.length ? <Empty>No trims match these filters. <button type="button" className="underline cursor-pointer" style={{ color: T.red }} onClick={resetFilters}>Reset filters</button></Empty> : <>
+
+      <Section n={1} title="Seat thermal comfort by row" right={refinePicker('thermal')}
         takeaway={thermal.length ? <>{expected.length ? <><b>{expected.join(', ')}</b> {expected.length === 1 ? 'is' : 'are'} expected (on ≥60% of trims). </> : null}{lacking.length ? <>Less common: {lacking.join(' · ')}.</> : null}</> : undefined}>
         {thermal.length ? <>
           <Legend cats={['Standard', 'Option', 'NA', 'Not found']} />
@@ -258,18 +331,18 @@ export default function SeatInsights() {
                 <XAxis dataKey="name" tick={{ fill: T.ink, fontSize: 12 }} axisLine={false} tickLine={false} />
                 <YAxis unit="%" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fill: T.ink2, fontSize: 12 }} axisLine={false} tickLine={false} width={44} />
                 <Tooltip formatter={(v, name) => [`${v}% of trims`, name]} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
-                {(['Standard', 'Option', 'NA', 'Not found'] as Cat[]).map(c => <Bar key={c} dataKey={c} stackId="s" fill={c === 'Not found' ? '#f7f7f4' : CAT_COLOR[c]} stroke={c === 'Not found' ? '#b5b8b2' : '#fff'} strokeDasharray={c === 'Not found' ? '4 3' : undefined} strokeWidth={c === 'Not found' ? 1 : 2} maxBarSize={72} isAnimationActive={false}>
+                {(['Standard', 'Option', 'NA', 'Not found'] as Cat[]).map(c => <Bar key={c} dataKey={c} stackId="s" fill={CAT_COLOR[c]} stroke={c === 'Not found' ? '#d9667a' : '#fff'} strokeDasharray={c === 'Not found' ? '4 3' : undefined} strokeWidth={c === 'Not found' ? 1 : 2} maxBarSize={72} isAnimationActive={false}>
                   <LabelList dataKey={c} position="center" formatter={(v: unknown) => Number(v) >= 8 ? `${v}%` : ''} style={{ fill: CAT_INK[c], fontSize: 11, fontWeight: 600 }} />
                 </Bar>)}
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <p className="text-[11px] mt-2" style={{ color: T.muted }}>*All models and trims in the current filter.</p>
+          <p className="text-[11px] mt-2" style={{ color: T.muted }}>*{thermalData.length} trims in the current filter.</p>
         </> : <Empty>No heat / ventilation fields collected yet.</Empty>}
       </Section>
 
       <Section n={2} title="Feature application split" takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
-        right={<Select label="Row" value={donutRow} onChange={setDonutRow} options={rowOptions} />}>
+        right={<div className="flex flex-wrap gap-3">{refinePicker('donut')}<Select label="Row" value={donutRow} onChange={setDonutRow} options={rowOptions} /></div>}>
         <Legend cats={CAT_ORDER.filter(c => donutsKnown.some(d => d.slices.some(s => s.name === c)))} />
         {donutsKnown.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mt-4">
           {donutsKnown.map(d => {
@@ -297,6 +370,7 @@ export default function SeatInsights() {
 
       <Section n={3} title={`${focusName}: application count`} takeaway="Number and share of trims per application type, broken out by group."
         right={<div className="flex flex-wrap gap-3">
+          {refinePicker('pen')}
           <Select label="Feature" value={focusFeature} onChange={setFocusFeature} options={featureOptions} />
           <Select label="Group by" value={groupBy} onChange={v => setGroupBy(v as typeof groupBy)} options={[{ value: 'model', label: 'Model' }, { value: 'maker', label: 'Make' }, { value: 'class', label: 'Segment' }, ...(sources.length > 1 ? [{ value: 'data_source', label: 'Source' }] : [])]} />
         </div>}>
@@ -319,7 +393,7 @@ export default function SeatInsights() {
         </div> : <Empty>No feature data yet.</Empty>}
       </Section>
 
-      <Section n={4} title={`${focusName}: MSRP range`}
+      <Section n={4} title={`${focusName}: MSRP range`} right={refinePicker('price')}
         takeaway={entry ? <>Feature starts at <b>{money(entry.fMin!)}</b> MSRP ({entry.model}). Gray line = the model's full MSRP range; teal bar = trims that have the feature.</> : 'No trim offers this feature yet.'}>
         {priceRanges.length ? (() => {
           const lo = Math.floor(Math.min(...priceRanges.map(p => p.min)) / 5000) * 5000
@@ -377,6 +451,7 @@ export default function SeatInsights() {
         takeaway="Eval point per seat function. Each marker is a competitor's best trim compared with the target (0). Right of 0 = competitor is better, so the target loses; left of 0 = the target wins."
         right={<div className="flex flex-wrap gap-3">
           <Select label="Target" value={target} onChange={setTarget} options={models.map(m => ({ value: m, label: m }))} />
+          {refinePicker('eval', 'Competitors')}
           <Select label="Row" value={evalRow} onChange={setEvalRow} options={rowOptions} />
         </div>}>
         {!evalData ? <Empty>Needs at least two models to compare. Collected so far: <b>{models.join(', ') || 'none'}</b>.<br />Collect a competitor (for example Honda Accord vs. Toyota Camry) to see Win / Lose.</Empty>
@@ -422,6 +497,7 @@ export default function SeatInsights() {
             </div>
           })()}
       </Section>
+      </>}
     </main>
   </div>
 }
