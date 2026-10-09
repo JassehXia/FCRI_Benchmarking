@@ -26,6 +26,9 @@ export const GROUPS = [
 export const isFeatureKey = (key: string) => GROUPS.some(g => g.match(key))
 export const groupOf = (key: string) => GROUPS.find(g => g.match(key))?.title ?? ''
 export const featureLabel = (key: string) => VEHICLE[key] ?? PARTS[key.split('_').slice(1).join('_')] ?? key
+// Seat functions Seat Insights can chart (yes / option / no); layouts, weights and free text are left out.
+const NOT_BINARY = new Set(['arrangement', 'option_arrangement', 'wt', 'row_wt', 'passengers', 'walk_in_type', 'memory_position_count', 'other'])
+export const isSeatInsightKey = (key: string) => isFeatureKey(key) && groupOf(key) !== 'Vehicle' && !NOT_BINARY.has(key.split('_').slice(1).join('_'))
 export const fullLabel = (key: string) => key in VEHICLE ? VEHICLE[key] : `${groupOf(key)} · ${featureLabel(key)}`
 
 export const provenanceOf = (row: Row, key: string): Row => {
@@ -44,6 +47,8 @@ export function kindOf(row: Row, key: string): Kind {
   return 'yes'
 }
 export const isAvailable = (row: Row, key: string) => ['yes', 'option'].includes(kindOf(row, key))
+/** The value (or, with key 'trim', the trim itself) comes only from a third-party site, not the manufacturer. */
+export const isUnofficial = (row: Row, key: string) => provenanceOf(row, key).status === 'third_party'
 
 export function valueText(row: Row, key: string) {
   const value = row[key]
@@ -56,5 +61,18 @@ export function valueText(row: Row, key: string) {
   if (key === 'msrp' && !Number.isNaN(Number(text))) return `$${Number(text).toLocaleString()}`
   return text
 }
+
+// Stable id for a row across tables (Excel and scraped ids can overlap).
+export const rowKey = (row: Row) => `${row.data_source ?? ''}:${row.id ?? `${row.maker}|${row.model}|${row.my}|${row.trim}|${row.pt}`}`
+/** A table built in the graph builder, handed to Seat Insights. */
+export type InsightScope = { title: string, rowKeys: string[], columns: string[] }
+
+/** A question asked on the home page, carried in the URL (#/insights?q=feature&feature=mid_avs&segment=MPV). */
+export type Question = 'feature' | 'compare' | 'overview'
+export type InsightPreset = { q?: Question, feature?: string, segment?: string, year?: string, target?: string }
+/** Filters and columns handed from Insights to the table builder. */
+export type TablePreset = { title: string, filters: Record<string, string[]>, columns: string[] }
+const titleCase = (s: string) => s.length > 3 && s === s.toUpperCase() ? s[0] + s.slice(1).toLowerCase() : s
+export const modelName = (row: Row) => `${titleCase(String(row.maker ?? ''))} ${row.model ?? ''}`.trim()
 
 export const vehicleName = (row: Row) => `${row.maker ?? ''} ${row.model ?? ''} ${row.my ?? ''}`.trim()
