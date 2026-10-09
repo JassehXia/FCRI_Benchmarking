@@ -1,5 +1,6 @@
 import { CompareGrid, FeatureTable, Legend } from './Results'
-import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
+import { GROUPS, fullLabel, isAvailable, isFeatureKey, type Row } from './features'
+import { exportCsv } from './exportChart'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Bookmark } from 'lucide-react'
 
@@ -133,6 +134,16 @@ export default function DataTable({
   const gradeOptions = options('trim', manufacturerRows.filter(row => matchesChoice(row.model, params.model, modes.model)))
   const fields = [...new Set(rows.flatMap(row => Object.keys(row).filter(isFeatureKey)))]
 
+  // One row per trim, like the FCRI spreadsheet; columns follow the current Feature choice.
+  function exportResults() {
+    const identity: [string, string][] = [['maker', 'Make'], ['model', 'Model'], ['my', 'Year'], ['trim', 'Grade / trim'], ['pt', 'Powertrain'], ['class', 'Class'], ['data_source', 'Source']]
+    const shown = params.feature && params.feature !== AVAILABLE ? [params.feature]
+      : fields.filter(key => params.feature !== AVAILABLE || results.some(row => isAvailable(row, key)))
+    const columns = [...identity.filter(([key]) => results.some(row => row[key] != null)), ...GROUPS.flatMap(group => shown.filter(group.match).map(key => [key, fullLabel(key)] as [string, string])), ['source_url', 'Source URL'] as [string, string]]
+    const name = [params.manufacturer, params.model, params.year, params.grade].filter(Boolean).join(' ') || 'all vehicles'
+    exportCsv(`fcri data ${name}`, columns.map(([, label]) => label), results.map(row => columns.map(([key]) => row[key] == null ? '' : display(row[key]))))
+  }
+
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-800">
 
@@ -252,19 +263,7 @@ export default function DataTable({
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <button
-                  onClick={() => {
-                    if (!results.length) return
-                    const exportCols = ['maker', 'model', 'my', 'trim', 'pt', 'msrp', 'class', ...fields]
-                    const header = ['Make', 'Model', 'Year', 'Trim', 'Powertrain', 'MSRP', 'Class', ...fields.map(fullLabel)].map(h => `"${h.replace(/"/g, '""')}"`).join(',')
-                    const csvRows = results.map(r => exportCols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))
-                    const blob = new Blob([[header, ...csvRows].join('\n')], { type: 'text/csv;charset=utf-8;' })
-                    const url = URL.createObjectURL(blob)
-                    const a = document.createElement('a')
-                    a.href = url
-                    a.download = `fcri_seat_benchmarking_${params.manufacturer || 'all'}_${Date.now()}.csv`
-                    a.click()
-                    URL.revokeObjectURL(url)
-                  }}
+                  onClick={exportResults}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-slate-600" />

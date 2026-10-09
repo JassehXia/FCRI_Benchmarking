@@ -6,6 +6,7 @@ class CollectionRequest(BaseModel):
     brand: str = 'Toyota'
     model: str = 'Camry'
     market: Literal['US'] = 'US'
+    segment: Optional[str] = Field(None, description='Vehicle class from the FCRI spreadsheet (e.g. MPV, HD3); saved to fcri_features.class')
     site_url: str = Field('https://www.toyota.com/camry/features/', description='Official page where the browser agent starts')
     official_domains: list[str] = Field(default_factory=list, description='Manufacturer hostnames; defaults to the site_url domain')
     years: list[int] = Field(default_factory=lambda: [2026], min_length=1, max_length=1)
@@ -18,4 +19,6 @@ class CollectionRequest(BaseModel):
     allow_paid_calls: bool = Field(True, description='False audits stored results and cached extractions without model or browser calls')
     max_model_calls: int = Field(20, ge=0, le=100, description='Shared call ceiling, not a dollar guarantee')
     browser_step_limit: int = Field(12, ge=1, le=80, description='Additional browser ceiling for incremental collection')
+    retry_discovery: bool = Field(False, description='Browse again even if the previous attempt for this vehicle found no new trims')
+    gap_fill: bool = Field(False, description='With reuse_run_id: skip browsing and web-search the fields still missing, even if the trim inventory is unverified')
     reuse_run_id: Optional[int] = Field(None, ge=1, description='Re-read the official pages saved by that run; no browsing')

@@ -87,3 +87,122 @@ are hardcoded. Official pages are captured after navigation steps, including
 selector state changes. Terminal output reports newly inserted configurations
 and newly supported fields. These controls do not guarantee a site's inventory
 is complete or that a small call budget can finish a vehicle.
+
+## Collection token efficiency
+
+Incremental runs reuse saved captures and extraction caches. Cache matching ignores
+capture timestamps but retains source IDs and content, so a changed page is still
+processed. Runs with a verified complete inventory and no researchable gaps finish
+without browsing or model calls. Missing-field searches have no time-based cooldown.
+`--fresh` bypasses saved-data reuse.
+Older cached fact results may need one extraction to populate the new compact key.
+
+Gemini Flash is the default for browsing and extraction. Extraction output is capped
+at 16384 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
+is rejected, not saved as evidence. Call allowances remain per run, not dollar or
+batch token limits. This pipeline collects the configured benchmark fields, one
+model/year at a time; it does not automatically collect an entire manufacturer.
+
+## Segment batches
+
+`config/vehicles.json` lists the MPV, HD3 and AD3 models from the FCRI spreadsheet, with their class,
+the target model years (newest first) and an official starting URL. URLs marked `url_verified: false`
+have not been checked. Without `--run` the batch only prints its plan; it makes no browser or model calls:
+
+```sh
+.venv-agent/bin/python -m scripts.collect_batch --class MPV
+.venv-agent/bin/python -m scripts.collect_batch --class MPV --run --total-calls 100
+```
+
+Vehicles run one at a time with a short pause between them (`--pause`, default 10 s). Each is capped by `--max-model-calls`, and the
+batch stops before it could pass `--total-calls`. A site that shows an older model year is retried for
+the next year on its already captured pages. The batch stops at the first sign of bot blocking. Rows
+are saved with `class`, and a report is written to `output/`.
+
+`/api/features` serves `2025_data` and `fcri_features` together (`FEATURES_TABLES`), tagging each row
+`data_source` = `excel` or `scraped`. The dashboard can filter and group by Source.
+
+Each vehicle runs in two passes. Pass 1 reads the official site only. Pass 2 (gap fill, at most
+`--gap-fill-calls`, default 6) reuses pass 1's saved pages without browsing and uses Gemini grounded web
+search for the fields still missing. `--no-web-search` skips pass 2. `--year 2026` collects the
+spreadsheet's year so the results can be checked against it without model calls:
+
+```sh
+.venv-agent/bin/python -m scripts.compare_excel --class MPV --year 2026
+```
+
+This prints missing trim rows, coverage and agreement with `2025_data`, and writes every disagreement,
+with the scraper's quote and source link, to `output/compare_<class>_<year>.csv`.
+
+## Status and next steps (2026-10-07)
+
+Goal: replace the Excel (`2025_data`) with scraped data (`fcri_features`), segment by segment, MY2026 only.
+Order: MPV → HD3 → AD3. Every model call goes through the OSU LiteLLM gateway (Gemini 3 Flash, about $0.01
+per call). Do not run collections without checking the call ceiling first.
+
+### MPV status
+
+| Model | Trims (Excel) | Status |
+| --- | --- | --- |
+| Honda Odyssey | 4/4 | Done |
+| Chrysler Pacifica | 3/3 | Done. Hybrid discontinued after MY2025; Excel rows logged in `config/excel_known_issues.json` |
+| Chrysler Voyager | n/a | Collected; no 2026 Excel rows to check against |
+| Kia Carnival | 5/9 | Gas trims done (38/40 checked values match kia.com). Hybrids missing. kia.com now shows MY2027 |
+| Toyota Sienna | 4/6 | Limited and Woodland Edition missing |
+
+Latest check (`compare_excel --class MPV --year 2026`): 16/22 Excel trims, 58% coverage, about 92% agreement.
+
+### To finish MPV
+
+1. **Sienna Limited and Woodland Edition.** On
+   `https://www.toyota.com/sienna/features/mpg_other_price/5402/5410/5419`, use "Change Model" to show Limited
+   and Woodland Edition, then copy the address. Known IDs: 5402 LE FWD, 5403 LE AWD, 5408 XLE, 5410 XSE FWD,
+   5419 Platinum AWD. Then: add direct comparison URLs to the Sienna entry in `config/vehicles.json` (code
+   still to be written) and re-run Sienna (about 8 calls).
+2. **Carnival Hybrid.** kia.com → Vehicles → Carnival Hybrid → Specs/Compare. Record the address and the
+   model year shown. If it is 2027, skip it for now.
+3. **Carnival LX/LXS `as_height`.** Stored as PWR, but kia.com lists a 4-way manual passenger seat on those
+   trims. Set them to ERR (not found) after confirming.
+4. **Ask the Excel team** how they code an "8-way power passenger seat" (the scraper uses slide, recline,
+   height, tilt = PWR; the Excel often has height and tilt = NA). This explains most remaining disagreements.
+5. **Review** `output/compare_MPV_2026.csv` and mark which side is wrong. Add confirmed Excel errors to
+   `config/excel_known_issues.json`.
+
+Re-run and re-check:
+
+```sh
+.venv-agent/bin/python -m scripts.collect_batch --class MPV --model SIENNA --run --total-calls 40
+.venv-agent/bin/python -m scripts.compare_excel --class MPV --year 2026
+```
+
+### Before HD3
+
+- Check the 19 HD3 URLs in `config/vehicles.json` (written from memory, `url_verified: false`). bZ5X has no URL.
+- Pilot three models first: Honda Pilot, Toyota Highlander (same 3-trims-at-a-time comparison as Sienna),
+  Kia Telluride (box layout, now read from page text). At most about 96 calls:
+
+  ```sh
+  .venv-agent/bin/python -m scripts.collect_batch --class HD3 --model PILOT --model HIGHLANDER --model TELLURIDE --run --total-calls 96
+  .venv-agent/bin/python -m scripts.compare_excel --class HD3 --year 2026
+  ```
+- Some sites may already show MY2027 (as kia.com does). Pages for another year are skipped, not saved as 2026.
+
+### Viewing scraped data on the dashboard
+
+```sh
+FEATURES_TABLES=fcri_features FEATURES_CLASSES=MPV .venv-agent/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Leave out `FEATURES_TABLES` to show Excel and scraped rows together (filter or group by Source). Reload the
+browser tab after a collection run.
+
+### Pipeline behaviour added this round
+
+- A trim/drivetrain counts as recorded when the page address or title names the trim and the page states the
+  drive type (per-trim spec pages); recording is limited to two attempts.
+- About 8 calls of each pass-1 budget are kept for reading pages; web search leaves one call to read results.
+- A later or failed run never erases a documented value.
+- Premium equipment missing from a complete official spec page is NA with status `not_listed`; basic
+  functions (recline, slide, walk-in, rear entertainment) still need a source.
+- Box-layout comparisons (kia.com) are read from page text.
+- A vehicle whose last browsing attempt found no new trims is not browsed again unless `--retry-discovery`.

@@ -1,0 +1,170 @@
+"""Collect a whole segment from config/vehicles.json, one vehicle at a time.
+
+    python -m scripts.collect_batch --class MPV                  # dry run: prints the plan, no browsing or model calls
+    python -m scripts.collect_batch --class MPV --run            # paid run, capped by --total-calls
+    python -m scripts.collect_batch --class MPV --year 2026 --run   # same year as the Excel, for compare_excel
+
+Pass 1 reads the official site only (no web search). Pass 2 (gap fill) re-uses pass 1's saved pages, does no
+browsing, and asks Gemini's grounded web search for the fields still missing; facts still need exact quotes.
+
+Vehicles already complete in staging finish without browsing or model calls. When a site shows an
+older model year than requested, the next year in `years` is tried on the pages already captured
+(no new browsing). The batch stops on the first sign of bot blocking and never retries a blocked site.
+"""
+import argparse
+import asyncio
+import json
+import logging
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+from db import supabase
+from routers.agent import collection_status
+from schemas.agent import CollectionRequest
+from services.agent.seat_pipeline import collect
+
+ROOT = Path(__file__).resolve().parent.parent
+BLOCKED = re.compile(r'access denied|request unsuccessful|pardon our interruption|are you a robot|captcha|'
+                     r'verify you are human|\b403\b|forbidden|unusual traffic', re.I)
+OLDER_YEAR = re.compile(r'model year (\d{4})')
+
+
+def load_vehicles(classes, models):
+    vehicles = json.loads((ROOT / 'config' / 'vehicles.json').read_text())
+    wanted = {m.casefold() for m in models}
+    return [v for v in vehicles if (not classes or v['class'] in classes)
+            and (not wanted or v['model'].casefold() in wanted)]
+
+
+def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
+    host = vehicle['url'].split('/')[2]
+    return CollectionRequest(
+        brand=vehicle['brand'], model=vehicle['model'], segment=vehicle['class'], site_url=vehicle['url'], years=[year],
+        official_domains=['.'.join(host.split('.')[-2:])], web_search=gap_fill,
+        max_model_calls=args.gap_fill_calls if gap_fill else args.max_model_calls,
+        browser_step_limit=args.browser_step_limit, reuse_run_id=reuse_run_id, gap_fill=gap_fill,
+        retry_discovery=args.retry_discovery).model_dump()
+
+
+def blocked(status):
+    texts = [status.get('error') or ''] + status.get('limitations', [])
+    texts += [f"{s.get('title', '')} {s.get('text', '')[:2000]}" for s in (status.get('sources') or {}).values()]
+    return next((m.group(0) for t in texts if (m := BLOCKED.search(t))), None)
+
+
+async def run_one(request, reuse_sources=None):
+    run_id = supabase.table('staging_scrapes').insert({
+        'source_url': request['site_url'], 'target_label': f"AGENT {request['brand']} {request['model']}",
+        'status': 'queued', 'raw_text_payload': {'request': request, 'phase': 'queued'}}).execute().data[0]['id']
+    await collect(run_id, request, reuse_sources)
+    return run_id, collection_status(run_id)
+
+
+async def collect_vehicle(vehicle, args):
+    """Tries each year in order; a later year only re-reads pages the first attempt captured."""
+    years, reuse, previous_id, result = [args.year] if args.year else list(vehicle['years']), None, None, {}
+    while years:
+        year = years.pop(0)
+        run_id, status = await run_one(build_request(vehicle, year, args, previous_id), reuse)
+        calls = (status.get('token_usage') or {}).get('model_calls', 0)
+        coverage = status.get('coverage') or {}
+        result = {'class': vehicle['class'], 'vehicle': f"{vehicle['brand']} {vehicle['model']}", 'year': year,
+                  'run_id': run_id, 'status': status['status'], 'calls': result.get('calls', 0) + calls,
+                  'trims': coverage.get('captured_configurations', 0),
+                  'inventory_complete': coverage.get('inventory_complete', False),
+                  'missing_fields': sum(len(f) for f in (coverage.get('missing_fields') or {}).values()),
+                  'blocked': blocked(status), 'notes': status.get('limitations', [])[:3] + ([status['error']] if status.get('error') else [])}
+        result['sources'] = status.get('sources')
+        if result['blocked'] or status.get('configurations'):
+            return result
+        shown = {int(y) for note in status.get('limitations', []) for y in OLDER_YEAR.findall(note)}
+        if not (years and years[0] in shown and status.get('sources')):
+            return result  # nothing suggests the next year would succeed; don't spend more
+        reuse, previous_id = status['sources'], run_id
+    return result
+
+
+async def gap_fill(vehicle, result, args):
+    """Pass 2: web search for the missing fields of a pass 1 run, on its saved pages, without browsing."""
+    request = build_request(vehicle, result['year'], args, reuse_run_id=result['run_id'], gap_fill=True)
+    run_id, status = await run_one(request, result['sources'])
+    coverage = status.get('coverage') or {}
+    result.update(gap_fill_run_id=run_id, status=status['status'],
+                  calls=result['calls'] + (status.get('token_usage') or {}).get('model_calls', 0),
+                  missing_before=result['missing_fields'],
+                  missing_fields=sum(len(f) for f in (coverage.get('missing_fields') or {}).values()),
+                  trims=max(result['trims'], coverage.get('captured_configurations', 0)),
+                  inventory_complete=coverage.get('inventory_complete', result['inventory_complete']))
+    return result
+
+
+def print_plan(vehicles, args):
+    year = f'MY{args.year} only' if args.year else 'years from vehicles.json'
+    passes = 'official site only' if args.no_web_search else f'official site, then gap fill (≤{args.gap_fill_calls} calls)'
+    print(f'{len(vehicles)} vehicle(s), {year}; {passes}; up to {args.max_model_calls} calls each in pass 1, '
+          f'batch ceiling {args.total_calls}.')
+    for v in vehicles:
+        flag = '' if v['url'] else '  SKIP: no official URL'
+        flag = flag or ('' if v.get('url_verified') else '  (URL not verified)')
+        print(f"  {v['class']:4} {v['brand']:14} {v['model']:18} years {[args.year] if args.year else v['years']}  {v['url'] or '-'}{flag}")
+
+
+async def main_async(args):
+    vehicles = load_vehicles(args.classes, args.models)
+    if not vehicles:
+        raise SystemExit('No vehicles match. Check --class / --model against config/vehicles.json.')
+    print_plan(vehicles, args)
+    if not args.run:
+        print('\nDry run only. Add --run to collect (uses paid model calls).')
+        return
+    results, spent = [], 0
+    for i, vehicle in enumerate(v for v in vehicles if v['url']):
+        if spent + args.max_model_calls + (0 if args.no_web_search else args.gap_fill_calls) > args.total_calls:
+            print(f'Stopping: the next vehicle could exceed the batch ceiling ({spent}/{args.total_calls} calls used).')
+            break
+        if i:
+            time.sleep(args.pause)
+        print(f"\n=== {vehicle['class']} {vehicle['brand']} {vehicle['model']} ===")
+        result = await collect_vehicle(vehicle, args)
+        if not args.no_web_search and not result['blocked'] and result['trims'] and result['missing_fields']:
+            print(f"Pass 1 left {result['missing_fields']} missing field(s); gap fill with web search.")
+            result = await gap_fill(vehicle, result, args)
+        result.pop('sources', None)
+        spent += result['calls']
+        results.append(result)
+        print(f"{result['status']}: MY{result['year']}, {result['trims']} trims, {result['missing_fields']} missing fields, "
+              f"{result['calls']} calls (batch total {spent})")
+        if result['blocked']:
+            print(f"Stopping the batch: {vehicle['url']} looks blocked ({result['blocked']!r}). Do not retry this site.")
+            break
+    out = ROOT / 'output' / f"batch_{datetime.now():%Y%m%d_%H%M%S}.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(results, indent=1))
+    print(f'\n{"class":5} {"vehicle":30} {"MY":5} {"status":8} {"trims":>5} {"missing":>7} {"calls":>5}')
+    for r in results:
+        print(f"{r['class']:5} {r['vehicle']:30} {r['year']:<5} {r['status']:8} {r['trims']:>5} {r['missing_fields']:>7} {r['calls']:>5}")
+    print(f'\n{spent} model calls in total. Report: {out}')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--class', dest='classes', action='append', default=[], help='Segment, e.g. MPV (repeatable)')
+    parser.add_argument('--model', dest='models', action='append', default=[], help='Limit to these models (repeatable)')
+    parser.add_argument('--run', action='store_true', help='Actually collect; without it only the plan is printed')
+    parser.add_argument('--max-model-calls', type=int, default=26, help='Ceiling per vehicle for pass 1')
+    parser.add_argument('--total-calls', type=int, default=100, help='Ceiling for the whole batch')
+    parser.add_argument('--browser-step-limit', type=int, default=12)
+    parser.add_argument('--pause', type=int, default=10, help='Seconds between vehicles')
+    parser.add_argument('--no-web-search', action='store_true', help='Skip pass 2 (gap fill)')
+    parser.add_argument('--retry-discovery', action='store_true', help='Browse again even where the last attempt found no new trims')
+    parser.add_argument('--gap-fill-calls', type=int, default=6, help='Ceiling per vehicle for pass 2')
+    parser.add_argument('--year', type=int, help='Collect only this model year instead of the years in vehicles.json')
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
+    asyncio.run(main_async(args))
+
+
+if __name__ == '__main__':
+    main()

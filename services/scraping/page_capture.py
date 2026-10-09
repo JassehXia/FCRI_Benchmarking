@@ -153,14 +153,49 @@ async def prepare(page):
         pass
 
 
+STATUS_LINE = re.compile(r'(standard|std|not available|unavailable|available|optional|opt|included|n/?a|[-–—✓✔●○])\*?', re.I)
+
+
+def text_grids(text):
+    """Comparison grids some sites draw with boxes instead of tables (e.g. kia.com specs-compare). In the page
+    text each row is a label line followed by one status line per trim ("Standard", "Not Available", ...).
+    Rows are kept only when at least three of them share the same number of trim columns."""
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    runs, i = [], 0
+    while i < len(lines):
+        k = 0
+        while i + 1 + k < len(lines) and STATUS_LINE.fullmatch(lines[i + 1 + k]):
+            k += 1
+        if k >= 2 and not STATUS_LINE.fullmatch(lines[i]):
+            runs.append((i, k))
+            i += 1 + k
+        else:
+            i += 1
+    counts = {}
+    for _, k in runs:
+        counts[k] = counts.get(k, 0) + 1
+    if not counts or max(counts.values()) < 3:
+        return []
+    columns = max(counts, key=counts.get)
+    rows = [{'label': re.sub(r'\*+$', '', lines[i]).strip(), 'cells': lines[i + 1:i + 1 + columns]}
+            for i, k in runs if k == columns]
+    first = next(i for i, k in runs if k == columns)
+    context = '\n'.join(lines[max(0, first - 60):first])[-1500:]
+    return [{'section': '', 'header': [], 'columns': columns, 'context': context, 'rows': rows, 'from_text': True}]
+
+
+def seat_grids(grids):
+    for grid in grids:
+        grid['rows'] = [r for r in grid['rows'] if is_seat_row(r['label'])]
+    return [g for g in grids if g['rows']]
+
+
 async def capture(page, kind='official'):
     """Run CAPTURE_JS on a Playwright or browser-use page and return a source record."""
     await prepare(page)
     raw = await page.evaluate(CAPTURE_JS)
     data = json.loads(raw) if isinstance(raw, str) else raw
-    for grid in data['grids']:
-        grid['rows'] = [r for r in grid['rows'] if is_seat_row(r['label'])]
-    data['grids'] = [g for g in data['grids'] if g['rows']]
+    data['grids'] = seat_grids(data['grids']) or seat_grids(text_grids(data['text']))
     data['kind'] = kind
     data['retrieved_at'] = datetime.now(timezone.utc).isoformat()
     return data

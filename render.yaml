@@ -25,8 +25,12 @@ services:
         sync: false
       - key: LITELLM_MODEL
         sync: false
-      - key: LITELLM_NAV_MODEL
-        sync: false
+      - key: LLM_BROWSER_MODEL
+        value: gemini-3-flash-preview
+      - key: LLM_EXTRACTION_MODEL
+        value: gemini-3-flash-preview
+      - key: LLM_SEARCH_MODEL
+        value: gemini-3-flash-preview
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

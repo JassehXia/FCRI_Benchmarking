@@ -1,0 +1,567 @@
+[
+ {
+  "class": "MPV",
+  "brand": "CHRYSLER",
+  "model": "PACIFICA",
+  "years": [
+   2026
+  ],
+  "url": "https://www.chrysler.com/pacifica.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 12
+ },
+ {
+  "class": "MPV",
+  "brand": "CHRYSLER",
+  "model": "PACIFICA",
+  "years": [
+   2026
+  ],
+  "url": null,
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 6,
+  "note": "Discontinued after MY2025 (Chrysler site + user check 2026-10-07). Excel 2026 Hybrid rows are an Excel error; see config/excel_known_issues.json."
+ },
+ {
+  "class": "MPV",
+  "brand": "CHRYSLER",
+  "model": "VOYAGER",
+  "years": [
+   2026
+  ],
+  "url": "https://www.chrysler.com/voyager.html",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 1
+ },
+ {
+  "class": "MPV",
+  "brand": "HONDA",
+  "model": "ODYSSEY",
+  "years": [
+   2026
+  ],
+  "url": "https://automobiles.honda.com/odyssey",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 8
+ },
+ {
+  "class": "MPV",
+  "brand": "KIA",
+  "model": "CARNIVAL",
+  "years": [
+   2026
+  ],
+  "url": "https://www.kia.com/us/en/carnival",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 18
+ },
+ {
+  "class": "MPV",
+  "brand": "TOYOTA",
+  "model": "SIENNA",
+  "years": [
+   2026
+  ],
+  "url": "https://www.toyota.com/sienna/features/",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 12
+ },
+ {
+  "class": "HD3",
+  "brand": "CHEVROLET",
+  "model": "TRAVERSE",
+  "years": [
+   2026
+  ],
+  "url": "https://www.chevrolet.com/suvs/traverse",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 8
+ },
+ {
+  "class": "HD3",
+  "brand": "DODGE",
+  "model": "DURANGO",
+  "years": [
+   2026
+  ],
+  "url": "https://www.dodge.com/durango.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 9
+ },
+ {
+  "class": "HD3",
+  "brand": "FORD",
+  "model": "EXPLORER",
+  "years": [
+   2026
+  ],
+  "url": "https://www.ford.com/suvs/explorer/",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 10
+ },
+ {
+  "class": "HD3",
+  "brand": "HONDA",
+  "model": "PILOT",
+  "years": [
+   2026
+  ],
+  "url": "https://automobiles.honda.com/pilot",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 12
+ },
+ {
+  "class": "HD3",
+  "brand": "HYUNDAI",
+  "model": "IONIQ 9",
+  "years": [
+   2026
+  ],
+  "url": "https://www.hyundaiusa.com/us/en/vehicles/ioniq-9",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 6
+ },
+ {
+  "class": "HD3",
+  "brand": "HYUNDAI",
+  "model": "PALISADE",
+  "years": [
+   2026
+  ],
+  "url": "https://www.hyundaiusa.com/us/en/vehicles/palisade",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 17
+ },
+ {
+  "class": "HD3",
+  "brand": "HYUNDAI",
+  "model": "SANTA FE",
+  "years": [
+   2026
+  ],
+  "url": "https://www.hyundaiusa.com/us/en/vehicles/santa-fe",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 17
+ },
+ {
+  "class": "HD3",
+  "brand": "JEEP",
+  "model": "GRAND CHEROKEE L",
+  "years": [
+   2026
+  ],
+  "url": "https://www.jeep.com/grand-cherokee.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 14
+ },
+ {
+  "class": "HD3",
+  "brand": "KIA",
+  "model": "EV9",
+  "years": [
+   2026
+  ],
+  "url": "https://www.kia.com/us/en/ev9",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 10
+ },
+ {
+  "class": "HD3",
+  "brand": "KIA",
+  "model": "SORENTO",
+  "years": [
+   2026
+  ],
+  "url": "https://www.kia.com/us/en/sorento",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 22
+ },
+ {
+  "class": "HD3",
+  "brand": "KIA",
+  "model": "TELLURIDE",
+  "years": [
+   2026
+  ],
+  "url": "https://www.kia.com/us/en/telluride",
+  "url_verified": false,
+  "excel_latest_my": 2027,
+  "excel_trims": 18
+ },
+ {
+  "class": "HD3",
+  "brand": "MAZDA",
+  "model": "CX-90",
+  "years": [
+   2026
+  ],
+  "url": "https://www.mazdausa.com/vehicles/cx-90",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 18
+ },
+ {
+  "class": "HD3",
+  "brand": "MITSUBISHI",
+  "model": "OUTLANDER",
+  "years": [
+   2026
+  ],
+  "url": "https://www.mitsubishicars.com/cars-and-suvs/outlander",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 8
+ },
+ {
+  "class": "HD3",
+  "brand": "NISSAN",
+  "model": "PATHFINDER",
+  "years": [
+   2026
+  ],
+  "url": "https://www.nissanusa.com/vehicles/crossovers-suvs/pathfinder.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 9
+ },
+ {
+  "class": "HD3",
+  "brand": "RIVIAN",
+  "model": "R1S",
+  "years": [
+   2026
+  ],
+  "url": "https://rivian.com/r1s",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 2
+ },
+ {
+  "class": "HD3",
+  "brand": "SUBARU",
+  "model": "ASCENT",
+  "years": [
+   2026
+  ],
+  "url": "https://www.subaru.com/vehicles/ascent.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 11
+ },
+ {
+  "class": "HD3",
+  "brand": "TOYOTA",
+  "model": "BZ5X",
+  "years": [
+   2026
+  ],
+  "url": null,
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 1
+ },
+ {
+  "class": "HD3",
+  "brand": "TOYOTA",
+  "model": "GRAND HIGHLANDER",
+  "years": [
+   2026
+  ],
+  "url": "https://www.toyota.com/grandhighlander/features/",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 20
+ },
+ {
+  "class": "HD3",
+  "brand": "TOYOTA",
+  "model": "HIGHLANDER",
+  "years": [
+   2026
+  ],
+  "url": "https://www.toyota.com/highlander/features/",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 17
+ },
+ {
+  "class": "HD3",
+  "brand": "VOLKSWAGEN",
+  "model": "ATLAS",
+  "years": [
+   2026
+  ],
+  "url": "https://www.vw.com/en/models/atlas.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 10
+ },
+ {
+  "class": "AD3",
+  "brand": "ACURA",
+  "model": "MDX",
+  "years": [
+   2026
+  ],
+  "url": "https://www.acura.com/mdx",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 13
+ },
+ {
+  "class": "AD3",
+  "brand": "AUDI",
+  "model": "Q7",
+  "years": [
+   2026
+  ],
+  "url": "https://www.audiusa.com/en/models/q7/",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 11
+ },
+ {
+  "class": "AD3",
+  "brand": "BMW",
+  "model": "X7",
+  "years": [
+   2026
+  ],
+  "url": "https://www.bmwusa.com/vehicles/x-models/x7/sports-activity-vehicle/overview.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 6
+ },
+ {
+  "class": "AD3",
+  "brand": "BUICK",
+  "model": "ENCLAVE",
+  "years": [
+   2026
+  ],
+  "url": "https://www.buick.com/suvs/enclave",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 6
+ },
+ {
+  "class": "AD3",
+  "brand": "CADILLAC",
+  "model": "VISTIQ",
+  "years": [
+   2026
+  ],
+  "url": "https://www.cadillac.com/electric/vistiq",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 4
+ },
+ {
+  "class": "AD3",
+  "brand": "CADILLAC",
+  "model": "XT6",
+  "years": [
+   2026
+  ],
+  "url": "https://www.cadillac.com/suvs/xt6",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 5
+ },
+ {
+  "class": "AD3",
+  "brand": "GENESIS",
+  "model": "GV80",
+  "years": [
+   2026
+  ],
+  "url": "https://www.genesis.com/us/en/genesis-gv80",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 6
+ },
+ {
+  "class": "AD3",
+  "brand": "GMC",
+  "model": "ACADIA",
+  "years": [
+   2026
+  ],
+  "url": "https://www.gmc.com/suvs/acadia",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 7
+ },
+ {
+  "class": "AD3",
+  "brand": "INFINITI",
+  "model": "QX60",
+  "years": [
+   2026
+  ],
+  "url": "https://www.infinitiusa.com/vehicles/crossovers-suvs/qx60.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 8
+ },
+ {
+  "class": "AD3",
+  "brand": "LAND ROVER",
+  "model": "DISCOVERY",
+  "years": [
+   2026
+  ],
+  "url": "https://www.landroverusa.com/vehicles/discovery/index.html",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 7
+ },
+ {
+  "class": "AD3",
+  "brand": "LEXUS",
+  "model": "GX",
+  "years": [
+   2026
+  ],
+  "url": "https://www.lexus.com/models/GX",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 4
+ },
+ {
+  "class": "AD3",
+  "brand": "LEXUS",
+  "model": "LX",
+  "years": [
+   2026
+  ],
+  "url": "https://www.lexus.com/models/LX",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 6
+ },
+ {
+  "class": "AD3",
+  "brand": "LEXUS",
+  "model": "TX",
+  "years": [
+   2026
+  ],
+  "url": "https://www.lexus.com/models/TX",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 14
+ },
+ {
+  "class": "AD3",
+  "brand": "LINCOLN",
+  "model": "AVIATOR",
+  "years": [
+   2026
+  ],
+  "url": "https://www.lincoln.com/luxury-suvs/aviator/",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 6
+ },
+ {
+  "class": "AD3",
+  "brand": "LUCID",
+  "model": "GRAVITY",
+  "years": [
+   2026
+  ],
+  "url": "https://lucidmotors.com/gravity",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 1
+ },
+ {
+  "class": "AD3",
+  "brand": "MERCEDES BENZ",
+  "model": "EQB",
+  "years": [
+   2026
+  ],
+  "url": "https://www.mbusa.com/en/vehicles/class/eqb/suv",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 3
+ },
+ {
+  "class": "AD3",
+  "brand": "MERCEDES BENZ",
+  "model": "EQS SUV",
+  "years": [
+   2026
+  ],
+  "url": "https://www.mbusa.com/en/vehicles/class/eqs/suv",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 7
+ },
+ {
+  "class": "AD3",
+  "brand": "MERCEDES BENZ",
+  "model": "GLS",
+  "years": [
+   2026
+  ],
+  "url": "https://www.mbusa.com/en/vehicles/class/gls/suv",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 10
+ },
+ {
+  "class": "AD3",
+  "brand": "TESLA",
+  "model": "MODEL X",
+  "years": [
+   2026
+  ],
+  "url": "https://www.tesla.com/modelx",
+  "url_verified": false,
+  "excel_latest_my": 2026,
+  "excel_trims": 4
+ },
+ {
+  "class": "AD3",
+  "brand": "VOLVO",
+  "model": "EX90",
+  "years": [
+   2026
+  ],
+  "url": "https://www.volvocars.com/us/cars/ex90-electric/",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 2
+ },
+ {
+  "class": "AD3",
+  "brand": "VOLVO",
+  "model": "XC90",
+  "years": [
+   2026
+  ],
+  "url": "https://www.volvocars.com/us/cars/xc90-hybrid/",
+  "url_verified": false,
+  "excel_latest_my": 2025,
+  "excel_trims": 6
+ }
+]

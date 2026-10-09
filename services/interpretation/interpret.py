@@ -24,6 +24,7 @@ MAPPING_RULES = '''Mapping rules:
 - Lumbar: 2WAY or 4WAY when stated, otherwise O when lumbar support is present.
 - Equipment the car has (heated, ventilated, memory, massage, ...): value O. Memory with N positions: *_memory=O and *_memory_position_count=N.
 - mid_* is the 2nd seating row (the back seat of a 2-row car). rr_* is the 3rd row only.
+- Driver-seat "easy entry/exit" (the seat moving back when the driver gets in or out) is a driver memory convenience, never mid_walk_in.
 - positions: total seating capacity as a number. trim_matl: upholstery in short capitals, e.g. CLOTH, SOFTEX + FABRIC, LEATHER.
 - *_other: other seat details for that seat not covered by a field (e.g. SEATBACK POCKET, ADJUSTABLE HEADRESTS), short capitals.
 - msrp and weights: plain numbers (USD, kg).
