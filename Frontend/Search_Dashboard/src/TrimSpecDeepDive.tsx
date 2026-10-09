@@ -23,6 +23,8 @@ import {
   vehicleName,
   type Row,
 } from './features'
+import { SaveSlideButton } from './SlidesPanel'
+import { saveSlide } from './slides'
 
 export default function TrimSpecDeepDive({
   rows,
@@ -144,6 +146,36 @@ export default function TrimSpecDeepDive({
         </div>
 
         <div className="flex items-center gap-2">
+          {currentVehicle && (
+            <SaveSlideButton
+              onSave={async () => {
+                saveSlide({
+                  title: `${vehicleName(currentVehicle)} ${currentVehicle.trim} Seating Architecture`,
+                  subtitle: `MSRP: ${currentVehicle.msrp ? `$${Number(currentVehicle.msrp).toLocaleString()}` : '—'} | Powertrain: ${String(currentVehicle.pt ?? '—')} | Segment: ${String(currentVehicle.class ?? '—')}`,
+                  origin: 'Seat Insights',
+                  table: {
+                    headers: ['Module', 'Feature Specification', 'Equipped Value'],
+                    rows: [
+                      ['Driver Adjustment', 'Driver Power Slide', valueText(currentVehicle, 'dr_slide')],
+                      ['Driver Adjustment', 'Driver Power Recline', valueText(currentVehicle, 'dr_recline')],
+                      ['Driver Adjustment', 'Driver Height Adjustment', valueText(currentVehicle, 'dr_height')],
+                      ['Driver Adjustment', 'Driver Power Lumbar', valueText(currentVehicle, 'dr_lumbar')],
+                      ['Driver Premium', 'Memory Presets', valueText(currentVehicle, 'dr_memory')],
+                      ['Driver Premium', 'Massage Function', valueText(currentVehicle, 'dr_massage')],
+                      ['Passenger Seat', 'Passenger Slide', valueText(currentVehicle, 'as_slide')],
+                      ['Passenger Seat', 'Passenger Recline', valueText(currentVehicle, 'as_recline')],
+                      ['Passenger Seat', 'Passenger Height', valueText(currentVehicle, 'as_height')],
+                      ['Thermal & Climate', 'Front Heated Seats', valueText(currentVehicle, 'fr_heat')],
+                      ['Thermal & Climate', 'Front Ventilated Seats', valueText(currentVehicle, 'fr_avs')],
+                      ['Thermal & Climate', 'Rear Heated Seats', valueText(currentVehicle, 'rr_heat')],
+                      ['2nd Row Architecture', '2nd Row Recline', valueText(currentVehicle, 'mid_recline')],
+                      ['2nd Row Architecture', '2nd Row Fold Flat', valueText(currentVehicle, 'mid_f_d')],
+                    ],
+                  },
+                })
+              }}
+            />
+          )}
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"

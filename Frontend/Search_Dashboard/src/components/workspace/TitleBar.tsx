@@ -22,6 +22,7 @@ import {
 import type { RefObject } from 'react'
 import type { WindowId, SplitMode, ActivityId } from '../../types/workspace'
 import { ALL_WINDOWS, MENUS, type MenuName } from './windowRegistry'
+import SlidesPanel from '../../SlidesPanel'
 
 interface TitleBarProps {
   activeMenu: MenuName | null
@@ -355,6 +356,7 @@ export default function TitleBar({
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 text-slate-400">
+        <SlidesPanel />
         <button
           onClick={() => setSidebarOpen(prev => !prev)}
           className={`p-1.5 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors ${

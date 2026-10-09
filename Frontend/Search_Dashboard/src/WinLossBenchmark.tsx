@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   AlertTriangle,
@@ -13,7 +13,45 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react'
-import { fullLabel, valueText, vehicleName, type Row } from './features'
+import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, kindOf, modelName, valueText, vehicleName, type Row } from './features'
+import { SaveSlideButton } from './SlidesPanel'
+import { saveSlide, snapshot } from './slides'
+
+type Cat = 'PWR' | 'Standard' | 'PWR option' | 'Option' | 'MAN' | 'NA' | 'Not found'
+const LEVEL: Record<Cat, number | null> = { PWR: 3, Standard: 3, 'PWR option': 2, Option: 2, MAN: 1, NA: 0, 'Not found': null }
+
+function catOf(row: Row, key: string): Cat {
+  const kind = kindOf(row, key)
+  if (kind === 'err') return 'Not found'
+  if (kind === 'no') return 'NA'
+  const t = String(row[key] ?? '').toUpperCase()
+  if (t.includes('PWR')) return t.includes('OPTION') ? 'PWR option' : 'PWR'
+  if (t.includes('OPTION')) return 'Option'
+  if (/\bMAN\b/.test(t)) return 'MAN'
+  return 'Standard'
+}
+
+const ROWS_BY_SEAT = [
+  { id: 'fr', title: '1st row', groups: ['Driver seat', 'Passenger seat', 'Front row'] },
+  { id: 'mid', title: '2nd row', groups: ['2nd row'] },
+  { id: 'rr', title: '3rd row', groups: ['3rd row'] },
+]
+const SHORT_GROUP: Record<string, string> = { 'Driver seat': 'DR', 'Passenger seat': 'AS', 'Front row': 'FR', '2nd row': 'MID', '3rd row': 'RR' }
+const shortLabel = (key: string) => `${SHORT_GROUP[groupOf(key)] ?? ''} ${featureLabel(key)}`.trim()
+const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948']
+const SHAPES = ['circle', 'triangle', 'diamond', 'square', 'star', 'circle', 'triangle', 'diamond'] as const
+
+function MarkerIcon({ shape, x, y, color }: { shape: typeof SHAPES[number]; x: number; y: number; color: string }) {
+  const s = 6, common = { fill: color, stroke: '#fff', strokeWidth: 1.5 }
+  if (shape === 'triangle') return <polygon points={`${x},${y - s} ${x + s},${y + s * 0.8} ${x - s},${y + s * 0.8}`} {...common} />
+  if (shape === 'diamond') return <polygon points={`${x},${y - s} ${x + s},${y} ${x},${y + s} ${x - s},${y}`} {...common} />
+  if (shape === 'square') return <rect x={x - s * 0.8} y={y - s * 0.8} width={s * 1.6} height={s * 1.6} {...common} />
+  if (shape === 'star') {
+    const pts = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? s * 0.45 : s * 1.1, a = Math.PI / 5 * i - Math.PI / 2; return `${x + r * Math.cos(a)},${y + r * Math.sin(a)}` }).join(' ')
+    return <polygon points={pts} {...common} />
+  }
+  return <circle cx={x} cy={y} r={s * 0.85} {...common} />
+}
 
 type EvalItem = {
   key: string
@@ -156,6 +194,40 @@ export default function WinLossBenchmark({
     return results.filter(r => r.category === activeCategory)
   }, [results, activeCategory])
 
+  const [viewMode, setViewMode] = useState<'scorecard' | 'differential'>('scorecard')
+  const [evalRow, setEvalRow] = useState<string>('fr')
+  const scatterRef = useRef<HTMLDivElement>(null)
+
+  const models = useMemo(() => [...new Set(rows.map(modelName))].sort(), [rows])
+  const targetModel = targetRow ? modelName(targetRow) : (models[0] ?? '')
+  const featureKeys = useMemo(() => [...new Set(rows.flatMap(r => Object.keys(r)))].filter(k => isFeatureKey(k)), [rows])
+
+  // Teammate's multi-competitor differential score data
+  const evalData = useMemo(() => {
+    const comps = models.filter(m => m !== targetModel).slice(0, SERIES.length)
+    if (!targetModel || !comps.length) return null
+    const best = (m: string, key: string) => {
+      const lv = rows.filter(r => modelName(r) === m).map(r => LEVEL[catOf(r, key)]).filter((v): v is number => v != null)
+      return lv.length ? Math.max(...lv) : null
+    }
+    const groups = ROWS_BY_SEAT.find(r => r.id === evalRow)?.groups ?? ['Driver seat', 'Passenger seat', 'Front row']
+    const pool = rows.filter(r => [targetModel, ...comps].includes(modelName(r)))
+    const items = featureKeys
+      .filter(k => groups.includes(groupOf(k)) && pool.some(r => !['NA', 'Not found'].includes(catOf(r, k))))
+      .map(key => {
+        const mine = best(targetModel, key)
+        const scores = comps.map(c => {
+          const theirs = best(c, key)
+          return mine == null || theirs == null ? null : Math.max(-2, Math.min(2, theirs - mine))
+        })
+        const known = scores.filter((s): s is number => s != null)
+        const wl = !known.length ? '' : known.some(s => s > 0) ? 'L' : known.some(s => s < 0) ? 'W' : '-'
+        return { key, scores, wl }
+      })
+      .filter(i => i.scores.some(s => s != null))
+    return { comps, items }
+  }, [models, targetModel, rows, featureKeys, evalRow])
+
   const wins = results.filter(r => r.outcome === 'win')
   const losses = results.filter(r => r.outcome === 'loss')
   const ties = results.filter(r => r.outcome === 'tie')
@@ -176,6 +248,64 @@ export default function WinLossBenchmark({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* View Toggle */}
+          <div className="flex items-center bg-slate-200/80 p-0.5 rounded-lg border border-slate-300">
+            <button
+              onClick={() => setViewMode('scorecard')}
+              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                viewMode === 'scorecard'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Detailed Scorecard
+            </button>
+            <button
+              onClick={() => setViewMode('differential')}
+              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                viewMode === 'differential'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Differential Matrix
+            </button>
+          </div>
+
+          <SaveSlideButton
+            onSave={async () => {
+              if (viewMode === 'differential' && scatterRef.current) {
+                const img = await snapshot(scatterRef.current)
+                saveSlide({
+                  title: `${targetModel} vs Competitors: Differential Scatter`,
+                  subtitle: `Row: ${ROWS_BY_SEAT.find(r => r.id === evalRow)?.title ?? 'All'} · Competitors: ${evalData?.comps.join(', ') ?? 'All'}`,
+                  origin: 'Seat Insights',
+                  image: img,
+                })
+              } else {
+                saveSlide({
+                  title: `${targetRow ? vehicleName(targetRow) + ' ' + targetRow.trim : 'Target'} vs ${compRow ? vehicleName(compRow) + ' ' + compRow.trim : 'Competitor'} Win/Loss Scorecard`,
+                  subtitle: `Wins: ${wins.length} | Losses: ${losses.length} | Ties: ${ties.length} (${activeCategory} category)`,
+                  origin: 'Seat Insights',
+                  table: {
+                    headers: ['Criterion', 'Target Spec', 'Competitor Spec', 'Outcome'],
+                    rows: filteredResults.map(r => [
+                      r.label,
+                      r.targetVal,
+                      r.compVal,
+                      r.outcome.toUpperCase(),
+                    ]),
+                    fills: filteredResults.map(r => [
+                      null,
+                      null,
+                      null,
+                      r.outcome === 'win' ? '#d1fae5' : r.outcome === 'loss' ? '#ffe4e6' : '#f1f5f9',
+                    ]),
+                  },
+                })
+              }
+            }}
+          />
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
@@ -186,8 +316,10 @@ export default function WinLossBenchmark({
         </div>
       </div>
 
-      {/* Competitor Selector Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+      {viewMode === 'scorecard' ? (
+        <>
+          {/* Competitor Selector Bar */}
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-blue-700 mb-1.5 flex items-center gap-1.5">
@@ -434,7 +566,249 @@ export default function WinLossBenchmark({
           )}
         </div>
       </div>
+    </>
+  ) : (
+    <div className="space-y-6">
+      {/* Differential View Controls Bar */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-blue-700 mb-1 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-blue-600" />
+              <span>Target Benchmark Vehicle</span>
+            </label>
+            <select
+              value={targetModel}
+              onChange={e => {
+                const matchingIdx = candidateTrims.findIndex(c => c.model === e.target.value)
+                if (matchingIdx >= 0) setTargetIdx(matchingIdx)
+              }}
+              className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {models.map(m => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+              Seat Row Scope
+            </label>
+            <select
+              value={evalRow}
+              onChange={e => setEvalRow(e.target.value)}
+              className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {ROWS_BY_SEAT.map(r => (
+                <option key={r.id} value={r.id}>{r.title}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="text-xs text-slate-500 max-w-sm">
+          <span className="font-semibold text-slate-700">How to read: </span>
+          Scores represent competitor best trim vs {targetModel} (0). Left of 0 = Target Wins (-1, -2). Right of 0 = Target Deficit / Loss (+1, +2).
+        </div>
+      </div>
+
+      {/* Differential Scatter Chart Area */}
+      {!evalData ? (
+        <div className="p-8 text-center text-slate-400 bg-white rounded-xl border border-slate-200">
+          Needs at least two models to compare. Collected so far: <b>{models.join(', ') || 'none'}</b>.
+        </div>
+      ) : !evalData.items.length ? (
+        <div className="p-8 text-center text-slate-400 bg-white rounded-xl border border-slate-200">
+          No comparable feature data found for {ROWS_BY_SEAT.find(r => r.id === evalRow)?.title ?? 'this row'}.
+        </div>
+      ) : (() => {
+        const RH = 32, W = 360, cx = (s: number) => 24 + ((s + 2) / 4) * (W - 48)
+        const H = evalData.items.length * RH
+        const evalWins = evalData.items.filter(i => i.wl === 'W')
+        const evalLosses = evalData.items.filter(i => i.wl === 'L')
+
+        return (
+          <div ref={scatterRef} className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            {/* Header & Competitor Series Legend */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {targetModel} vs Competitor Field ({evalData.comps.length} models)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Evaluation scope: {ROWS_BY_SEAT.find(r => r.id === evalRow)?.title} seat features
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                {evalData.comps.map((c, i) => (
+                  <span key={c} className="flex items-center gap-1.5 font-medium">
+                    <svg width="14" height="14" className="shrink-0">
+                      <MarkerIcon shape={SHAPES[i]} x={7} y={7} color={SERIES[i]} />
+                    </svg>
+                    <span>{c}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-col lg:flex-row gap-8 items-start">
+              {/* SVG Matrix */}
+              <div className="overflow-x-auto">
+                <div className="grid" style={{ gridTemplateColumns: `180px ${W}px 48px` }}>
+                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1">Feature</div>
+                  <div className="flex justify-between text-[11px] font-mono font-bold text-slate-400 px-6 pb-1">
+                    {[-2, -1, 0, 1, 2].map(v => (
+                      <span key={v} className={v < 0 ? 'text-emerald-600' : v > 0 ? 'text-rose-600' : 'text-slate-700'}>
+                        {v > 0 ? `+${v}` : v}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="text-[11px] font-bold text-center pb-1">
+                    <span className="text-emerald-600">W</span>/<span className="text-rose-600">L</span>
+                  </div>
+
+                  {/* Feature Names Column */}
+                  <div>
+                    {evalData.items.map(i => (
+                      <div
+                        key={i.key}
+                        className="text-xs font-medium text-slate-700 truncate flex items-center pr-2 border-t border-slate-100"
+                        style={{ height: RH }}
+                        title={shortLabel(i.key)}
+                      >
+                        {shortLabel(i.key)}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* SVG Canvas */}
+                  <svg width={W} height={H} className="block">
+                    {/* Win Zone (Left of 0, green) */}
+                    <rect x={cx(-2)} y={0} width={cx(0) - cx(-2)} height={H} fill="#ecfdf5" />
+                    {/* Loss Zone (Right of 0, rose) */}
+                    <rect x={cx(0)} y={0} width={cx(2) - cx(0)} height={H} fill="#fff1f2" />
+
+                    {/* Vertical Guideline Grid */}
+                    {[-2, -1, 0, 1, 2].map(v => (
+                      <line
+                        key={v}
+                        x1={cx(v)}
+                        x2={cx(v)}
+                        y1={0}
+                        y2={H}
+                        stroke={v === 0 ? '#94a3b8' : '#e2e8f0'}
+                        strokeWidth={v === 0 ? 1.5 : 1}
+                        strokeDasharray={v === 0 ? undefined : '2,2'}
+                      />
+                    ))}
+
+                    {/* Horizontal Rows */}
+                    {evalData.items.map((_, r) => (
+                      <line key={r} x1={0} x2={W} y1={r * RH} y2={r * RH} stroke="#f1f5f9" />
+                    ))}
+
+                    {/* Competitor Data Lines & Points */}
+                    {evalData.comps.map((c, ci) => {
+                      const pts = evalData.items.map((it, r) =>
+                        it.scores[ci] == null
+                          ? null
+                          : ([cx(it.scores[ci]!) + (ci - (evalData.comps.length - 1) / 2) * 3, r * RH + RH / 2] as const)
+                      )
+                      const path = pts.reduce<string>(
+                        (d, p, idx) => (p ? d + `${d && pts[idx - 1] ? 'L' : 'M'}${p[0]},${p[1]} ` : d),
+                        ''
+                      )
+                      return (
+                        <g key={c}>
+                          <path d={path} fill="none" stroke={SERIES[ci]} strokeWidth={2} strokeOpacity={0.7} />
+                          {pts.map(
+                            (p, r) =>
+                              p && (
+                                <g key={r}>
+                                  <title>{`${c} · ${shortLabel(evalData.items[r].key)}: ${evalData.items[r].scores[ci]! > 0 ? '+' : ''}${evalData.items[r].scores[ci]}`}</title>
+                                  <MarkerIcon shape={SHAPES[ci]} x={p[0]} y={p[1]} color={SERIES[ci]} />
+                                </g>
+                              )
+                          )}
+                        </g>
+                      )
+                    })}
+                  </svg>
+
+                  {/* Outcome Status Column */}
+                  <div>
+                    {evalData.items.map(i => (
+                      <div
+                        key={i.key}
+                        className="flex items-center justify-center font-bold text-xs border-t border-slate-100"
+                        style={{
+                          height: RH,
+                          color: i.wl === 'W' ? '#059669' : i.wl === 'L' ? '#e11d48' : '#94a3b8',
+                        }}
+                      >
+                        {i.wl || '·'}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Side Summaries */}
+              <div className="flex-1 space-y-4 max-w-sm">
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <span className="inline-block px-2.5 py-0.5 text-xs font-bold rounded bg-emerald-600 text-white">
+                      Target Wins ({evalWins.length})
+                    </span>
+                  </div>
+                  <ul className="text-xs space-y-1.5 text-emerald-900 max-h-48 overflow-y-auto">
+                    {evalWins.length ? (
+                      evalWins.map(i => (
+                        <li key={i.key} className="flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          <span className="font-medium">{shortLabel(i.key)}</span>
+                        </li>
+                      ))
+                    ) : (
+                      <li className="text-slate-400 italic">No advantages in this row</li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <span className="inline-block px-2.5 py-0.5 text-xs font-bold rounded bg-rose-600 text-white">
+                      Target Deficits ({evalLosses.length})
+                    </span>
+                  </div>
+                  <ul className="text-xs space-y-1.5 text-rose-900 max-h-48 overflow-y-auto">
+                    {evalLosses.length ? (
+                      evalLosses.map(i => (
+                        <li key={i.key} className="flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                          <span className="font-medium">{shortLabel(i.key)}</span>
+                        </li>
+                      ))
+                    ) : (
+                      <li className="text-slate-400 italic">No deficits in this row</li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-500 space-y-1">
+                  <p className="font-semibold text-slate-700">Scoring Levels:</p>
+                  <p>PWR / Standard = 3 · Option = 2 · Manual = 1 · NA = 0</p>
+                  <p className="text-slate-400">Features with no data collected are automatically excluded.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
-  )
+  )}
+</div>
+)
 }
 

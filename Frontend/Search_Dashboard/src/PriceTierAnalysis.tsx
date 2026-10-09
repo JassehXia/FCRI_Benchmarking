@@ -12,6 +12,8 @@ import {
   Info,
 } from 'lucide-react'
 import { fullLabel, type Row } from './features'
+import { SaveSlideButton } from './SlidesPanel'
+import { saveSlide } from './slides'
 
 type PriceBracket = {
   id: string
@@ -248,6 +250,24 @@ export default function PriceTierAnalysis({
               </option>
             ))}
           </select>
+          <SaveSlideButton
+            onSave={async () => {
+              saveSlide({
+                title: `Price Tier Penetration Matrix ${selectedMake ? `(${selectedMake})` : '(All Makes)'}`,
+                subtitle: `Feature adoption across ${bracketStats.length} MSRP brackets (${pricedRows.length} priced trims)`,
+                origin: 'Seat Insights',
+                table: {
+                  headers: ['MSRP Bracket', 'Trims', 'Avg MSRP', ...TRACKED_FEATURES.map(f => f.label)],
+                  rows: bracketStats.map(b => [
+                    b.label,
+                    String(b.total),
+                    `$${Math.round(b.avgMsrp).toLocaleString()}`,
+                    ...b.featureRates.map(r => `${r.stdRate}% std (${r.optRate}% opt)`),
+                  ]),
+                },
+              })
+            }}
+          />
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"

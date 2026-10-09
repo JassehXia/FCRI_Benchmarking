@@ -1,6 +1,5 @@
 export type Row = Record<string, unknown>
-export type Kind = 'pwr' | 'standard' | 'option' | 'man' | 'no' | 'err' | 'yes'
-export type DetailedKind = 'pwr' | 'standard' | 'option' | 'man' | 'no' | 'err'
+export type Kind = 'yes' | 'option' | 'no' | 'err'
 
 const VEHICLE: Record<string, string> = {
   msrp: 'MSRP (USD)', positions: 'Seating capacity', optional_positions: 'Optional seating capacity',
@@ -27,6 +26,9 @@ export const GROUPS = [
 export const isFeatureKey = (key: string) => GROUPS.some(g => g.match(key))
 export const groupOf = (key: string) => GROUPS.find(g => g.match(key))?.title ?? ''
 export const featureLabel = (key: string) => VEHICLE[key] ?? PARTS[key.split('_').slice(1).join('_')] ?? key
+// Seat functions Seat Insights can chart (yes / option / no); layouts, weights and free text are left out.
+const NOT_BINARY = new Set(['arrangement', 'option_arrangement', 'wt', 'row_wt', 'passengers', 'walk_in_type', 'memory_position_count', 'other'])
+export const isSeatInsightKey = (key: string) => isFeatureKey(key) && groupOf(key) !== 'Vehicle' && !NOT_BINARY.has(key.split('_').slice(1).join('_'))
 export const fullLabel = (key: string) => key in VEHICLE ? VEHICLE[key] : `${groupOf(key)} · ${featureLabel(key)}`
 
 export const provenanceOf = (row: Row, key: string): Row => {
@@ -35,51 +37,42 @@ export const provenanceOf = (row: Row, key: string): Row => {
   return p && typeof p === 'object' ? p as Row : {}
 }
 
-/** Detailed evaluation differentiating PWR, Standard (O), Option, Manual, NA, and ERR. */
-export function detailedKindOf(row: Row, key: string): DetailedKind {
+/** yes = documented/standard value, option = package or option only, no = NA, err = no source found. */
+export function kindOf(row: Row, key: string): Kind {
   const value = row[key]
   const text = value == null ? '' : String(value).trim().toUpperCase()
-  if (text === 'ERR' || text === '?' || (text === '' && provenanceOf(row, key).status === 'not_found')) return 'err'
-  if (text === '' || ['NA', 'N/A', 'NONE', 'NO', '-', '–'].includes(text)) return 'no'
-  if (text.includes('OPTION') || text === 'OPT' || text.includes('OPT')) return 'option'
-  if (text.includes('PWR')) return 'pwr'
-  if (/\bMAN\b/.test(text)) return 'man'
-  return 'standard'
+  if (text === 'ERR' || (text === '' && provenanceOf(row, key).status === 'not_found')) return 'err'
+  if (text === '' || ['NA', 'N/A', 'NONE', 'NO', '-'].includes(text)) return 'no'
+  if (text.includes('OPTION')) return 'option'
+  return 'yes'
 }
-
-export function kindOf(row: Row, key: string): DetailedKind {
-  return detailedKindOf(row, key)
-}
-
-export const isAvailable = (row: Row, key: string) => ['pwr', 'standard', 'option', 'man', 'yes'].includes(kindOf(row, key))
+export const isAvailable = (row: Row, key: string) => ['yes', 'option'].includes(kindOf(row, key))
+/** The value (or, with key 'trim', the trim itself) comes only from a third-party site, not the manufacturer. */
+export const isUnofficial = (row: Row, key: string) => provenanceOf(row, key).status === 'third_party'
 
 export function valueText(row: Row, key: string) {
   const value = row[key]
-  const kind = detailedKindOf(row, key)
+  const kind = kindOf(row, key)
   if (kind === 'err') return 'Not found'
   if (kind === 'no') return 'Not available'
   const text = String(value)
   if (text === 'O') return 'Standard'
-  if (text === 'OPTION' || text === 'OPT') return 'Option'
-  if (text === 'PWR') return 'Power'
-  if (text === 'MAN') return 'Manual'
+  if (text === 'OPTION') return 'Option'
   if (key === 'msrp' && !Number.isNaN(Number(text))) return `$${Number(text).toLocaleString()}`
   return text
 }
 
-export function optionDetails(row: Row, key: string): { package?: string; cost?: string; note?: string } | null {
-  const val = String(row[key] ?? '').toUpperCase()
-  if (!val.includes('OPT') && detailedKindOf(row, key) !== 'option') return null
-  const p = provenanceOf(row, key)
-  const pkg = p.package ? String(p.package) : undefined
-  const quote = p.quote ? String(p.quote) : ''
-  const priceMatch = (quote + ' ' + (pkg ?? '')).match(/\$\s*([0-9,]+)/)
-  const cost = priceMatch ? `$${priceMatch[1]}` : (val.includes('$') ? val : 'Package / trim option')
-  return {
-    package: pkg || 'Optional Equipment Package',
-    cost: cost,
-    note: p.applicability_quote ? String(p.applicability_quote) : (quote || undefined),
-  }
-}
+// Stable id for a row across tables (Excel and scraped ids can overlap).
+export const rowKey = (row: Row) => `${row.data_source ?? ''}:${row.id ?? `${row.maker}|${row.model}|${row.my}|${row.trim}|${row.pt}`}`
+/** A table built in the graph builder, handed to Seat Insights. */
+export type InsightScope = { title: string, rowKeys: string[], columns: string[] }
+
+/** A question asked on the home page, carried in the URL (#/insights?q=feature&feature=mid_avs&segment=MPV). */
+export type Question = 'feature' | 'compare' | 'overview'
+export type InsightPreset = { q?: Question, feature?: string, segment?: string, year?: string, target?: string }
+/** Filters and columns handed from Insights to the table builder. */
+export type TablePreset = { title: string, filters: Record<string, string[]>, columns: string[] }
+const titleCase = (s: string) => s.length > 3 && s === s.toUpperCase() ? s[0] + s.slice(1).toLowerCase() : s
+export const modelName = (row: Row) => `${titleCase(String(row.maker ?? ''))} ${row.model ?? ''}`.trim()
 
 export const vehicleName = (row: Row) => `${row.maker ?? ''} ${row.model ?? ''} ${row.my ?? ''}`.trim()

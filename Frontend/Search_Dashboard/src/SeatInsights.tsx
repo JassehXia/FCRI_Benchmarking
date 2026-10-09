@@ -1,115 +1,134 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Bookmark, Printer, Check, AlertTriangle, SlidersHorizontal } from 'lucide-react'
-import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, kindOf, optionDetails, type Row } from './features'
+import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, kindOf, modelName, rowKey, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
 
-// FCRI-summary-style seat benchmarking with refined colors, cascading global filters, and customizable Win/Loss analysis.
+import { SaveSlideButton } from './SlidesPanel'
+import { saveSlide, snapshot, type Slide } from './slides'
 
+// FCRI-summary-style seat benchmarking, modelled on the ID3 "FCRI Summary Presentation" deck.
+
+// ---- Categories: the deck's PWR / MAN / NA and O / OPTION / NA vocabulary ----
 type Cat = 'PWR' | 'Standard' | 'PWR option' | 'Option' | 'MAN' | 'NA' | 'Not found'
 const CAT_ORDER: Cat[] = ['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA', 'Not found']
-
-// Distinct colors: Power (Blue), Standard (Green), Option (Amber), Manual (Orange), NA (Slate), Not found (Rose/Crimson)
 const CAT_COLOR: Record<Cat, string> = {
-  PWR: '#1d4ed8',         // Royal vivid blue
-  Standard: '#059669',    // Emerald forest green (distinguishable from PWR)
-  'PWR option': '#d97706',// Warm golden amber
-  Option: '#eab308',      // Bright amber yellow
-  MAN: '#c2410c',         // Terracotta rust orange
-  NA: '#64748b',          // Neutral slate gray
-  'Not found': '#e11d48', // Vivid rose crimson (distinguishable from NA)
+  PWR: '#1f6fb2', Standard: '#2e8b57', 'PWR option': '#7b4fa8', Option: '#e0a526', MAN: '#c4572a', NA: '#d5d8d3', 'Not found': '#fde2e4',
 }
-const CAT_INK: Record<Cat, string> = {
-  PWR: '#fff',
-  Standard: '#fff',
-  'PWR option': '#fff',
-  Option: '#1f2937',
-  MAN: '#fff',
-  NA: '#fff',
-  'Not found': '#fff',
-}
-const CODE: Record<Cat, string> = {
-  PWR: 'PWR',
-  Standard: 'O',
-  'PWR option': 'PWR opt',
-  Option: 'OPT',
-  MAN: 'MAN',
-  NA: '–',
-  'Not found': '?',
-}
+const CAT_INK: Record<Cat, string> = { PWR: '#fff', Standard: '#fff', 'PWR option': '#fff', Option: '#2b2410', MAN: '#fff', NA: '#3d403c', 'Not found': '#b4233c' }
+const CODE: Record<Cat, string> = { PWR: 'PWR', Standard: 'O', 'PWR option': 'PWR opt', Option: 'OPT', MAN: 'MAN', NA: '–', 'Not found': '?' }
+// Feature level used for Win/Lose: power/standard beats option beats manual beats none.
 const LEVEL: Record<Cat, number | null> = { PWR: 3, Standard: 3, 'PWR option': 2, Option: 2, MAN: 1, NA: 0, 'Not found': null }
 
 function catOf(row: Row, key: string): Cat {
   const kind = kindOf(row, key)
   if (kind === 'err') return 'Not found'
   if (kind === 'no') return 'NA'
-  const t = String(row[key] ?? '').toUpperCase()
-  if (t.includes('PWR')) return t.includes('OPTION') || t.includes('OPT') ? 'PWR option' : 'PWR'
-  if (t.includes('OPTION') || t === 'OPT') return 'Option'
+  const t = String(row[key]).toUpperCase()
+  if (t.includes('PWR')) return t.includes('OPTION') ? 'PWR option' : 'PWR'
+  if (t.includes('OPTION')) return 'Option'
   if (/\bMAN\b/.test(t)) return 'MAN'
   return 'Standard'
 }
+// A feature is shown only where at least one trim has it; all "Not found" / NA means no data to show.
+const hasData = (list: Row[], key: string) => list.some(r => !['NA', 'Not found'].includes(catOf(r, key)))
 
-const T = { red: '#c0392b', win: '#16a34a', ink: '#1e293b', ink2: '#64748b', muted: '#94a3b8', line: '#e2e8f0', card: '#ffffff', page: '#f8fafc' }
-const SERIES = ['#2563eb', '#ea580c', '#059669', '#7c3aed', '#db2777', '#0891b2', '#d97706', '#475569']
+// ---- Theme (Honda red accents to match the Graphs workspace) ----
+const T = { red: '#c0392b', win: '#1a7f3c', ink: '#1d211e', ink2: '#5b625c', muted: '#8b918b', line: '#e6e9e5', card: '#ffffff', page: '#f4f6f3' }
+const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948']
 const SHAPES = ['circle', 'triangle', 'diamond', 'square', 'star', 'circle', 'triangle', 'diamond'] as const
 
-const NOT_BINARY = new Set(['arrangement', 'option_arrangement', 'wt', 'row_wt', 'passengers', 'walk_in_type', 'memory_position_count', 'other'])
 const ROWS = [
   { id: 'fr', title: '1st row', groups: ['Driver seat', 'Passenger seat', 'Front row'] },
   { id: 'mid', title: '2nd row', groups: ['2nd row'] },
   { id: 'rr', title: '3rd row', groups: ['3rd row'] },
 ]
 const SHORT_GROUP: Record<string, string> = { 'Driver seat': 'DR', 'Passenger seat': 'AS', 'Front row': 'FR', '2nd row': 'MID', '3rd row': 'RR' }
-const part = (key: string) => key.split('_').slice(1).join('_')
 const shortLabel = (key: string) => `${SHORT_GROUP[groupOf(key)] ?? ''} ${featureLabel(key)}`.trim()
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0)
 const money = (n: number) => `$${Math.round(n / 1000)}k`
 const titleCase = (s: string) => s.length > 3 && s === s.toUpperCase() ? s[0] + s.slice(1).toLowerCase() : s
-const modelName = (r: Row) => `${titleCase(String(r.maker ?? ''))} ${r.model ?? ''}`.trim()
 const msrpOf = (r: Row) => Number(r.msrp) || 0
+const SOURCE_LABEL: Record<string, string> = { excel: 'Excel', scraped: 'Scraped' }
+/** Lighter shade of a '#rrggbb' colour (share 0..1 of the colour, rest white), for table cells on slides. */
+const tint = (color: string, share: number) => '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(color.slice(i, i + 2), 16)) * share).toString(16).padStart(2, '0')).join('')
+/** Footnote for a slide when some of its values come only from third-party sites. */
+function unofficialNote(list: Row[], keys: string[]) {
+  const n = list.reduce((sum, r) => sum + keys.filter(k => isUnofficial(r, k)).length, 0)
+  return n ? `${n} value${n === 1 ? '' : 's'} from third-party sites (unofficial)` : undefined
+}
 
-function Section({ n, title, takeaway, children, right }: { n: number, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode }) {
-  return <section className="rounded-xl mb-6 overflow-hidden bg-white border border-slate-200 shadow-xs">
+// ---- Small building blocks ----
+type SlideDraft = Omit<Slide, 'id' | 'savedAt' | 'origin'>
+function Section({ n, title, takeaway, children, right, save }: { n: number, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode, save?: (body: HTMLElement) => SlideDraft | Promise<SlideDraft> }) {
+  const body = useRef<HTMLDivElement>(null)
+  return <section className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
     <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
-        <p className="text-[11px] uppercase tracking-wider mb-1 font-mono font-bold text-[#c0392b]">{String(n).padStart(2, '0')}</p>
-        <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-        {takeaway && <p className="text-sm mt-1 max-w-3xl text-slate-600 leading-relaxed">{takeaway}</p>}
+        <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{String(n).padStart(2, '0')}</p>
+        <h2 className="text-lg font-semibold" style={{ color: T.ink }}>{title}</h2>
+        {takeaway && <p className="text-sm mt-1 max-w-3xl" style={{ color: T.ink2 }}>{takeaway}</p>}
       </div>
-      {right}
+      <div className="flex flex-wrap items-center gap-3">
+        {right}
+        {save && <SaveSlideButton onSave={async () => saveSlide({ ...await save(body.current!), origin: 'Seat Insights' })} />}
+      </div>
     </header>
-    <div className="px-6 pb-6">{children}</div>
+    <div ref={body} className="px-6 pb-6">{children}</div>
   </section>
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg py-10 px-6 text-center text-sm bg-slate-50 text-slate-500 border border-slate-200">{children}</div>
+  return <div className="rounded-lg py-10 px-6 text-center text-sm" style={{ background: T.page, color: T.ink2 }}>{children}</div>
 }
 
 function Legend({ cats }: { cats: Cat[] }) {
-  return <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-    {[...new Set(cats.map(c => CAT_COLOR[c]))].map(color => {
-      const same = cats.filter(c => CAT_COLOR[c] === color)
-      return <span key={color} className="flex items-center gap-1.5">
-        <span className="inline-block w-3.5 h-3.5 rounded-xs" style={{ background: color, border: same[0] === 'Not found' ? '1px dashed #fda4af' : undefined }} />
-        <span className="font-medium">{same.join(' / ')}</span>
-      </span>
-    })}
+  return <div className="flex flex-wrap gap-4 text-xs" style={{ color: T.ink2 }}>
+    {[...new Set(cats.map(c => CAT_COLOR[c]))].map(color => { const same = cats.filter(c => CAT_COLOR[c] === color); return <span key={color} className="flex items-center gap-1.5">
+      <span className="inline-block w-3 h-3 rounded-sm" style={{ background: color, border: same[0] === 'Not found' ? '1px dashed #d9667a' : undefined }} />{same.join(' / ')}
+    </span> })}
   </div>
 }
 
 function Select({ label, value, onChange, options }: { label: string, value: string, onChange: (v: string) => void, options: { value: string, label: string }[] }) {
-  return <label className="flex items-center gap-2 text-xs text-slate-600 font-mono">
-    <span>{label}</span>
-    <select value={value} onChange={e => onChange(e.target.value)} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-800 font-sans shadow-2xs">
+  return <label className="flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>
+    {label}
+    <select value={value} onChange={e => onChange(e.target.value)} className="rounded-md border px-2.5 py-1.5 text-sm bg-white" style={{ borderColor: '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }}>
       {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   </label>
 }
 
+// Dropdown checklist; an empty selection means "all".
+function MultiSelect({ label, options, value, onChange, allLabel = 'All' }: { label: string, options: string[], value: string[], onChange: (v: string[]) => void, allLabel?: string }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  const chosen = value.filter(v => options.includes(v))
+  const summary = !chosen.length ? allLabel : chosen.length === 1 ? chosen[0] : `${chosen.length} selected`
+  return <div ref={ref} className="relative flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>
+    {label}
+    <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} disabled={!options.length}
+      className="rounded-md border px-2.5 py-1.5 text-sm bg-white text-left max-w-[180px] truncate cursor-pointer disabled:opacity-50"
+      style={{ borderColor: chosen.length ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }}>{summary} ▾</button>
+    {open && <div className="absolute left-0 top-full mt-1 z-50 w-64 max-h-72 overflow-auto rounded-lg bg-white p-2 shadow-lg" style={{ border: `1px solid ${T.line}`, fontFamily: 'var(--font-sans)' }}>
+      <div className="flex justify-between px-1 pb-1 mb-1 text-xs" style={{ borderBottom: `1px solid ${T.line}` }}>
+        <button type="button" className="cursor-pointer" style={{ color: T.red }} onClick={() => onChange(options)}>Select all</button>
+        <button type="button" className="cursor-pointer" style={{ color: T.ink2 }} onClick={() => onChange([])}>Clear</button>
+      </div>
+      {options.map(o => <label key={o} className="flex items-center gap-2 px-1 py-1 text-sm rounded hover:bg-neutral-50 cursor-pointer" style={{ color: T.ink }}>
+        <input type="checkbox" checked={chosen.includes(o)} onChange={() => onChange(chosen.includes(o) ? chosen.filter(v => v !== o) : [...chosen, o])} />{o}
+      </label>)}
+    </div>}
+  </div>
+}
+
 function Chip({ cat, text }: { cat: Cat, text?: string }) {
-  return <span title={cat} className="inline-block rounded px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shadow-2xs"
-    style={{ background: CAT_COLOR[cat], color: CAT_INK[cat], border: cat === 'Not found' ? '1px dashed #fda4af' : undefined, fontFamily: 'var(--font-mono)' }}>{text ?? CODE[cat]}</span>
+  return <span title={cat} className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap"
+    style={{ background: CAT_COLOR[cat], color: CAT_INK[cat], border: cat === 'Not found' ? '1px dashed #d9667a' : undefined, fontFamily: 'var(--font-mono)' }}>{text ?? CODE[cat]}</span>
 }
 
 function Marker({ shape, x, y, color }: { shape: typeof SHAPES[number], x: number, y: number, color: string }) {
@@ -124,31 +143,26 @@ function Marker({ shape, x, y, color }: { shape: typeof SHAPES[number], x: numbe
   return <circle cx={x} cy={y} r={s * 0.85} {...common} />
 }
 
-export default function SeatInsights({
-  rows: initialRows,
-  initialMaker,
-  initialYear,
-  initialSegment,
-  initialPriceTier,
-}: {
-  rows?: Row[]
-  initialMaker?: string
-  initialYear?: string
-  initialSegment?: string
-  initialPriceTier?: string
-} = {}) {
-  const [fetchedRows, setFetchedRows] = useState<Row[]>([])
-  const [loading, setLoading] = useState(!initialRows || initialRows.length === 0)
-  const [error, setError] = useState('')
-  const [saveToast, setSaveToast] = useState(false)
+// ---- Page ----
+// Which sections answer each home-page question, in the order shown. No question = every section.
+const QUESTION_SECTIONS: Record<Question, string[]> = { feature: ['pen', 'price'], compare: ['eval', 'walk'], overview: ['thermal', 'split'] }
+const ALL_SECTIONS = ['thermal', 'split', 'pen', 'price', 'walk', 'eval']
 
-  const rows = initialRows && initialRows.length > 0 ? initialRows : fetchedRows
+type Props = {
+  scope?: InsightScope | null, onClearScope?: () => void, onBackToTable?: () => void,
+  preset?: InsightPreset, onAsk?: () => void, onOpenTable?: (preset: TablePreset) => void,
+}
+
+export default function SeatInsights({ scope, onClearScope, onBackToTable, preset = {}, onAsk, onOpenTable }: Props = {}) {
+  const [question, setQuestion] = useState<Question | undefined>(preset.q)
+  const [allRows, setRows] = useState<Row[]>([])
+  // A table from the builder limits the page to its trims and its seat columns.
+  const rows = useMemo(() => { if (!scope) return allRows; const keys = new Set(scope.rowKeys); return allRows.filter(r => keys.has(rowKey(r))) }, [allRows, scope])
+  const scopeFeatures = useMemo(() => scope?.columns.filter(isSeatInsightKey) ?? [], [scope])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    if (initialRows && initialRows.length > 0) {
-      setLoading(false)
-      return
-    }
     const controller = new AbortController()
     ;(async () => {
       try {
@@ -161,345 +175,359 @@ export default function SeatInsights({
           all.push(...page)
           if (page.length === 0) break
         }
-        setFetchedRows(all)
+        setRows(all)
       } catch (e) { if (!controller.signal.aborted) setError(String(e)) }
       finally { if (!controller.signal.aborted) setLoading(false) }
     })()
     return () => controller.abort()
-  }, [initialRows])
+  }, [])
 
-  // Top-level global filtering
-  const [selectedMaker, setSelectedMaker] = useState(initialMaker ?? '')
-  const [year, setYear] = useState(initialYear ?? '')
-  const [segment, setSegment] = useState(initialSegment ?? '')
-  const [priceTier, setPriceTier] = useState(initialPriceTier ?? '')
-
-  const makers = useMemo(() => [...new Set(rows.map(r => String(r.maker ?? '')).filter(Boolean))].sort(), [rows])
-  const years = useMemo(() => [...new Set(rows.map(r => String(r.my ?? '')).filter(Boolean))].sort().reverse(), [rows])
-  const segments = useMemo(() => [...new Set(rows.map(r => String(r.class ?? '')).filter(s => s && s !== 'null'))].sort(), [rows])
-
-  // Filtered dataset cascading to all sections
-  const data = useMemo(() => {
-    return rows.filter(r => {
-      if (selectedMaker && String(r.maker).toUpperCase() !== selectedMaker.toUpperCase()) return false
-      if (year && String(r.my) !== year) return false
-      if (segment && String(r.class) !== segment) return false
-      const price = msrpOf(r)
-      if (priceTier === 'under35' && price >= 35000) return false
-      if (priceTier === '35to50' && (price < 35000 || price > 50000)) return false
-      if (priceTier === 'over50' && price <= 50000) return false
-      return true
-    })
-  }, [rows, selectedMaker, year, segment, priceTier])
-
+  // Page filters (top bar): narrow the data every section below works from. Each list cascades from the ones before it.
+  const [year, setYear] = useState(preset.year ?? '')
+  const [segment, setSegment] = useState(preset.segment ?? '')
+  const [source, setSource] = useState('')
+  const [makes, setMakes] = useState<string[]>([])
+  const [modelPick, setModelPick] = useState<string[]>([])
+  const [pts, setPts] = useState<string[]>([])
+  const [msrpMin, setMsrpMin] = useState('')
+  const [msrpMax, setMsrpMax] = useState('')
+  const uniq = (list: Row[], f: (r: Row) => string) => [...new Set(list.map(f).filter(v => v && v !== 'null' && v !== 'undefined'))].sort()
+  const makeOf = (r: Row) => titleCase(String(r.maker ?? ''))
+  const years = useMemo(() => uniq(rows, r => String(r.my ?? '')).reverse(), [rows])
+  const segments = useMemo(() => uniq(rows, r => String(r.class ?? '')), [rows])
+  const sources = useMemo(() => uniq(rows, r => String(r.data_source ?? '')), [rows])
+  const scoped = useMemo(() => rows.filter(r => (!year || String(r.my) === year) && (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source)), [rows, year, segment, source])
+  const makeOptions = useMemo(() => uniq(scoped, makeOf), [scoped])
+  const byMake = useMemo(() => scoped.filter(r => !makes.length || makes.includes(makeOf(r))), [scoped, makes])
+  const modelOptions = useMemo(() => uniq(byMake, modelName), [byMake])
+  const byModel = useMemo(() => byMake.filter(r => !modelPick.length || modelPick.includes(modelName(r))), [byMake, modelPick])
+  const ptOptions = useMemo(() => uniq(byModel, r => String(r.pt ?? '')), [byModel])
+  const data = useMemo(() => byModel.filter(r => (!pts.length || pts.includes(String(r.pt ?? ''))) &&
+    (!msrpMin || msrpOf(r) >= Number(msrpMin)) && (!msrpMax || (msrpOf(r) > 0 && msrpOf(r) <= Number(msrpMax)))), [byModel, pts, msrpMin, msrpMax])
   const models = useMemo(() => [...new Set(data.map(modelName))].sort(), [data])
+  const filtersOn = Boolean(year || segment || source || makes.length || modelPick.length || pts.length || msrpMin || msrpMax)
+  const resetFilters = () => { setYear(''); setSegment(''); setSource(''); setMakes([]); setModelPick([]); setPts([]); setMsrpMin(''); setMsrpMax('') }
+
+  // Per-section refinement on top of the page filters: limit a single graph to some of the models.
+  const [refine, setRefine] = useState<Record<string, string[]>>({})
+  const refined = (section: string) => {
+    const pick = (refine[section] ?? []).filter(m => models.includes(m))
+    return pick.length ? data.filter(r => pick.includes(modelName(r))) : data
+  }
+  const refinePicker = (section: string, label = 'Models') => <MultiSelect label={label} options={models} value={refine[section] ?? []} onChange={v => setRefine(cur => ({ ...cur, [section]: v }))} allLabel="All in filter" />
+  const thermalData = useMemo(() => refined('thermal'), [data, refine])
+  const donutData = useMemo(() => refined('donut'), [data, refine])
+  const penData = useMemo(() => refined('pen'), [data, refine])
+  const priceData = useMemo(() => refined('price'), [data, refine])
 
   const featureKeys = useMemo(() => [...new Set(rows.flatMap(r => Object.keys(r).filter(isFeatureKey)))]
-    .filter(k => groupOf(k) !== 'Vehicle' && !NOT_BINARY.has(part(k))), [rows])
-  const knownFeatures = useMemo(() => featureKeys.filter(k => data.some(r => catOf(r, k) !== 'Not found')), [featureKeys, data])
+    .filter(k => isSeatInsightKey(k) && (!scope || scopeFeatures.includes(k))), [rows, scope, scopeFeatures])
+  const knownFeatures = useMemo(() => featureKeys.filter(k => hasData(data, k)), [featureKeys, data])
 
   // Section controls
   const [donutRow, setDonutRow] = useState('fr')
-  const [focusFeature, setFocusFeature] = useState('')
-  const [groupBy, setGroupBy] = useState<'class' | 'maker' | 'model'>('model')
-  const [matrixModel, setMatrixModel] = useState('')
-  const [target, setTarget] = useState('')
-  const [selectedCompetitors, setSelectedCompetitors] = useState<string[]>([])
+  const [focusFeature, setFocusFeature] = useState(preset.feature ?? '')
+  const [groupBy, setGroupBy] = useState<'class' | 'maker' | 'model' | 'data_source'>('model')
+  const [matrixModel, setMatrixModel] = useState(preset.target ?? '')
+  const [target, setTarget] = useState(preset.target ?? '')
   const [evalRow, setEvalRow] = useState('fr')
 
   useEffect(() => { if (knownFeatures.length && !knownFeatures.includes(focusFeature)) setFocusFeature(knownFeatures.find(k => k.startsWith('mid_')) ?? knownFeatures[0]) }, [knownFeatures, focusFeature])
   useEffect(() => { if (models.length && !models.includes(matrixModel)) setMatrixModel(models[0]) }, [models, matrixModel])
-  useEffect(() => {
-    if (models.length && !models.includes(target)) {
-      const honda = models.find(m => /^(honda|acura)/i.test(m)) ?? models[0]
-      setTarget(honda)
-    }
-  }, [models, target])
+  useEffect(() => { if (question === 'compare' && target) setMatrixModel(target) }, [question, target])
+  useEffect(() => { if (models.length && !models.includes(target)) setTarget(models.find(m => /^(honda|acura)/i.test(m)) ?? models[0]) }, [models, target])
 
-  // Initialize competitor choices when target changes
-  useEffect(() => {
-    if (models.length && target) {
-      const others = models.filter(m => m !== target)
-      setSelectedCompetitors(prev => {
-        const stillValid = prev.filter(c => others.includes(c))
-        return stillValid.length > 0 ? stillValid : others.slice(0, 4)
-      })
-    }
-  }, [models, target])
-
-  // 1. Thermal comfort by row
-  const thermal = useMemo(() => ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => featureKeys.includes(k)).map(key => {
+  // 1. Thermal comfort by row (deck slide 5)
+  const thermal = useMemo(() => ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => featureKeys.includes(k) && hasData(thermalData, k)).map(key => {
     const point: Record<string, string | number> = { name: shortLabel(key).replace('Heated', 'Heat').replace('Ventilated', 'AVS') }
     const counts = { Standard: 0, Option: 0, NA: 0, 'Not found': 0 }
-    data.forEach(r => { const c = catOf(r, key); counts[c === 'PWR' || c === 'MAN' ? 'Standard' : c === 'PWR option' ? 'Option' : c]++ })
-    for (const [c, n] of Object.entries(counts)) point[c] = pct(n, data.length)
+    thermalData.forEach(r => { const c = catOf(r, key); counts[c === 'PWR' || c === 'MAN' ? 'Standard' : c === 'PWR option' ? 'Option' : c]++ })
+    for (const [c, n] of Object.entries(counts)) point[c] = pct(n, thermalData.length)
     return point
-  }), [featureKeys, data])
+  }), [featureKeys, thermalData])
   const expected = thermal.filter(p => Number(p.Standard) + Number(p.Option) >= 60).map(p => String(p.name))
   const lacking = thermal.filter(p => Number(p.Standard) + Number(p.Option) < 60 && Number(p['Not found']) < 100).map(p => `${p.name} ${Number(p.Standard) + Number(p.Option)}%`)
 
-  // 2. Feature split donuts
+  // 2. Feature split donuts (deck slides 3–4)
   const donuts = useMemo(() => {
     const groups = ROWS.find(r => r.id === donutRow)!.groups
-    return featureKeys.filter(k => groups.includes(groupOf(k))).map(key => {
+    return featureKeys.filter(k => groups.includes(groupOf(k)) && hasData(donutData, k)).map(key => {
       const counts = new Map<Cat, number>()
-      data.forEach(r => { const c = catOf(r, key); counts.set(c, (counts.get(c) ?? 0) + 1) })
+      donutData.forEach(r => { const c = catOf(r, key); counts.set(c, (counts.get(c) ?? 0) + 1) })
       return { key, slices: CAT_ORDER.filter(c => counts.has(c)).map(c => ({ name: c, value: counts.get(c)! })) }
     })
-  }, [featureKeys, data, donutRow])
-  const donutsKnown = donuts.filter(d => d.slices.some(s => s.name !== 'Not found'))
-  const donutsUnknown = donuts.filter(d => !d.slices.some(s => s.name !== 'Not found'))
+  }, [featureKeys, donutData, donutRow])
+  const donutsKnown = donuts
 
-  // 3. Application count
+  // 3. Application count by group (deck slide 4)
   const penetration = useMemo(() => {
     if (!focusFeature) return null
-    const groupOfRow = (r: Row) => groupBy === 'model' ? modelName(r) : groupBy === 'maker' ? titleCase(String(r.maker ?? '')) : String(r.class && r.class !== 'null' ? r.class : 'Unclassified')
-    const cols = [...new Set(data.map(groupOfRow))].sort()
-    const cats = CAT_ORDER.filter(c => data.some(r => catOf(r, focusFeature) === c))
+    const groupOfRow = (r: Row) => groupBy === 'model' ? modelName(r) : groupBy === 'maker' ? titleCase(String(r.maker ?? ''))
+      : groupBy === 'data_source' ? SOURCE_LABEL[String(r.data_source)] ?? String(r.data_source ?? 'Unknown') : String(r.class && r.class !== 'null' ? r.class : 'Unclassified')
+    const cols = [...new Set(penData.map(groupOfRow))].sort()
+    const cats = CAT_ORDER.filter(c => penData.some(r => catOf(r, focusFeature) === c))
     const cell = (c: Cat, g: string | null) => {
-      const pool = g == null ? data : data.filter(r => groupOfRow(r) === g)
+      const pool = g == null ? penData : penData.filter(r => groupOfRow(r) === g)
       const n = pool.filter(r => catOf(r, focusFeature) === c).length
       return { n, p: pct(n, pool.length) }
     }
     return { cols, cats, cell }
-  }, [focusFeature, data, groupBy])
+  }, [focusFeature, penData, groupBy])
 
-  // 4. MSRP range
+  // 4. MSRP range: where the feature starts (deck slide 6)
   const priceRanges = useMemo(() => {
     if (!focusFeature) return []
-    return models.map(m => {
-      const trims = data.filter(r => modelName(r) === m && msrpOf(r) > 0)
+    return [...new Set(priceData.map(modelName))].sort().map(m => {
+      const trims = priceData.filter(r => modelName(r) === m && msrpOf(r) > 0)
       const withF = trims.filter(r => !['NA', 'Not found'].includes(catOf(r, focusFeature)))
       const prices = trims.map(msrpOf), fp = withF.map(msrpOf)
       return { model: m, min: Math.min(...prices), max: Math.max(...prices), fMin: fp.length ? Math.min(...fp) : null, fMax: fp.length ? Math.max(...fp) : null, n: withF.length, total: trims.length }
     }).filter(r => r.total > 0).sort((a, b) => (a.fMin ?? Infinity) - (b.fMin ?? Infinity))
-  }, [focusFeature, models, data])
+  }, [focusFeature, priceData])
   const entry = priceRanges.find(p => p.fMin != null)
 
-  // 5. Trim walk
+  // 5. Trim walk (deck slides 17–21)
   const matrixTrims = useMemo(() => data.filter(r => modelName(r) === matrixModel).sort((a, b) => msrpOf(a) - msrpOf(b)), [data, matrixModel])
 
-  // 6. Upgraded Win / Lose eval vs selectable individual competitors
+  // 6. Win / Lose eval vs competitors (deck slides 13–36)
   const evalData = useMemo(() => {
-    const comps = selectedCompetitors.filter(c => c !== target && models.includes(c))
+    const picked = (refine.eval ?? []).filter(m => models.includes(m))
+    const comps = (picked.length ? picked : models).filter(m => m !== target).slice(0, SERIES.length)
     if (!target || !comps.length) return null
     const best = (m: string, key: string) => {
       const lv = data.filter(r => modelName(r) === m).map(r => LEVEL[catOf(r, key)]).filter((v): v is number => v != null)
       return lv.length ? Math.max(...lv) : null
     }
     const groups = ROWS.find(r => r.id === evalRow)!.groups
-    const items = featureKeys.filter(k => groups.includes(groupOf(k))).map(key => {
+    const pool = data.filter(r => [target, ...comps].includes(modelName(r)))
+    const items = featureKeys.filter(k => groups.includes(groupOf(k)) && hasData(pool, k)).map(key => {
       const mine = best(target, key)
-      const scores = comps.map(c => {
-        const theirs = best(c, key)
-        return mine == null || theirs == null ? null : Math.max(-2, Math.min(2, theirs - mine))
-      })
+      const scores = comps.map(c => { const theirs = best(c, key); return mine == null || theirs == null ? null : Math.max(-2, Math.min(2, theirs - mine)) })
       const known = scores.filter((s): s is number => s != null)
       const wl = !known.length ? '' : known.some(s => s > 0) ? 'L' : known.some(s => s < 0) ? 'W' : '-'
       return { key, scores, wl }
     }).filter(i => i.scores.some(s => s != null))
+    return { comps, items }
+  }, [models, target, data, featureKeys, evalRow, refine])
 
-    // Scorecard per competitor
-    const scorecards = comps.map((c, ci) => {
-      let wins = 0, ties = 0, losses = 0
-      items.forEach(it => {
-        const s = it.scores[ci]
-        if (s == null) return
-        if (s < 0) wins++
-        else if (s > 0) losses++
-        else ties++
-      })
-      return { competitor: c, wins, ties, losses, net: wins - losses }
-    })
-
-    return { comps, items, scorecards }
-  }, [models, target, selectedCompetitors, data, featureKeys, evalRow])
-
-  function toggleCompetitor(comp: string) {
-    setSelectedCompetitors(prev => {
-      if (prev.includes(comp)) {
-        if (prev.length <= 1) return prev
-        return prev.filter(c => c !== comp)
-      } else {
-        return [...prev, comp]
-      }
+  // ---- Question mode: headline answer, visible sections, and the hand-off to the table builder ----
+  const visible = question ? QUESTION_SECTIONS[question] : ALL_SECTIONS
+  const show = (id: string) => visible.includes(id)
+  const num = (id: string) => visible.indexOf(id) + 1
+  const scopeText = [segment || 'All segments', year].filter(Boolean).join(' · ')
+  const focusTrims = focusFeature ? data.filter(r => !['NA', 'Not found'].includes(catOf(r, focusFeature))) : []
+  const focusModels = [...new Set(focusTrims.map(modelName))].sort()
+  const missingModels = models.filter(m => !focusModels.includes(m))
+  const questionTitle = question === 'feature' ? `Who offers ${focusFeature ? fullLabel(focusFeature) : 'this feature'}?`
+    : question === 'compare' ? `How does the ${target || 'model'} compare?`
+      : question === 'overview' ? `${segment || 'All segments'} seat overview` : 'Seat Benchmark Summary'
+  const answer: ReactNode = question === 'feature' ? (focusFeature ? <>
+      <b>{focusModels.length} of {models.length} models</b> ({focusTrims.length} of {data.length} trims) offer {fullLabel(focusFeature)} in {scopeText}.
+      {entry ? <> It starts at <b>{money(entry.fMin!)}</b> on the {entry.model}.</> : null}
+      {focusModels.length > 0 && focusModels.length <= 6 ? <> Offered on: {focusModels.join(', ')}.</> : null}
+      {missingModels.length > 0 && missingModels.length <= 6 ? <> Not offered or not found: {missingModels.join(', ')}.</> : null}
+    </> : 'No seat feature has data for this selection yet.')
+    : question === 'compare' ? (evalData?.items.length ? (() => {
+      const w = evalData.items.filter(i => i.wl === 'W').length, l = evalData.items.filter(i => i.wl === 'L').length
+      return <>Against {evalData.comps.length} competitor{evalData.comps.length === 1 ? '' : 's'} in {scopeText}, the <b>{target}</b> wins on <b>{w}</b> and loses on <b>{l}</b> of {evalData.items.length} {ROWS.find(r => r.id === evalRow)!.title} seat functions.</>
+    })() : <>Not enough data to compare the {target || 'model'} yet. Pick a segment with more models.</>)
+      : question === 'overview' ? <>{scopeText}: <b>{models.length} models</b>, {data.length} trims.{expected.length ? <> Expected on most trims: <b>{expected.join(', ')}</b>.</> : null}{lacking.length ? <> Less common: {lacking.join(' · ')}.</> : null}</>
+        : null
+  function openTable() {
+    const keys = question === 'feature' && focusFeature ? [focusFeature]
+      : question === 'compare' ? featureKeys.filter(k => ROWS.find(r => r.id === evalRow)!.groups.includes(groupOf(k)) && hasData(data, k))
+        : question === 'overview' ? ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => hasData(data, k))
+          : knownFeatures
+    onOpenTable?.({
+      title: question === 'compare' ? `${target} vs competitors` : question === 'feature' && focusFeature ? fullLabel(focusFeature) : segment || 'Insights',
+      filters: { maker: [...new Set(data.map(r => String(r.maker ?? '')))], model: [...new Set(data.map(r => String(r.model ?? '')))], ...(year ? { my: [year] } : {}) },
+      columns: ['maker', 'model', 'my', 'trim', 'pt', 'msrp', ...keys],
     })
   }
 
-  function handleSavePreset() {
-    try {
-      const preset = {
-        name: `Seat Insights: ${target || 'Summary'} (${new Date().toLocaleTimeString()})`,
-        date: new Date().toISOString(),
-        selectedMaker,
-        year,
-        segment,
-        priceTier,
-        target,
-        selectedCompetitors,
-      }
-      const existing = JSON.parse(localStorage.getItem('fcri_saved_views') || '[]')
-      localStorage.setItem('fcri_saved_views', JSON.stringify([preset, ...existing].slice(0, 15)))
-      setSaveToast(true)
-      setTimeout(() => setSaveToast(false), 2500)
-    } catch { /* ignore */ }
-  }
-
-  if (loading) return <div className="text-center py-24 text-sm text-slate-500">Loading benchmarking data from Supabase (2025_data)…</div>
-  if (error) return <div className="text-center py-24 text-sm text-[#c0392b]">Could not load data: {error}</div>
-  if (!rows.length) return <div className="text-center py-24 text-sm text-slate-500">No vehicles in the database yet.</div>
+  if (loading) return <p className="text-center py-24 text-sm" style={{ color: T.ink2 }}>Loading seat data…</p>
+  if (error) return <p className="text-center py-24 text-sm" style={{ color: T.red }}>Could not load data: {error}</p>
+  if (!allRows.length) return <p className="text-center py-24 text-sm" style={{ color: T.ink2 }}>No vehicles in the database yet.</p>
+  if (scope && !rows.length) return <div className="text-center py-24 text-sm" style={{ color: T.ink2 }}>None of the trims from “{scope.title}” are in the database any more.
+    <div className="mt-3"><button type="button" className="underline cursor-pointer" style={{ color: T.red }} onClick={onClearScope}>Show all data</button></div></div>
 
   const featureOptions = knownFeatures.map(k => ({ value: k, label: fullLabel(k) }))
   const rowOptions = ROWS.map(r => ({ value: r.id, label: r.title }))
   const focusName = focusFeature ? fullLabel(focusFeature) : 'Feature'
 
-  return <div className="min-h-screen bg-[#f8fafc] text-slate-800">
-    <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 pb-16">
-      {/* Top Banner & Title */}
-      <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
-        <div>
-          <p className="text-[11px] uppercase tracking-wider mb-1 font-mono font-bold text-[#c0392b]">Step 1 · Seat Insights</p>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">Seat Benchmark Summary</h1>
-          <p className="text-sm mt-1 text-slate-600">
-            {models.length} model{models.length === 1 ? '' : 's'} · {data.length} trims benchmarked (from {rows.length} in database)
-          </p>
-        </div>
+  // ---- Saving a section as a slide: a snapshot of what it shows now ----
+  const context = (list: Row[]) => `${scopeText} · ${new Set(list.map(modelName)).size} models, ${list.length} trims`
+  const THERMAL_CATS: Cat[] = ['Standard', 'Option', 'NA', 'Not found']
+  const saveThermal = (): SlideDraft => ({
+    title: 'Seat thermal comfort by row', subtitle: context(thermalData),
+    chart: { type: 'bar', stacked: true, unit: '%', labels: thermal.map(p => String(p.name)), colors: THERMAL_CATS.map(c => CAT_COLOR[c]),
+      series: THERMAL_CATS.map(c => ({ name: c, values: thermal.map(p => Number(p[c])) })) },
+    note: unofficialNote(thermalData, ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs']),
+  })
+  const saveSplit = async (body: HTMLElement): Promise<SlideDraft> => ({
+    title: `Feature application split: ${ROWS.find(r => r.id === donutRow)!.title}`, subtitle: context(donutData),
+    image: await snapshot(body), note: unofficialNote(donutData, donuts.map(d => d.key)),
+  })
+  const savePen = (): SlideDraft => {
+    const pen = penetration!
+    const groups = [...pen.cols, ...(pen.cols.length > 1 ? [null] : [])]
+    return {
+      title: `${focusName}: application count`, subtitle: `${context(penData)} · by ${groupBy === 'class' ? 'segment' : groupBy === 'maker' ? 'make' : groupBy === 'data_source' ? 'source' : 'model'}`,
+      table: {
+        headers: [focusName, ...pen.cols, ...(pen.cols.length > 1 ? ['All'] : [])],
+        rows: pen.cats.map(c => [c, ...groups.map(g => { const { n, p } = pen.cell(c, g); return n ? `${n} (${p}%)` : '–' })]),
+        fills: pen.cats.map(c => [tint(CAT_COLOR[c], 0.45), ...groups.map(g => { const { n, p } = pen.cell(c, g); return n ? tint(CAT_COLOR[c], 0.08 + p * 0.003) : null })]),
+      },
+      note: unofficialNote(penData, [focusFeature]),
+    }
+  }
+  const savePrice = async (body: HTMLElement): Promise<SlideDraft> => ({
+    title: `${focusName}: MSRP range`, subtitle: context(priceData), image: await snapshot(body), note: unofficialNote(priceData, [focusFeature, 'msrp']),
+  })
+  const saveWalk = (): SlideDraft => {
+    const rows: string[][] = [], fills: (string | null)[][] = []
+    const keys = GROUPS.filter(g => g.title !== 'Vehicle').flatMap(g => featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k)))
+    for (const k of keys) {
+      rows.push([fullLabel(k), ...matrixTrims.map(t => CODE[catOf(t, k)])])
+      fills.push([null, ...matrixTrims.map(t => tint(CAT_COLOR[catOf(t, k)], 0.4))])
+    }
+    rows.push(['Seat material', ...matrixTrims.map(t => String(t.trim_matl ?? '–'))])
+    fills.push(matrixTrims.map(() => null).concat([null]))
+    return {
+      title: `${matrixModel}: trim walk`, subtitle: `${matrixTrims.length} trims ordered by MSRP · PWR power · O standard · OPT option · MAN manual · – not available · ? not found`,
+      table: { headers: ['Feature', ...matrixTrims.map(t => `${t.trim ?? ''}${msrpOf(t) ? ` ($${msrpOf(t).toLocaleString()})` : ''}`)], rows, fills },
+      note: unofficialNote(matrixTrims, keys),
+    }
+  }
+  const saveEval = async (body: HTMLElement): Promise<SlideDraft> => ({
+    title: `${target} vs. competitors: Win / Lose (${ROWS.find(r => r.id === evalRow)!.title})`,
+    subtitle: `Competitors: ${evalData?.comps.join(', ')} · ${scopeText}`, image: await snapshot(body),
+    note: unofficialNote(data.filter(r => [target, ...(evalData?.comps ?? [])].includes(modelName(r))), evalData?.items.map(i => i.key) ?? []),
+  })
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleSavePreset}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
-          >
-            <Bookmark className="w-3.5 h-3.5 text-slate-600" />
-            <span>Save View Preset</span>
-          </button>
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-black shadow-2xs cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5 text-slate-300" />
-            <span>Export / Print</span>
-          </button>
-        </div>
+  return <div style={{ background: T.page, minHeight: '100vh' }}>
+    <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 pb-12">
+      <div className="mb-4">
+        <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>
+          {onAsk && <><button type="button" className="underline cursor-pointer" onClick={onAsk}>Ask</button> › </>}{question ? 'Answer' : 'All seat insights'}
+        </p>
+        <h1 className="text-3xl font-semibold" style={{ color: T.ink }}>{questionTitle}</h1>
+        <p className="text-sm mt-1" style={{ color: T.ink2 }}>{question ? 'Narrow it to a make or model with the filters below; the answer updates as you go.' : 'Filter the data here first; every graph below uses it. Each graph can then be narrowed further with its own Models filter.'}</p>
       </div>
 
-      {saveToast && (
-        <div className="mb-4 p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs rounded-lg flex items-center justify-between animate-in fade-in">
-          <span className="flex items-center gap-1.5">
-            <Check className="w-3.5 h-3.5 text-emerald-600" />
-            <span>View configuration saved to local storage.</span>
-          </span>
-          <span className="font-semibold text-emerald-700">Available across sessions</span>
-        </div>
-      )}
+      {scope && <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-5 py-3 text-sm" style={{ background: '#fff3f1', border: '1px solid #f0cbc4', color: T.ink }} role="status">
+        <span>Insights for your table <b>“{scope.title}”</b>: {rows.length} trim{rows.length === 1 ? '' : 's'}{`, ${featureKeys.length} seat feature${featureKeys.length === 1 ? '' : 's'}`}.</span>
+        <span className="ml-auto flex gap-3">
+          {onBackToTable && <button type="button" className="underline cursor-pointer" style={{ color: T.red }} onClick={onBackToTable}>← Back to table</button>}
+          <button type="button" className="underline cursor-pointer" style={{ color: T.ink2 }} onClick={onClearScope}>Show all data</button>
+        </span>
+      </div>}
 
-      {/* Global Cascading Filter Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs mb-6">
-        <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-            <span>Global Data Filter</span>
-            <span className="text-[11px] text-slate-400 font-normal font-sans">(Cascades to all 6 charts below)</span>
-          </span>
-          {(selectedMaker || year || segment || priceTier) && (
-            <button
-              onClick={() => { setSelectedMaker(''); setYear(''); setSegment(''); setPriceTier('') }}
-              className="text-xs text-blue-600 hover:underline font-medium cursor-pointer"
-            >
-              Reset Filters
-            </button>
-          )}
+      <section className="sticky z-40 mb-6 rounded-xl px-5 py-4" style={{ top: 'calc(var(--app-nav-h, 56px) + 8px)', background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(12px)', border: `1px solid ${T.line}`, boxShadow: '0 6px 24px rgba(28,36,30,0.08)' }} aria-label="Page filters">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <Select label="Year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
+          <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
+          {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
+          <MultiSelect label="Make" options={makeOptions} value={makes} onChange={setMakes} />
+          <MultiSelect label="Model" options={modelOptions} value={modelPick} onChange={setModelPick} />
+          <MultiSelect label="Powertrain" options={ptOptions} value={pts} onChange={setPts} />
+          <label className="flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>MSRP
+            <input type="number" inputMode="numeric" placeholder="min" value={msrpMin} onChange={e => setMsrpMin(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMin ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
+            –
+            <input type="number" inputMode="numeric" placeholder="max" value={msrpMax} onChange={e => setMsrpMax(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMax ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
+          </label>
+          {filtersOn && <button type="button" onClick={resetFilters} className="text-xs rounded-md px-3 py-1.5 cursor-pointer" style={{ background: '#f0f2ef', color: T.ink2, fontFamily: 'var(--font-mono)' }}>Reset</button>}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Select label="Make" value={selectedMaker} onChange={setSelectedMaker} options={[{ value: '', label: 'All Makes' }, ...makers.map(m => ({ value: m, label: m }))]} />
-          <Select label="Model Year" value={year} onChange={setYear} options={[{ value: '', label: 'All Years' }, ...years.map(y => ({ value: y, label: y }))]} />
-          <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All Segments' }, ...segments.map(s => ({ value: s, label: s }))]} />
-          <Select label="MSRP Range" value={priceTier} onChange={setPriceTier} options={[
-            { value: '', label: 'All Prices' },
-            { value: 'under35', label: 'Under $35k' },
-            { value: '35to50', label: '$35k - $50k' },
-            { value: 'over50', label: 'Over $50k' },
-          ]} />
-        </div>
-      </div>
+        <p className="text-xs mt-3" style={{ color: T.ink2 }}>
+          <b style={{ color: T.ink }}>{data.length}</b> of {rows.length} trims · <b style={{ color: T.ink }}>{models.length}</b> model{models.length === 1 ? '' : 's'}{models.length && models.length <= 8 ? `: ${models.join(', ')}` : ''}
+        </p>
+      </section>
 
-      {/* 1. Thermal comfort by row */}
-      <Section n={1} title="Seat thermal comfort by row"
+      {!data.length ? <Empty>No trims match these filters. <button type="button" className="underline cursor-pointer" style={{ color: T.red }} onClick={resetFilters}>Reset filters</button></Empty> : <>
+
+      {question && answer && <div className="rounded-xl mb-6 px-6 py-5" style={{ background: T.card, border: `1px solid ${T.line}`, borderLeft: `4px solid ${T.red}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }} role="status">
+        <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Answer</p>
+        <p className="text-base" style={{ color: T.ink }}>{answer}</p>
+      </div>}
+
+      {show('thermal') && <>
+      <Section n={num('thermal')} title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
         takeaway={thermal.length ? <>{expected.length ? <><b>{expected.join(', ')}</b> {expected.length === 1 ? 'is' : 'are'} expected (on ≥60% of trims). </> : null}{lacking.length ? <>Less common: {lacking.join(' · ')}.</> : null}</> : undefined}>
         {thermal.length ? <>
           <Legend cats={['Standard', 'Option', 'NA', 'Not found']} />
-          <div style={{ height: 300 }} className="mt-4">
+          <div style={{ height: 300 }} className="mt-3">
             <ResponsiveContainer>
               <BarChart data={thermal} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="28%">
                 <CartesianGrid stroke={T.line} vertical={false} />
                 <XAxis dataKey="name" tick={{ fill: T.ink, fontSize: 12 }} axisLine={false} tickLine={false} />
                 <YAxis unit="%" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fill: T.ink2, fontSize: 12 }} axisLine={false} tickLine={false} width={44} />
                 <Tooltip formatter={(v, name) => [`${v}% of trims`, name]} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
-                {(['Standard', 'Option', 'NA', 'Not found'] as Cat[]).map(c => <Bar key={c} dataKey={c} stackId="s" fill={CAT_COLOR[c]} stroke={c === 'Not found' ? '#fda4af' : '#fff'} strokeDasharray={c === 'Not found' ? '4 3' : undefined} strokeWidth={c === 'Not found' ? 1.5 : 2} maxBarSize={72} isAnimationActive={false}>
-                  <LabelList dataKey={c} position="center" formatter={(v: unknown) => Number(v) >= 8 ? `${v}%` : ''} style={{ fill: CAT_INK[c], fontSize: 11, fontWeight: 700 }} />
+                {(['Standard', 'Option', 'NA', 'Not found'] as Cat[]).map(c => <Bar key={c} dataKey={c} stackId="s" fill={CAT_COLOR[c]} stroke={c === 'Not found' ? '#d9667a' : '#fff'} strokeDasharray={c === 'Not found' ? '4 3' : undefined} strokeWidth={c === 'Not found' ? 1 : 2} maxBarSize={72} isAnimationActive={false}>
+                  <LabelList dataKey={c} position="center" formatter={(v: unknown) => Number(v) >= 8 ? `${v}%` : ''} style={{ fill: CAT_INK[c], fontSize: 11, fontWeight: 600 }} />
                 </Bar>)}
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <p className="text-[11px] mt-2 text-slate-400">*Based on {data.length} trims currently selected in the active filter.</p>
-        </> : <Empty>No heat / ventilation fields found for this filter.</Empty>}
+          <p className="text-[11px] mt-2" style={{ color: T.muted }}>*{thermalData.length} trims in the current filter.</p>
+        </> : <Empty>No heat / ventilation fields collected yet.</Empty>}
       </Section>
-
-      {/* 2. Feature split donuts */}
-      <Section n={2} title="Feature application split" takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
-        right={<Select label="Row" value={donutRow} onChange={setDonutRow} options={rowOptions} />}>
+      </>}
+      {show('split') && <>
+      <Section n={num('split')} title="Feature application split" save={donutsKnown.length ? saveSplit : undefined} takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
+        right={<div className="flex flex-wrap gap-3">{refinePicker('donut')}<Select label="Row" value={donutRow} onChange={setDonutRow} options={rowOptions} /></div>}>
         <Legend cats={CAT_ORDER.filter(c => donutsKnown.some(d => d.slices.some(s => s.name === c)))} />
         {donutsKnown.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mt-4">
           {donutsKnown.map(d => {
             const total = d.slices.reduce((s, x) => s + x.value, 0)
-            return <div key={d.key} className="rounded-xl p-3.5 bg-slate-50 border border-slate-200">
-              <p className="text-xs font-bold text-center text-slate-800 mb-1">{shortLabel(d.key)}</p>
-              <div style={{ height: 130 }}>
+            return <div key={d.key} className="rounded-lg p-3" style={{ border: `1px solid ${T.line}` }}>
+              <p className="text-sm font-medium text-center" style={{ color: T.ink }}>{shortLabel(d.key)}</p>
+              <div style={{ height: 140 }}>
                 <ResponsiveContainer>
                   <PieChart>
                     <Tooltip formatter={(v, name) => [`${v} (${pct(Number(v), total)}%)`, name]} />
-                    <Pie data={d.slices} dataKey="value" nameKey="name" innerRadius="50%" outerRadius="82%" paddingAngle={d.slices.length > 1 ? 2 : 0} stroke="#fff" strokeWidth={2} isAnimationActive={false}>
+                    <Pie data={d.slices} dataKey="value" nameKey="name" innerRadius="52%" outerRadius="85%" paddingAngle={d.slices.length > 1 ? 2 : 0} stroke="#fff" strokeWidth={2} isAnimationActive={false}>
                       {d.slices.map(s => <Cell key={s.name} fill={CAT_COLOR[s.name]} />)}
                     </Pie>
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div className="flex flex-wrap justify-center gap-x-2 gap-y-1 mt-1">
-                {d.slices.map(s => <span key={s.name} className="text-[10px] whitespace-nowrap text-slate-600"><Chip cat={s.name} /> {s.value}</span>)}
+              <div className="flex flex-wrap justify-center gap-x-2 gap-y-1">
+                {d.slices.map(s => <span key={s.name} className="text-[11px] whitespace-nowrap" style={{ color: T.ink2 }}><Chip cat={s.name} /> {s.value} ({pct(s.value, total)}%)</span>)}
               </div>
             </div>
           })}
         </div> : <div className="mt-4"><Empty>No data collected for this row yet.</Empty></div>}
       </Section>
-
-      {/* 3. Application count */}
-      <Section n={3} title={`${focusName}: application count`} takeaway="Number and share of trims per application type, broken out by group."
+      </>}
+      {show('pen') && <>
+      <Section n={num('pen')} title={`${focusName}: application count`} save={penetration ? savePen : undefined} takeaway="Number and share of trims per application type, broken out by group."
         right={<div className="flex flex-wrap gap-3">
+          {refinePicker('pen')}
           <Select label="Feature" value={focusFeature} onChange={setFocusFeature} options={featureOptions} />
-          <Select label="Group by" value={groupBy} onChange={v => setGroupBy(v as typeof groupBy)} options={[{ value: 'model', label: 'Model' }, { value: 'maker', label: 'Make' }, { value: 'class', label: 'Segment' }]} />
+          <Select label="Group by" value={groupBy} onChange={v => setGroupBy(v as typeof groupBy)} options={[{ value: 'model', label: 'Model' }, { value: 'maker', label: 'Make' }, { value: 'class', label: 'Segment' }, ...(sources.length > 1 ? [{ value: 'data_source', label: 'Source' }] : [])]} />
         </div>}>
-        {penetration ? <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="text-sm border-collapse w-full">
-            <thead className="bg-slate-50 border-b border-slate-200"><tr className="text-slate-600">
-              <th className="text-left font-bold py-2.5 px-3 text-xs font-mono">{featureLabel(focusFeature)}</th>
-              {penetration.cols.map(c => <th key={c} className="font-semibold py-2.5 px-3 text-xs text-center">{c}</th>)}
-              {penetration.cols.length > 1 && <th className="font-bold py-2.5 px-3 text-xs text-center text-slate-900">Total</th>}
+        {penetration ? <div className="overflow-x-auto">
+          <table className="text-sm border-collapse">
+            <thead><tr style={{ color: T.ink2 }}>
+              <th className="text-left font-medium py-2 pr-4 text-xs" style={{ fontFamily: 'var(--font-mono)' }}>{fullLabel(focusFeature)}</th>
+              {penetration.cols.map(c => <th key={c} className="font-medium py-2 px-3 text-xs text-center">{c}</th>)}
+              {penetration.cols.length > 1 && <th className="font-semibold py-2 px-3 text-xs text-center" style={{ color: T.ink }}>All</th>}
             </tr></thead>
-            <tbody>{penetration.cats.map(c => <tr key={c} className="border-t border-slate-100 hover:bg-slate-50/50">
-              <td className="py-2.5 px-3"><Chip cat={c} text={c} /></td>
+            <tbody>{penetration.cats.map(c => <tr key={c} style={{ borderTop: `1px solid ${T.line}` }}>
+              <td className="py-2 pr-4"><Chip cat={c} text={c} /></td>
               {[...penetration.cols, ...(penetration.cols.length > 1 ? [null] : [])].map(g => {
                 const { n, p } = penetration.cell(c, g)
-                return <td key={g ?? 'all'} className="py-2.5 px-3 text-center whitespace-nowrap text-xs"
-                  style={{ background: n ? `color-mix(in srgb, ${CAT_COLOR[c]} ${Math.round(6 + p * 0.25)}%, white)` : undefined, color: T.ink, fontWeight: g == null ? 700 : 400 }}>{n ? `${n} (${p}%)` : '–'}</td>
+                return <td key={g ?? 'all'} className="py-2 px-3 text-center whitespace-nowrap"
+                  style={{ background: n ? `color-mix(in srgb, ${CAT_COLOR[c]} ${Math.round(8 + p * 0.3)}%, white)` : undefined, color: T.ink, fontWeight: g == null ? 600 : 400 }}>{n ? `${n} (${p}%)` : '–'}</td>
               })}
             </tr>)}</tbody>
           </table>
         </div> : <Empty>No feature data yet.</Empty>}
       </Section>
-
-      {/* 4. MSRP range */}
-      <Section n={4} title={`${focusName}: MSRP range`}
-        takeaway={entry ? <>Feature starts at <b>{money(entry.fMin!)}</b> MSRP ({entry.model}). Gray line = model's full MSRP range; blue bar = trims with feature.</> : 'No trim offers this feature yet.'}>
+      </>}
+      {show('price') && <>
+      <Section n={num('price')} title={`${focusName}: MSRP range`} right={refinePicker('price')} save={priceRanges.length ? savePrice : undefined}
+        takeaway={entry ? <>Feature starts at <b>{money(entry.fMin!)}</b> MSRP ({entry.model}). Gray line = the model's full MSRP range; teal bar = trims that have the feature.</> : 'No trim offers this feature yet.'}>
         {priceRanges.length ? (() => {
           const lo = Math.floor(Math.min(...priceRanges.map(p => p.min)) / 5000) * 5000
           const hi = Math.ceil(Math.max(...priceRanges.map(p => p.max)) / 5000) * 5000
@@ -507,61 +535,146 @@ export default function SeatInsights({
           const x = (v: number) => `${((v - lo) / span) * 100}%`
           const ticks = Array.from({ length: Math.round(span / 5000) + 1 }, (_, i) => lo + i * 5000)
           return <div>
-            {priceRanges.map(p => <div key={p.model} className="grid items-center gap-3 py-2 border-b border-slate-100 last:border-0" style={{ gridTemplateColumns: '170px 1fr 150px' }}>
-              <span className="text-sm font-medium text-slate-800 truncate">{p.model}</span>
+            {priceRanges.map(p => <div key={p.model} className="grid items-center gap-3 py-2" style={{ gridTemplateColumns: '160px 1fr 150px' }}>
+              <span className="text-sm truncate" style={{ color: T.ink }}>{p.model}</span>
               <div className="relative h-5 mx-2">
-                <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full" style={{ left: x(p.min), width: `calc(${x(p.max)} - ${x(p.min)})`, background: '#cbd5e1' }} title={`${p.model}: ${money(p.min)}–${money(p.max)}`} />
-                {p.fMin != null && <div className="absolute top-1/2 h-3.5 -translate-y-1/2 rounded-full shadow-xs" style={{ left: `calc(${x(p.fMin)} - 6px)`, width: `calc(${x(p.fMax!)} - ${x(p.fMin)} + 12px)`, background: CAT_COLOR.PWR }} title={`With feature: ${money(p.fMin)}–${money(p.fMax!)}`} />}
+                <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full" style={{ left: x(p.min), width: `calc(${x(p.max)} - ${x(p.min)})`, background: '#d9dcd6' }} title={`${p.model}: ${money(p.min)}–${money(p.max)}`} />
+                {p.fMin != null && <div className="absolute top-1/2 h-3.5 -translate-y-1/2 rounded-full" style={{ left: `calc(${x(p.fMin)} - 6px)`, width: `calc(${x(p.fMax!)} - ${x(p.fMin)} + 12px)`, background: CAT_COLOR.PWR }} title={`With feature: ${money(p.fMin)}–${money(p.fMax!)}`} />}
               </div>
-              <span className="text-xs text-right text-slate-600 font-mono">{p.fMin != null ? `from ${money(p.fMin)} · ${p.n}/${p.total}` : `none · 0/${p.total}`}</span>
+              <span className="text-xs text-right" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>{p.fMin != null ? `from ${money(p.fMin)} · ${p.n}/${p.total}` : `none · 0/${p.total}`}</span>
             </div>)}
-            <div className="grid gap-3 mt-2" style={{ gridTemplateColumns: '170px 1fr 150px' }}>
+            <div className="grid gap-3 mt-1" style={{ gridTemplateColumns: '160px 1fr 150px' }}>
               <span />
-              <div className="relative h-4 mx-2 text-[11px] text-slate-400 font-mono">{ticks.map(t => <span key={t} className="absolute -translate-x-1/2" style={{ left: x(t) }}>{money(t)}</span>)}</div>
+              <div className="relative h-4 mx-2 text-[11px]" style={{ color: T.muted }}>{ticks.map(t => <span key={t} className="absolute -translate-x-1/2" style={{ left: x(t) }}>{money(t)}</span>)}</div>
             </div>
           </div>
         })() : <Empty>No MSRP data yet.</Empty>}
       </Section>
-
-      {/* 5. Trim walk */}
-      <Section n={5} title={`${matrixModel}: trim walk`} takeaway="Seat content per trim ordered by MSRP."
+      </>}
+      {show('walk') && question !== 'compare' && <>
+      <Section n={num('walk')} title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway="Seat content per trim, ordered by MSRP, like the competitor spec sheets."
         right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
         <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
-        <div className="overflow-x-auto mt-4 border border-slate-200 rounded-xl">
-          <table className="text-xs border-separate border-spacing-0 w-full">
+        <div className="overflow-x-auto mt-3">
+          <table className="text-xs border-separate" style={{ borderSpacing: 0 }}>
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200">
-                <th className="sticky left-0 bg-slate-50 text-left py-2.5 px-3 font-bold text-slate-700 min-w-44 border-r border-slate-200">Feature</th>
-                {matrixTrims.map(t => <th key={String(t.id)} className="px-3 py-2.5 font-bold text-center whitespace-nowrap text-slate-900">{String(t.trim ?? '')}<div className="font-normal text-slate-500 font-mono">{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+              <tr>
+                <th className="sticky left-0 bg-white text-left py-2 pr-4 font-medium" style={{ color: T.ink2, minWidth: 150 }}>Trim</th>
+                {matrixTrims.map(t => <th key={String(t.id)} className="px-2 py-2 font-semibold text-center whitespace-nowrap" style={{ color: T.ink }}>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
               </tr>
             </thead>
             <tbody>
               {GROUPS.filter(g => g.title !== 'Vehicle').map(g => {
-                const keys = featureKeys.filter(k => groupOf(k) === g.title && matrixTrims.some(t => catOf(t, k) !== 'Not found'))
+                const keys = featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k))
                 if (!keys.length) return null
                 return [
-                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-3 pb-1 px-3 text-[11px] uppercase tracking-wider font-mono font-bold text-[#c0392b] bg-slate-100/60">{g.title}</td></tr>,
-                  ...keys.map(k => <tr key={k} className="hover:bg-slate-50/60">
-                    <td className="sticky left-0 bg-white py-1.5 px-3 text-slate-800 border-t border-r border-slate-100 font-medium">{featureLabel(k)}</td>
-                    {matrixTrims.map(t => <td key={String(t.id)} className="px-3 py-1.5 text-center border-t border-slate-100" title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
+                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{g.title}</td></tr>,
+                  ...keys.map(k => <tr key={k}>
+                    <td className="sticky left-0 bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
+                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
                   </tr>),
                 ]
               })}
+              <tr><td className="sticky left-0 bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="px-2 pt-4 text-center whitespace-nowrap" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–')}</td>)}</tr>
             </tbody>
           </table>
         </div>
       </Section>
-
-      {/* 6. Specialized Windows Linkout */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white rounded-2xl p-6 shadow-md border border-slate-700 flex flex-wrap items-center justify-between gap-4 my-6">
-        <div>
-          <span className="text-xs font-mono font-bold uppercase tracking-wider text-amber-400">Automotive Intelligence</span>
-          <h3 className="text-lg font-bold text-white mt-1">Dedicated Benchmarking Windows Available</h3>
-          <p className="text-xs text-slate-300 max-w-xl mt-1">
-            For head-to-head competitor scorecards, MSRP penetration curves, and single-vehicle engineering blueprints, open the dedicated <b>Win / Loss Benchmark</b>, <b>Price Tier Matrix</b>, and <b>Trim Spec Deep Dive</b> windows from the top <b>View</b> or <b>File</b> menu.
-          </p>
+      </>}
+      {show('eval') && <>
+      <Section n={num('eval')} title={`${target || 'Target'} vs. competitors: Win / Lose`} save={evalData?.items.length ? saveEval : undefined}
+        takeaway="Eval point per seat function. Each marker is a competitor's best trim compared with the target (0). Right of 0 = competitor is better, so the target loses; left of 0 = the target wins."
+        right={<div className="flex flex-wrap gap-3">
+          <Select label="Target" value={target} onChange={setTarget} options={models.map(m => ({ value: m, label: m }))} />
+          {refinePicker('eval', 'Competitors')}
+          <Select label="Row" value={evalRow} onChange={setEvalRow} options={rowOptions} />
+        </div>}>
+        {!evalData ? <Empty>Needs at least two models to compare. Collected so far: <b>{models.join(', ') || 'none'}</b>.<br />Collect a competitor (for example Honda Accord vs. Toyota Camry) to see Win / Lose.</Empty>
+          : !evalData.items.length ? <Empty>No comparable data for this row yet.</Empty>
+          : (() => {
+            const RH = 30, W = 340, cx = (s: number) => 20 + ((s + 2) / 4) * (W - 40)
+            const H = evalData.items.length * RH
+            const wins = evalData.items.filter(i => i.wl === 'W'), loses = evalData.items.filter(i => i.wl === 'L')
+            return <div className="flex flex-wrap gap-10">
+              <div className="overflow-x-auto">
+                <div className="flex flex-wrap gap-4 text-xs mb-3" style={{ color: T.ink2 }}>
+                  {evalData.comps.map((c, i) => <span key={c} className="flex items-center gap-1.5"><svg width="14" height="14"><Marker shape={SHAPES[i]} x={7} y={7} color={SERIES[i]} /></svg>{c}</span>)}
+                </div>
+                <div className="grid" style={{ gridTemplateColumns: `160px ${W}px 40px` }}>
+                  <div className="text-[11px] pb-1" style={{ color: T.ink2 }}>Item</div>
+                  <div className="flex justify-between text-[11px] px-[14px] pb-1" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>{[-2, -1, 0, 1, 2].map(v => <span key={v}>{v > 0 ? `+${v}` : v}</span>)}</div>
+                  <div className="text-[11px] text-center pb-1 font-semibold"><span style={{ color: T.win }}>W</span>/<span style={{ color: T.red }}>L</span></div>
+                  <div>{evalData.items.map(i => <div key={i.key} className="text-sm truncate flex items-center" style={{ height: RH, color: T.ink, borderTop: `1px solid ${T.line}` }}>{shortLabel(i.key)}</div>)}</div>
+                  <svg width={W} height={H} style={{ display: 'block' }}>
+                    <rect x={cx(0)} y={0} width={cx(2) - cx(0)} height={H} fill="#fdf1ef" />
+                    <rect x={cx(-2)} y={0} width={cx(0) - cx(-2)} height={H} fill="#eef7f1" />
+                    {[-2, -1, 0, 1, 2].map(v => <line key={v} x1={cx(v)} x2={cx(v)} y1={0} y2={H} stroke={v === 0 ? '#9aa09a' : T.line} strokeWidth={v === 0 ? 1.5 : 1} />)}
+                    {evalData.items.map((_, r) => <line key={r} x1={0} x2={W} y1={r * RH} y2={r * RH} stroke={T.line} />)}
+                    {evalData.comps.map((c, ci) => {
+                      const pts = evalData.items.map((it, r) => it.scores[ci] == null ? null : [cx(it.scores[ci]!) + (ci - (evalData.comps.length - 1) / 2) * 3, r * RH + RH / 2] as const)
+                      const path = pts.reduce<string>((d, p, idx) => p ? d + `${d && pts[idx - 1] ? 'L' : 'M'}${p[0]},${p[1]} ` : d, '')
+                      return <g key={c}>
+                        <path d={path} fill="none" stroke={SERIES[ci]} strokeWidth={2} strokeOpacity={0.7} />
+                        {pts.map((p, r) => p && <g key={r}><title>{`${c} · ${shortLabel(evalData.items[r].key)}: ${evalData.items[r].scores[ci]! > 0 ? '+' : ''}${evalData.items[r].scores[ci]}`}</title><Marker shape={SHAPES[ci]} x={p[0]} y={p[1]} color={SERIES[ci]} /></g>)}
+                      </g>
+                    })}
+                  </svg>
+                  <div>{evalData.items.map(i => <div key={i.key} className="flex items-center justify-center font-semibold text-sm" style={{ height: RH, borderTop: `1px solid ${T.line}`, color: i.wl === 'W' ? T.win : i.wl === 'L' ? T.red : T.muted }}>{i.wl || '·'}</div>)}</div>
+                </div>
+              </div>
+              <div className="space-y-4">
+                <div><span className="inline-block rounded px-3 py-1 text-sm font-semibold text-white" style={{ background: T.win }}>Win</span>
+                  <ul className="mt-2 text-sm space-y-1" style={{ color: T.win }}>{wins.length ? wins.map(i => <li key={i.key}>• {shortLabel(i.key)}</li>) : <li style={{ color: T.muted }}>—</li>}</ul></div>
+                <div><span className="inline-block rounded px-3 py-1 text-sm font-semibold text-white" style={{ background: T.red }}>Lose</span>
+                  <ul className="mt-2 text-sm space-y-1" style={{ color: T.red }}>{loses.length ? loses.map(i => <li key={i.key}>• {shortLabel(i.key)}</li>) : <li style={{ color: T.muted }}>—</li>}</ul></div>
+                <p className="text-[11px]" style={{ color: T.muted }}>Level: PWR / Standard 3 · Option 2 · MAN 1 · NA 0. Functions with no source found are skipped.</p>
+              </div>
+            </div>
+          })()}
+      </Section>
+      </>}
+      {show('walk') && question === 'compare' && <>
+      <Section n={num('walk')} title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway="Seat content per trim, ordered by MSRP, like the competitor spec sheets."
+        right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
+        <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
+        <div className="overflow-x-auto mt-3">
+          <table className="text-xs border-separate" style={{ borderSpacing: 0 }}>
+            <thead>
+              <tr>
+                <th className="sticky left-0 bg-white text-left py-2 pr-4 font-medium" style={{ color: T.ink2, minWidth: 150 }}>Trim</th>
+                {matrixTrims.map(t => <th key={String(t.id)} className="px-2 py-2 font-semibold text-center whitespace-nowrap" style={{ color: T.ink }}>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {GROUPS.filter(g => g.title !== 'Vehicle').map(g => {
+                const keys = featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k))
+                if (!keys.length) return null
+                return [
+                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{g.title}</td></tr>,
+                  ...keys.map(k => <tr key={k}>
+                    <td className="sticky left-0 bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
+                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
+                  </tr>),
+                ]
+              })}
+              <tr><td className="sticky left-0 bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="px-2 pt-4 text-center whitespace-nowrap" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–')}</td>)}</tr>
+            </tbody>
+          </table>
         </div>
-      </div>
+      </Section>
+      </>}
+
+      <section className="rounded-xl mb-6 px-6 py-5" style={{ background: T.card, border: `1px solid ${T.line}` }} aria-label="Next steps">
+        <p className="text-[11px] uppercase tracking-wider mb-3" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Next</p>
+        <div className="flex flex-wrap gap-3">
+          {onOpenTable && <button type="button" className="rounded-md px-4 py-2 text-sm font-medium cursor-pointer text-white" style={{ background: T.red }} onClick={openTable}>See these {data.length} trims in a table →</button>}
+          {question === 'feature' && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion('compare')}>Compare a model on this</button>}
+          {question !== 'overview' && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion('overview')}>Segment overview</button>}
+          {question && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion(undefined)}>See all insights</button>}
+          {onAsk && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ color: T.ink2 }} onClick={onAsk}>Ask another question</button>}
+        </div>
+      </section>
+      </>}
     </main>
   </div>
 }

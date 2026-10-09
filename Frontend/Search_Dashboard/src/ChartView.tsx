@@ -44,8 +44,6 @@ export default function ChartView({ kind, data, metrics, colors: metricColors, c
     const metric = metrics[0] ?? ''
     if (metric === 'msrp') return [`$${Math.round(value).toLocaleString()}`, yAxisLabel]
     if (metric === '__count') return [`${value} trims`, yAxisLabel]
-    if (metric.endsWith('_wt') || metric === 'total_weight') return [`${Number.isInteger(value) ? value : value.toFixed(1)} kg`, yAxisLabel]
-    if (metric.endsWith('_count') || metric === 'positions' || metric === 'rr_passengers' || metric === 'optional_positions') return [`${value}`, yAxisLabel]
     if (metric.startsWith('dr_') || metric.startsWith('as_') || metric.startsWith('fr_') || metric.startsWith('mid_') || metric.startsWith('rr_')) {
       return [`${Math.round(value)}%`, yAxisLabel]
     }

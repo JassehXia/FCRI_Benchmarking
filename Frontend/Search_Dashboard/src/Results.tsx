@@ -1,64 +1,40 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Info, ChevronUp, ChevronDown, MoveHorizontal } from 'lucide-react'
 import { EvidenceCard, FieldEvidence, sourceLabel } from './EvidencePanel'
-import { GROUPS, featureLabel, fullLabel, isAvailable, kindOf, optionDetails, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
+import { GROUPS, featureLabel, fullLabel, isAvailable, isUnofficial, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
 
-export const KIND_STYLE: Record<Kind, string> = {
-  pwr: 'bg-blue-50 text-blue-800 border-blue-200 font-medium',
-  standard: 'bg-emerald-50 text-emerald-800 border-emerald-200 font-medium',
-  yes: 'bg-emerald-50 text-emerald-800 border-emerald-200 font-medium',
-  option: 'bg-amber-50 text-amber-900 border-amber-300 font-medium',
-  man: 'bg-orange-50 text-orange-900 border-orange-200 font-medium',
-  no: 'bg-slate-100 text-slate-500 border-slate-200',
-  err: 'bg-rose-50 text-rose-700 border-rose-300 border-dashed font-semibold',
+const KIND_STYLE: Record<Kind, string> = {
+  yes: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+  option: 'bg-amber-50 text-amber-800 border-amber-300',
+  no: 'bg-neutral-100 text-neutral-500 border-neutral-300',
+  err: 'bg-rose-50 text-rose-700 border-rose-300 border-dashed',
 }
-const KIND_ORDER: Record<Kind, number> = { pwr: 0, standard: 1, yes: 2, option: 3, man: 4, no: 5, err: 6 }
+// Power and manual seats get their own colors so they don't read as plain "standard".
+const CODE_STYLE: Record<string, string> = {
+  PWR: 'bg-blue-50 text-blue-800 border-blue-300',
+  MAN: 'bg-orange-50 text-orange-800 border-orange-300',
+}
+const badgeStyle = (row: Row, field: string) => {
+  const kind = kindOf(row, field)
+  return (kind === 'yes' && CODE_STYLE[String(row[field]).trim().toUpperCase()]) || KIND_STYLE[kind]
+}
+const KIND_ORDER: Record<Kind, number> = { yes: 0, option: 1, no: 2, err: 3 }
 
-export function Badge({ row, field, onClick }: { row: Row, field: string, onClick?: () => void }) {
-  const k = kindOf(row, field)
-  const opt = optionDetails(row, field)
-  const [hover, setHover] = useState(false)
-  const code = String(row[field] ?? '—')
+export function Badge({ row, field }: { row: Row, field: string }) {
+  return <><span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${badgeStyle(row, field)}`}>
+    {valueText(row, field)}
+  </span>{isUnofficial(row, field) && <UnofficialTag />}</>
+}
 
-  return (
-    <div className="relative inline-block" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <span
-        onClick={onClick}
-        title={opt ? undefined : `code: ${code}`}
-        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap cursor-pointer transition-all hover:ring-2 hover:ring-offset-1 hover:ring-neutral-400 ${KIND_STYLE[k]}`}
-      >
-        <span>{valueText(row, field)}</span>
-        {opt && <span className="text-[10px] bg-amber-200/80 text-amber-900 rounded-full px-1 font-bold">OPT</span>}
-      </span>
-      {hover && opt && (
-        <div className="absolute z-50 left-0 bottom-full mb-1.5 w-64 p-2.5 bg-neutral-900 text-white text-xs rounded-lg shadow-xl pointer-events-none animate-in fade-in duration-150">
-          <div className="flex items-start justify-between gap-1 mb-1">
-            <span className="font-semibold text-amber-300">{opt.package}</span>
-            {opt.cost && <span className="shrink-0 text-[10px] bg-amber-400/20 text-amber-200 px-1.5 py-0.5 rounded font-mono">{opt.cost}</span>}
-          </div>
-          {opt.note && <p className="text-[11px] text-neutral-300 line-clamp-3">“{opt.note}”</p>}
-          <p className="text-[10px] text-neutral-400 mt-1.5 border-t border-neutral-700 pt-1">Code: {code} · Click to view full audit proof</p>
-        </div>
-      )}
-    </div>
-  )
+export function UnofficialTag({ what = 'value' }: { what?: string }) {
+  return <span title={`This ${what} comes from a third-party site, not the manufacturer`} className="ml-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700">unofficial</span>
 }
 
 export function Legend() {
-  const items: [Kind, string][] = [
-    ['pwr', 'Power (PWR)'],
-    ['standard', 'Standard (O)'],
-    ['option', 'Option / Package (OPT)'],
-    ['man', 'Manual (MAN)'],
-    ['no', 'Not available (– / NA)'],
-    ['err', 'No source found (? / ERR)'],
-  ]
-  return <div className="flex flex-wrap gap-4 text-xs text-neutral-600">
-    {items.map(([kind, label]) => <span key={kind} className="flex items-center gap-1.5">
-      <span className={`inline-block w-3.5 h-3.5 rounded-sm border ${KIND_STYLE[kind]}`} />
-      <span>{label}</span>
-    </span>)}
+  const items: [string, string][] = [[CODE_STYLE.PWR, 'Power (PWR)'], [KIND_STYLE.yes, 'Standard / value'], [KIND_STYLE.option, 'Option or package'], [CODE_STYLE.MAN, 'Manual (MAN)'], [KIND_STYLE.no, 'Not available (NA)'], [KIND_STYLE.err, 'No source found (ERR)']]
+  return <div className="flex flex-wrap gap-3 text-xs text-neutral-600">
+    {items.map(([style, label]) => <span key={label} className="flex items-center gap-1"><span className={`inline-block w-3 h-3 rounded-sm border ${style}`} />{label}</span>)}
+    <span className="flex items-center gap-1"><span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">unofficial</span>Third-party site, not the manufacturer</span>
   </div>
 }
 
@@ -78,29 +54,21 @@ export function FeatureTable({ rows, field }: { rows: Row[], field: string }) {
       <p className="text-sm"><span className="font-semibold">{fullLabel(field)}</span> · available on {have} of {rows.length} trims</p>
       <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={onlyAvailable} onChange={e => setOnlyAvailable(e.target.checked)} />Only trims that have it</label>
     </div>
-    <div className="overflow-x-auto border border-neutral-200 rounded-xl">
+    <div className="overflow-x-auto">
       <table className="w-full text-sm text-left">
-        <thead className="text-xs uppercase tracking-wide text-neutral-500 bg-neutral-50 border-b border-neutral-200"><tr>
-          {multipleVehicles && <th className="p-2.5">Vehicle</th>}<th className="p-2.5">Trim</th><th className="p-2.5">Powertrain</th><th className="p-2.5">Value</th><th className="p-2.5">Source</th><th className="p-2.5" />
+        <thead className="text-xs uppercase tracking-wide text-neutral-500"><tr>
+          {multipleVehicles && <th className="p-2">Vehicle</th>}<th className="p-2">Trim</th><th className="p-2">Powertrain</th><th className="p-2">Value</th><th className="p-2">Source</th><th className="p-2" />
         </tr></thead>
         <tbody>{shown.map((row, i) => <Fragment key={String(row.id ?? i)}>
-          <tr className="border-t border-neutral-200 cursor-pointer hover:bg-neutral-50 transition-colors" onClick={() => setOpen(open === i ? null : i)}>
-            {multipleVehicles && <td className="p-2.5 font-medium text-neutral-800">{vehicleName(row)}</td>}
-            <td className="p-2.5 font-semibold text-neutral-900">{String(row.trim)}</td>
-            <td className="p-2.5 text-neutral-600">{String(row.pt ?? '')}</td>
-            <td className="p-2.5"><Badge row={row} field={field} /></td>
-            <td className="p-2.5 text-xs text-neutral-600">{sourceLabel(provenanceOf(row, field).status)}</td>
-            <td className="p-2.5 text-xs text-neutral-500 text-right">
-              <span className="inline-flex items-center gap-1">
-                {open === i ? (
-                  <>Hide proof <ChevronUp className="w-3 h-3" /></>
-                ) : (
-                  <>Proof <ChevronDown className="w-3 h-3" /></>
-                )}
-              </span>
-            </td>
+          <tr className="border-t border-neutral-200 cursor-pointer hover:bg-neutral-50" onClick={() => setOpen(open === i ? null : i)}>
+            {multipleVehicles && <td className="p-2">{vehicleName(row)}</td>}
+            <td className="p-2 font-medium">{String(row.trim)}</td>
+            <td className="p-2 text-neutral-600">{String(row.pt ?? '')}</td>
+            <td className="p-2"><Badge row={row} field={field} /></td>
+            <td className="p-2 text-xs text-neutral-600">{sourceLabel(provenanceOf(row, field).status)}</td>
+            <td className="p-2 text-xs text-neutral-500 text-right">{open === i ? 'Hide proof ▴' : 'Proof ▾'}</td>
           </tr>
-          {open === i && <tr className="bg-neutral-50"><td colSpan={multipleVehicles ? 6 : 5} className="p-4"><FieldEvidence row={row} field={field} /></td></tr>}
+          {open === i && <tr className="bg-neutral-50"><td colSpan={multipleVehicles ? 6 : 5} className="p-3"><FieldEvidence row={row} field={field} /></td></tr>}
         </Fragment>)}</tbody>
       </table>
     </div>
@@ -115,26 +83,28 @@ function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: str
   useLayoutEffect(() => {
     const box = ref.current?.getBoundingClientRect()
     if (!box) return
-    const top = anchor.bottom + 8 + box.height > window.innerHeight
-      ? Math.max(16, anchor.top - box.height - 8)
-      : anchor.bottom + 8
-    const left = Math.min(Math.max(16, anchor.left), window.innerWidth - box.width - 16)
+    const gap = 8, edge = 16
+    const left = Math.min(Math.max(anchor.left, edge), window.innerWidth - box.width - edge)
+    const below = anchor.bottom + gap
+    const top = below + box.height <= window.innerHeight - edge ? below : Math.max(edge, anchor.top - gap - box.height)
     setPos({ top, left })
   }, [anchor])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose() }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('mousedown', onDown)
-    window.addEventListener('scroll', onClose, true)
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    const onMove = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('scroll', onMove, true)
     window.addEventListener('resize', onClose)
     return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('scroll', onClose, true)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('scroll', onMove, true)
       window.removeEventListener('resize', onClose)
     }
   }, [onClose])
+  // Rendered on <body>: the page's card styles would otherwise shift a fixed element away from its cell.
   return createPortal(<div ref={ref} role="dialog" aria-label={`Source for ${fullLabel(field)}`} style={{ top: pos.top, left: pos.left }}
     className="fixed z-50 w-[26rem] max-w-[calc(100vw-32px)] max-h-[70vh] overflow-auto rounded-xl border border-neutral-300 bg-white shadow-2xl ring-1 ring-black/5">
     <EvidenceCard row={row} field={field} onClose={onClose} />
@@ -148,6 +118,7 @@ export function CompareGrid({ rows, fields, availableOnly }: { rows: Row[], fiel
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [onlyDiffer, setOnlyDiffer] = useState(false)
   const allTrims = useMemo(() => [...rows].sort(trimOrder), [rows])
+  // No trims picked means every trim is shown.
   const trims = picked.size ? allTrims.filter(r => picked.has(trimKey(r))) : allTrims
   const closeProof = useCallback(() => setSelected(null), [])
   const togglePick = (row: Row) => {
@@ -165,52 +136,51 @@ export function CompareGrid({ rows, fields, availableOnly }: { rows: Row[], fiel
     && (!onlyDiffer || differs(f))
     && `${fullLabel(f)} ${f}`.toLowerCase().includes(find.trim().toLowerCase()))
   const hidden = fields.length - visible.length
-
   return <div>
-    <div className="mb-4 p-3.5 rounded-xl border border-neutral-200 bg-neutral-50">
+    <div className="mb-4 p-3 rounded-xl border border-neutral-200 bg-neutral-50">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <p className="text-xs font-semibold uppercase tracking-wider text-neutral-600">
-          Compare Trims · {picked.size ? `${picked.size} selected` : 'showing all — click trims to isolate'}
+        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+          Compare trims · {picked.size ? `${picked.size} selected` : 'showing all — click trims to compare only those'}
         </p>
-        {picked.size > 0 && <button className="text-xs font-medium underline text-neutral-600 hover:text-neutral-900 cursor-pointer" onClick={() => { setSelected(null); setPicked(new Set()) }}>Clear selection</button>}
+        {picked.size > 0 && <button className="text-xs underline text-neutral-600 hover:text-neutral-900" onClick={() => { setSelected(null); setPicked(new Set()) }}>Clear selection</button>}
       </div>
-      <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
+      <div className="flex flex-wrap gap-2">
         {allTrims.map(row => {
           const on = picked.has(trimKey(row))
           return <button key={trimKey(row)} aria-pressed={on} onClick={() => togglePick(row)}
-            className={`rounded-full border px-3 py-1 text-xs cursor-pointer transition-all inline-flex items-center gap-1 ${on ? 'bg-neutral-900 text-white border-neutral-900 shadow-sm' : 'bg-white text-neutral-700 border-neutral-300 hover:border-neutral-500'}`}>
-            {on && <Check className="w-3 h-3 shrink-0" />}{multipleVehicles && `${String(row.model ?? '')} `}{String(row.trim)}<span className={on ? 'text-neutral-300' : 'text-neutral-400'}> · {String(row.pt ?? '')}</span>
+            className={`rounded-full border px-3 py-1 text-xs transition-colors ${on ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-300 hover:border-neutral-500'}`}>
+            {on && '✓ '}{multipleVehicles && `${String(row.model ?? '')} `}{String(row.trim)}<span className={on ? 'text-neutral-300' : 'text-neutral-400'}> · {String(row.pt ?? '')}</span>
           </button>
         })}
       </div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
       <div className="flex flex-wrap items-center gap-4">
-        <input aria-label="Find a feature" className="border border-neutral-300 rounded-lg px-3 py-1.5 text-sm w-64 max-w-full bg-white" placeholder="Find a feature…" value={find} onChange={e => setFind(e.target.value)} />
-        <label className="text-sm flex items-center gap-2 text-neutral-700 cursor-pointer"><input type="checkbox" checked={onlyDiffer} onChange={e => setOnlyDiffer(e.target.checked)} className="rounded" />Only rows that differ</label>
+        <input aria-label="Find a feature" className="border border-neutral-200 rounded-lg px-3 py-2 text-sm w-64 max-w-full" placeholder="Find a feature…" value={find} onChange={e => setFind(e.target.value)} />
+        <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={onlyDiffer} onChange={e => setOnlyDiffer(e.target.checked)} />Only rows that differ</label>
       </div>
       <p className="text-xs text-neutral-500">{visible.length} features × {trims.length} trims{hidden > 0 && ` · ${hidden} hidden`}</p>
     </div>
-    <div className="overflow-x-auto overflow-y-auto max-h-[72vh] border border-neutral-200 rounded-xl bg-white shadow-inner">
-      <table className="text-sm border-separate border-spacing-0 min-w-full">
+    <div className="overflow-auto max-h-[70vh] border border-neutral-200 rounded-xl">
+      <table className="text-sm border-separate border-spacing-0">
         <thead><tr>
-          <th className="sticky top-0 left-0 z-30 bg-neutral-100 p-2.5 text-left text-xs uppercase tracking-wide text-neutral-700 border-b border-r border-neutral-200 min-w-56 shadow-sm">Feature</th>
-          {trims.map((row, i) => <th key={i} className="sticky top-0 z-20 bg-neutral-50 p-2.5 text-left border-b border-neutral-200 min-w-36 align-bottom">
-            {multipleVehicles && <div className="text-xs font-semibold text-neutral-600">{vehicleName(row)}</div>}
-            <div className="font-bold text-neutral-900">{String(row.trim)}</div>
-            <div className="text-xs font-normal text-neutral-500">{String(row.pt ?? '')}{row.msrp ? ` · $${Number(row.msrp).toLocaleString()}` : ''}</div>
+          <th className="sticky top-0 left-0 z-30 bg-white p-2 text-left text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-200 min-w-52">Feature</th>
+          {trims.map((row, i) => <th key={i} className="sticky top-0 z-20 bg-white p-2 text-left border-b border-neutral-200 min-w-32 align-bottom">
+            {multipleVehicles && <div className="text-xs font-normal text-neutral-500">{vehicleName(row)}</div>}
+            <div>{String(row.trim)}{isUnofficial(row, 'trim') && <UnofficialTag what="trim" />}</div>
+            <div className="text-xs font-normal text-neutral-500">{String(row.pt ?? '')}</div>
           </th>)}
         </tr></thead>
         <tbody>{GROUPS.map(group => {
           const groupFields = visible.filter(group.match)
           if (!groupFields.length) return null
           return <Fragment key={group.title}>
-            <tr><td colSpan={trims.length + 1} className="sticky left-0 bg-neutral-100/90 backdrop-blur-xs px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#c0392b] border-b border-neutral-200">{group.title}</td></tr>
-            {groupFields.map(field => <tr key={field} className="hover:bg-neutral-50/80 transition-colors">
-              <td className="sticky left-0 z-10 bg-white p-2 border-b border-r border-neutral-100 font-medium text-neutral-800" title={field}>{featureLabel(field)}</td>
+            <tr><td colSpan={trims.length + 1} className="sticky left-0 bg-neutral-50 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[#c0392b] border-b border-neutral-200">{group.title}</td></tr>
+            {groupFields.map(field => <tr key={field} className="hover:bg-neutral-50">
+              <td className="sticky left-0 z-10 bg-white p-2 border-b border-neutral-100" title={field}>{featureLabel(field)}</td>
               {trims.map((row, i) => {
                 const active = selected?.row === i && selected.field === field
-                return <td key={i} className={`p-1.5 border-b border-neutral-100 cursor-pointer ${active ? 'bg-blue-50 ring-2 ring-blue-500 rounded' : ''}`}
+                return <td key={i} className={`p-1.5 border-b border-neutral-100 cursor-pointer ${active ? 'bg-blue-50 outline outline-2 outline-blue-300' : ''}`}
                   onMouseDown={e => active && e.stopPropagation()}
                   onClick={e => setSelected(active ? null : { row: i, field, anchor: e.currentTarget.getBoundingClientRect() })}><Badge row={row} field={field} /></td>
               })}
@@ -219,16 +189,7 @@ export function CompareGrid({ rows, fields, availableOnly }: { rows: Row[], fiel
         })}</tbody>
       </table>
     </div>
-    <div className="flex items-center justify-between mt-2.5 text-xs text-neutral-500">
-      <span className="inline-flex items-center gap-1.5">
-        <Info className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-        <span>Click any cell to view quote, package price, and official URL proof.</span>
-      </span>
-      <span className="hidden sm:inline-flex items-center gap-1.5">
-        <MoveHorizontal className="w-3.5 h-3.5 shrink-0" />
-        <span>Scroll horizontally to explore all trims</span>
-      </span>
-    </div>
+    <p className="mt-2 text-xs text-neutral-500">Click any cell to see the quote and source behind it.</p>
     {selected && <EvidencePopover row={trims[selected.row]} field={selected.field} anchor={selected.anchor} onClose={closeProof} />}
   </div>
 }

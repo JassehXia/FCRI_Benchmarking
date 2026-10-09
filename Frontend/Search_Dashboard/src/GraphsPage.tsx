@@ -1,1198 +1,1297 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import {
-  BarChart3,
-  LineChart,
-  PieChart,
-  Bookmark,
-  Printer,
-  Sparkles,
-  SlidersHorizontal,
-  ChevronDown,
-  ChevronUp,
-  RotateCcw,
-  Info,
-  Car,
-  Plus,
-  X,
-  Search,
-  Check,
-} from 'lucide-react'
-import { fullLabel, isAvailable, isFeatureKey, valueText, type Row } from './features'
+import { Badge, UnofficialTag } from './Results'
+import { EvidenceCard } from './EvidencePanel'
+import { featureLabel, fullLabel, isAvailable, isUnofficial, isFeatureKey, isSeatInsightKey, kindOf, provenanceOf, rowKey, valueText, type InsightScope, type Row, type TablePreset } from './features'
+import { chartImage, exportCsv, exportPng, exportSvg, type LegendItem } from './exportChart'
+import { SaveSlideButton } from './SlidesPanel'
+import { saveSlide } from './slides'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 
 const ChartView = lazy(() => import('./ChartView'))
 
 type FeatureRow = Row
-type ChartKind = 'bar' | 'line' | 'pie'
-type ChartSort = 'alphabetical-asc' | 'alphabetical-desc' | 'value-asc' | 'value-desc'
+const display = (value: unknown): string => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+const contains = (value: unknown, term: string) => display(value).toLowerCase().includes(term.trim().toLowerCase())
+const matchesChoice = (value: unknown, term: string, mode: Mode) => !term || (mode === 'select' ? String(value).toLowerCase() === term.toLowerCase() : contains(value, term))
+const identityFields = ['maker', 'model', 'my', 'trim', 'pt', 'class', 'data_source']
+const identityLabels: Record<string, string> = { maker: 'Make', model: 'Model', my: 'Year', trim: 'Grade / trim', pt: 'Powertrain', class: 'Vehicle class', data_source: 'Source' }
+const chartColors = ['#bd382a']
+const variableColorPalette = ['#bd382a', '#3f6f91', '#b07e27', '#805c79', '#59834d', '#7f2436']
+const BASIC_COLUMNS = ['maker', 'model', 'my', 'trim', 'pt', 'msrp']
+// Row filters in cascade order: each list only offers values left by the filters before it.
+const ROW_FILTERS = [
+  { key: 'maker', label: 'Make', section: 'make' },
+  { key: 'class', label: 'Segment', section: 'model', always: true },
+  { key: 'model', label: 'Model', section: 'model' },
+  { key: 'my', label: 'Year', section: 'year' },
+  { key: 'trim', label: 'Trim', section: 'trim' },
+  { key: 'pt', label: 'Powertrain', section: 'trim' },
+  { key: 'data_source', label: 'Source', section: 'source' },
+] as { key: string, label: string, section: string, always?: boolean }[]
+// Filter value of a row; a missing segment is listed as Unclassified so those trims can be picked too.
+const filterValue = (row: Row, key: string) => String(row[key] ?? '').trim() || (key === 'class' ? 'Unclassified' : '')
+// A column is empty when no row has a value: blank, NA or not found.
+const isEmptyCell = (row: Row, key: string) => ['no', 'err'].includes(kindOf(row, key))
+const chartMeasures = new Set(['msrp', 'positions', 'optional_positions', 'total_weight', 'dr_wt', 'as_wt', 'mid_row_wt', 'rr_row_wt', 'dr_memory_position_count', 'as_memory_position_count', 'rr_passengers'])
 
-const FIELD_LABELS: Record<string, string> = {
-  // Vehicle Identity & Dimensions
-  maker: 'Make / Manufacturer',
-  model: 'Model Name',
-  my: 'Model Year',
-  trim: 'Grade / Trim Level',
-  pt: 'Powertrain (Gas, Hybrid, EV, PHEV)',
-  class: 'Vehicle Class / Segment',
-  msrp: 'Starting MSRP ($ USD)',
-  positions: 'Seating Capacity (Positions)',
-  optional_positions: 'Optional Seating Capacity',
-  trim_matl: 'Seat Upholstery Material',
-  total_weight: 'Total Seating Mass (kg)',
-  __count: 'Vehicle / Trim Count',
+const knownSupabaseColumns = [
+  'maker', 'model', 'my', 'trim', 'pt', 'class', 'data_source',
+  'msrp', 'positions', 'optional_positions', 'trim_matl', 'total_weight',
+  'dr_recline', 'dr_slide', 'dr_height', 'dr_tilt', 'dr_lumbar', 'dr_cush_ext', 'dr_bolster_adj',
+  'dr_memory', 'dr_memory_position_count', 'dr_massage', 'dr_other', 'dr_wt',
+  'as_recline', 'as_slide', 'as_height', 'as_tilt', 'as_lumbar', 'as_cush_ext', 'as_bolster_adj',
+  'as_memory', 'as_memory_position_count', 'as_massage', 'as_other', 'as_wt',
+  'fr_heat', 'fr_avs', 'fr_res', 'fr_hr_speaker', 'fr_haptics',
+  'mid_arrangement', 'mid_option_arrangement', 'mid_recline', 'mid_slide', 'mid_f_d',
+  'mid_walk_in', 'mid_walk_in_type', 'mid_row_removable', 'mid_ctr_removable',
+  'mid_remote_fold', 'mid_remote_raise', 'mid_heat', 'mid_avs', 'mid_massage', 'mid_zero_g',
+  'mid_ottoman', 'mid_other', 'mid_row_wt',
+  'rr_arrangement', 'rr_passengers', 'rr_recline', 'rr_remote_fold', 'rr_remote_raise',
+  'rr_heat', 'rr_avs', 'rr_massage', 'rr_other', 'rr_row_wt',
+]
 
-  // Driver Seat Architecture (DR)
-  dr_slide: 'Driver Fore/Aft Slide Adjustment',
-  dr_recline: 'Driver Seatback Recline Adjustment',
-  dr_height: 'Driver Vertical Height Adjustment',
-  dr_tilt: 'Driver Seat Cushion Tilt',
-  dr_lumbar: 'Driver Power Lumbar Support',
-  dr_cush_ext: 'Driver Thigh Cushion Length Extension',
-  dr_bolster_adj: 'Driver Side Bolster Adjustment',
-  dr_memory: 'Driver Seat Position Memory',
-  dr_memory_position_count: 'Driver Memory Presets Count',
-  dr_massage: 'Driver Multi-Contour Massage',
-  dr_other: 'Driver Other Seat Features',
-  dr_wt: 'Driver Seat Assembly Mass (kg)',
-
-  // Front Passenger Seat Architecture (AS)
-  as_slide: 'Passenger Fore/Aft Slide Adjustment',
-  as_recline: 'Passenger Seatback Recline Adjustment',
-  as_height: 'Passenger Vertical Height Adjustment',
-  as_tilt: 'Passenger Cushion Tilt Adjustment',
-  as_lumbar: 'Passenger Power Lumbar Support',
-  as_cush_ext: 'Passenger Thigh Cushion Extension',
-  as_bolster_adj: 'Passenger Side Bolster Adjustment',
-  as_memory: 'Passenger Seat Position Memory',
-  as_memory_position_count: 'Passenger Memory Presets Count',
-  as_massage: 'Passenger Multi-Contour Massage',
-  as_other: 'Passenger Other Seat Features',
-  as_wt: 'Passenger Seat Assembly Mass (kg)',
-
-  // Front Row Thermal & Electronics (FR)
-  fr_heat: 'Front Heated Seats (Driver & Passenger)',
-  fr_avs: 'Front Ventilated / Cooled Seats',
-  fr_hr_speaker: 'Headrest Integrated Audio Speakers',
-  fr_haptics: 'Driver Safety Haptic Feedback',
-  fr_res: 'Rear Entertainment Display System',
-
-  // Second Row Versatility & Comfort (MID)
-  mid_arrangement: '2nd Row Seating Layout (Bench vs Captains)',
-  mid_option_arrangement: '2nd Row Optional Layout Arrangement',
-  mid_recline: '2nd Row Multi-Stage Seatback Recline',
-  mid_slide: '2nd Row Fore/Aft Slide Adjustment',
-  mid_f_d: '2nd Row 60/40 Split Fold-Flat Mechanism',
-  mid_walk_in: '2nd Row One-Touch Walk-In Access',
-  mid_walk_in_type: '2nd Row Walk-In Mechanism Type',
-  mid_row_removable: '2nd Row Removable Seating Assembly',
-  mid_ctr_removable: '2nd Row Removable Center Jump Seat',
-  mid_remote_fold: '2nd Row Remote Power Fold Function',
-  mid_remote_raise: '2nd Row Remote Power Raise Function',
-  mid_heat: '2nd Row Outboard Heated Seats',
-  mid_avs: '2nd Row Outboard Ventilated Seats',
-  mid_massage: '2nd Row Executive Massage Seats',
-  mid_zero_g: '2nd Row Zero-Gravity Articulation',
-  mid_ottoman: '2nd Row Power Leg Ottoman Rest',
-  mid_other: '2nd Row Other Versatility Features',
-  mid_row_wt: '2nd Row Total Assembly Mass (kg)',
-
-  // Third Row Versatility & Comfort (RR)
-  rr_arrangement: '3rd Row Seating Layout (50/50 vs 60/40)',
-  rr_passengers: '3rd Row Passenger Capacity Count',
-  rr_recline: '3rd Row Seatback Recline Function',
-  rr_remote_fold: '3rd Row Remote Power Fold Function',
-  rr_remote_raise: '3rd Row Remote Power Raise Function',
-  rr_heat: '3rd Row Heated Seats',
-  rr_avs: '3rd Row Ventilated Seats',
-  rr_massage: '3rd Row Massage Function',
-  rr_other: '3rd Row Other Features',
-  rr_row_wt: '3rd Row Total Assembly Mass (kg)',
+type SearchParams = {
+  manufacturer: string
+  model: string
+  year: string
+  grade: string
 }
 
-function getColumnLabel(key: string): string {
-  if (FIELD_LABELS[key]) return FIELD_LABELS[key]
-  const fl = fullLabel(key)
-  if (fl && fl !== key) return fl
-  return key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+type Mode = 'type' | 'select'
+
+type FieldModes = {
+  manufacturer: Mode
+  model: Mode
+  year: Mode
+  grade: Mode
 }
 
-const X_AXIS_STATIC_GROUPS = [
-  {
-    group: 'Vehicle Identity & Classification',
-    options: [
-      { key: 'specific_car', label: 'Specific Vehicle & Trim (Individual Cars)' },
-      { key: 'maker', label: 'Make / Manufacturer' },
-      { key: 'model', label: 'Model Name' },
-      { key: 'my', label: 'Model Year' },
-      { key: 'class', label: 'Vehicle Class / Segment' },
-      { key: 'pt', label: 'Powertrain (Gas, Hybrid, EV, PHEV)' },
-      { key: 'trim_matl', label: 'Seat Upholstery Material' },
-      { key: 'positions', label: 'Seating Capacity Count' },
-    ],
-  },
-  {
-    group: 'Driver Seat Architecture (DR)',
-    options: [
-      { key: 'dr_slide', label: 'Driver Fore/Aft Slide' },
-      { key: 'dr_recline', label: 'Driver Seatback Recline' },
-      { key: 'dr_height', label: 'Driver Vertical Height Adjust' },
-      { key: 'dr_tilt', label: 'Driver Cushion Tilt' },
-      { key: 'dr_lumbar', label: 'Driver Power Lumbar' },
-      { key: 'dr_cush_ext', label: 'Driver Cushion Extension' },
-      { key: 'dr_bolster_adj', label: 'Driver Bolster Adjustment' },
-      { key: 'dr_memory', label: 'Driver Position Memory' },
-      { key: 'dr_massage', label: 'Driver Massage System' },
-      { key: 'dr_other', label: 'Driver Other Features' },
-    ],
-  },
-  {
-    group: 'Front Passenger Architecture (AS)',
-    options: [
-      { key: 'as_slide', label: 'Passenger Fore/Aft Slide' },
-      { key: 'as_recline', label: 'Passenger Seatback Recline' },
-      { key: 'as_height', label: 'Passenger Height Adjust' },
-      { key: 'as_tilt', label: 'Passenger Cushion Tilt' },
-      { key: 'as_lumbar', label: 'Passenger Power Lumbar' },
-      { key: 'as_cush_ext', label: 'Passenger Cushion Extension' },
-      { key: 'as_bolster_adj', label: 'Passenger Bolster Adjustment' },
-      { key: 'as_memory', label: 'Passenger Position Memory' },
-      { key: 'as_massage', label: 'Passenger Massage System' },
-      { key: 'as_other', label: 'Passenger Other Features' },
-    ],
-  },
-  {
-    group: 'Front Row Thermal & Electronics (FR)',
-    options: [
-      { key: 'fr_heat', label: 'Front Heated Seats' },
-      { key: 'fr_avs', label: 'Front Ventilated / Cooled Seats' },
-      { key: 'fr_hr_speaker', label: 'Headrest Integrated Speakers' },
-      { key: 'fr_haptics', label: 'Safety Haptic Feedback' },
-      { key: 'fr_res', label: 'Rear Entertainment System' },
-    ],
-  },
-  {
-    group: '2nd Row Versatility & Comfort (MID)',
-    options: [
-      { key: 'mid_arrangement', label: '2nd Row Layout Arrangement' },
-      { key: 'mid_recline', label: '2nd Row Multi-Stage Recline' },
-      { key: 'mid_slide', label: '2nd Row Fore/Aft Slide' },
-      { key: 'mid_f_d', label: '2nd Row 60/40 Fold-Flat' },
-      { key: 'mid_walk_in', label: '2nd Row One-Touch Walk-In' },
-      { key: 'mid_walk_in_type', label: '2nd Row Walk-In Type' },
-      { key: 'mid_row_removable', label: '2nd Row Removable Row' },
-      { key: 'mid_ctr_removable', label: '2nd Row Removable Center Seat' },
-      { key: 'mid_remote_fold', label: '2nd Row Remote Power Fold' },
-      { key: 'mid_remote_raise', label: '2nd Row Remote Power Raise' },
-      { key: 'mid_heat', label: '2nd Row Heated Outboard' },
-      { key: 'mid_avs', label: '2nd Row Ventilated Seats' },
-      { key: 'mid_massage', label: '2nd Row Massage System' },
-      { key: 'mid_zero_g', label: '2nd Row Zero-Gravity' },
-      { key: 'mid_ottoman', label: '2nd Row Leg Ottoman' },
-      { key: 'mid_other', label: '2nd Row Other Features' },
-    ],
-  },
-  {
-    group: '3rd Row Versatility & Comfort (RR)',
-    options: [
-      { key: 'rr_arrangement', label: '3rd Row Layout Arrangement' },
-      { key: 'rr_recline', label: '3rd Row Seatback Recline' },
-      { key: 'rr_remote_fold', label: '3rd Row Remote Power Fold' },
-      { key: 'rr_remote_raise', label: '3rd Row Remote Power Raise' },
-      { key: 'rr_heat', label: '3rd Row Heated Seats' },
-      { key: 'rr_avs', label: '3rd Row Ventilated Seats' },
-      { key: 'rr_massage', label: '3rd Row Massage Function' },
-      { key: 'rr_other', label: '3rd Row Other Features' },
-    ],
-  },
-]
+type ChartSort = 'alphabetical-asc' | 'alphabetical-desc' | 'value-asc' | 'value-desc' | 'manual'
 
-const Y_AXIS_STATIC_GROUPS = [
-  {
-    group: 'Numerical Measurements, Prices & Weights',
-    options: [
-      { key: 'msrp', label: 'Starting MSRP ($ USD)' },
-      { key: '__count', label: 'Vehicle / Trim Count' },
-      { key: 'total_weight', label: 'Total Seating Mass (kg)' },
-      { key: 'dr_wt', label: 'Driver Seat Assembly Mass (kg)' },
-      { key: 'as_wt', label: 'Passenger Seat Assembly Mass (kg)' },
-      { key: 'mid_row_wt', label: '2nd Row Assembly Mass (kg)' },
-      { key: 'rr_row_wt', label: '3rd Row Assembly Mass (kg)' },
-      { key: 'positions', label: 'Seating Capacity Count' },
-      { key: 'dr_memory_position_count', label: 'Driver Memory Positions Count' },
-      { key: 'as_memory_position_count', label: 'Passenger Memory Positions Count' },
-      { key: 'rr_passengers', label: '3rd Row Passenger Capacity' },
-    ],
-  },
-  {
-    group: 'Driver Seat Feature Availability Rate (%)',
-    options: [
-      { key: 'dr_slide', label: 'Driver Power Slide (%)' },
-      { key: 'dr_recline', label: 'Driver Power Recline (%)' },
-      { key: 'dr_height', label: 'Driver Vertical Height Adjust (%)' },
-      { key: 'dr_tilt', label: 'Driver Cushion Tilt (%)' },
-      { key: 'dr_lumbar', label: 'Driver Power Lumbar (%)' },
-      { key: 'dr_cush_ext', label: 'Driver Cushion Extension (%)' },
-      { key: 'dr_bolster_adj', label: 'Driver Bolster Adjustment (%)' },
-      { key: 'dr_memory', label: 'Driver Position Memory (%)' },
-      { key: 'dr_massage', label: 'Driver Massage System (%)' },
-      { key: 'dr_other', label: 'Driver Other Features (%)' },
-    ],
-  },
-  {
-    group: 'Front Passenger Feature Availability Rate (%)',
-    options: [
-      { key: 'as_slide', label: 'Passenger Power Slide (%)' },
-      { key: 'as_recline', label: 'Passenger Power Recline (%)' },
-      { key: 'as_height', label: 'Passenger Height Adjust (%)' },
-      { key: 'as_tilt', label: 'Passenger Cushion Tilt (%)' },
-      { key: 'as_lumbar', label: 'Passenger Power Lumbar (%)' },
-      { key: 'as_cush_ext', label: 'Passenger Cushion Extension (%)' },
-      { key: 'as_bolster_adj', label: 'Passenger Bolster Adjustment (%)' },
-      { key: 'as_memory', label: 'Passenger Position Memory (%)' },
-      { key: 'as_massage', label: 'Passenger Massage System (%)' },
-      { key: 'as_other', label: 'Passenger Other Features (%)' },
-    ],
-  },
-  {
-    group: 'Thermal & Acoustics Availability Rate (%)',
-    options: [
-      { key: 'fr_heat', label: 'Front Heated Seats (%)' },
-      { key: 'fr_avs', label: 'Front Ventilated / Cooled Seats (%)' },
-      { key: 'mid_heat', label: '2nd Row Heated Seats (%)' },
-      { key: 'mid_avs', label: '2nd Row Ventilated Seats (%)' },
-      { key: 'rr_heat', label: '3rd Row Heated Seats (%)' },
-      { key: 'rr_avs', label: '3rd Row Ventilated Seats (%)' },
-      { key: 'fr_hr_speaker', label: 'Headrest Integrated Speakers (%)' },
-      { key: 'fr_haptics', label: 'Safety Haptic Feedback (%)' },
-      { key: 'fr_res', label: 'Rear Entertainment System (%)' },
-    ],
-  },
-  {
-    group: '2nd Row Versatility Availability Rate (%)',
-    options: [
-      { key: 'mid_recline', label: '2nd Row Multi-Stage Recline (%)' },
-      { key: 'mid_slide', label: '2nd Row Fore/Aft Slide (%)' },
-      { key: 'mid_f_d', label: '2nd Row 60/40 Fold-Flat (%)' },
-      { key: 'mid_walk_in', label: '2nd Row Walk-In Access (%)' },
-      { key: 'mid_remote_fold', label: '2nd Row Remote Power Fold (%)' },
-      { key: 'mid_remote_raise', label: '2nd Row Remote Power Raise (%)' },
-      { key: 'mid_massage', label: '2nd Row Massage System (%)' },
-      { key: 'mid_zero_g', label: '2nd Row Zero-Gravity (%)' },
-      { key: 'mid_ottoman', label: '2nd Row Leg Ottoman (%)' },
-      { key: 'mid_row_removable', label: '2nd Row Removable Row (%)' },
-      { key: 'mid_ctr_removable', label: '2nd Row Removable Center Seat (%)' },
-    ],
-  },
-  {
-    group: '3rd Row Versatility Availability Rate (%)',
-    options: [
-      { key: 'rr_recline', label: '3rd Row Seatback Recline (%)' },
-      { key: 'rr_remote_fold', label: '3rd Row Remote Power Fold (%)' },
-      { key: 'rr_remote_raise', label: '3rd Row Remote Power Raise (%)' },
-      { key: 'rr_massage', label: '3rd Row Massage Function (%)' },
-    ],
-  },
-]
+type ComparisonWorkspace = {
+  id: number
+  title: string
+  params: SearchParams
+  modes: FieldModes
+  activeTab: 'data' | 'graphs'
+  selectedDataPoints: string[]
+  unitSelections: Record<string, string[]>
+  includeAllUnits: Record<string, boolean>
+  yearRange: { min: string; max: string }
+  msrpRange: { min: string; max: string }
+  variableSearch: string
+  chartKind: 'bar' | 'line' | 'pie'
+  groupBy: string
+  yAxis: string
+  colorBy: string
+  chartSort: ChartSort
+  categoryOrder: string[]
+  sortOpen: boolean
+  chartRequest: string
+  requestMessage: string
+  trendLine: boolean
+  hiddenCategories: string[]
+  categoryColors: Record<string, string>
+  selectionCollapsed: boolean
+  hideEmptyColumns: boolean
+}
 
-const QUICK_PRESETS = [
-  { label: 'CR-V vs Competitors', x: 'specific_car', y: 'msrp', kind: 'bar' as ChartKind, sort: 'value-desc' as ChartSort, cars: ['CR-V', 'RAV4', 'Forester', 'Tucson'] },
-  { label: 'MSRP by Make', x: 'maker', y: 'msrp', kind: 'bar' as ChartKind, sort: 'value-desc' as ChartSort },
-  { label: 'MSRP over Model Years', x: 'my', y: 'msrp', kind: 'line' as ChartKind, sort: 'alphabetical-asc' as ChartSort },
-  { label: 'Vehicle Class Share', x: 'class', y: '__count', kind: 'pie' as ChartKind, sort: 'value-desc' as ChartSort },
-  { label: 'Driver Seat Weight by Class', x: 'class', y: 'dr_wt', kind: 'bar' as ChartKind, sort: 'value-desc' as ChartSort },
-  { label: 'Ventilated Seats Adoption by Make', x: 'maker', y: 'fr_avs', kind: 'bar' as ChartKind, sort: 'value-desc' as ChartSort },
-  { label: 'Passenger Power Lumbar by Make', x: 'maker', y: 'as_lumbar', kind: 'bar' as ChartKind, sort: 'value-desc' as ChartSort },
-]
+// Saved views live in this browser's localStorage, so they persist across visits but are not shared.
+type SavedView = { name: string; savedAt: string; workspace: Omit<ComparisonWorkspace, 'id'> }
+const SAVED_VIEWS_KEY = 'fcri.savedViews'
+function loadSavedViews(): SavedView[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SAVED_VIEWS_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch { return [] }
+}
+function storeSavedViews(views: SavedView[]) {
+  try { localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views)) } catch { /* storage blocked; views last this session only */ }
+}
 
-function trimKey(r: Row): string {
-  return `${r.maker ?? ''}___${r.model ?? ''}___${r.trim ?? ''}___${r.pt ?? ''}___${r.my ?? ''}`
+function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'] = 'data'): ComparisonWorkspace {
+  return {
+    id,
+    title: `Data ${id}`,
+    params: { manufacturer: '', model: '', year: '', grade: '' },
+    modes: { manufacturer: 'select', model: 'select', year: 'select', grade: 'select' },
+    activeTab,
+    selectedDataPoints: BASIC_COLUMNS,
+    unitSelections: {},
+    includeAllUnits: { year: true, msrp: true },
+    yearRange: { min: '', max: '' },
+    msrpRange: { min: '', max: '' },
+    variableSearch: '',
+    chartKind: 'bar',
+    groupBy: 'my',
+    yAxis: 'msrp',
+    colorBy: '',
+    chartSort: 'alphabetical-asc',
+    categoryOrder: [],
+    sortOpen: false,
+    chartRequest: '',
+    requestMessage: '',
+    trendLine: false,
+    hiddenCategories: [],
+    categoryColors: {},
+    selectionCollapsed: false,
+    hideEmptyColumns: true,
+  }
 }
 
 export default function GraphsPage({
-  rows: initialRows,
   onHome,
+  onInsights,
+  incoming,
+  rows: initialRows,
   initialXAxis,
   initialYAxis,
   initialChartKind,
   initialChartSort,
   initialCars,
 }: {
-  rows?: Row[]
   onHome?: () => void
+  onInsights?: (scope: InsightScope) => void
+  incoming?: TablePreset & { nonce: number }
+  rows?: FeatureRow[]
   initialXAxis?: string
   initialYAxis?: string
-  initialChartKind?: ChartKind
+  initialChartKind?: 'bar' | 'line' | 'pie'
   initialChartSort?: ChartSort
   initialCars?: string[]
-}) {
-  const [internalRows, setInternalRows] = useState<Row[]>([])
-  const [loading, setLoading] = useState(false)
+} = {}) {
+  const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => {
+    const base = createComparison(1, initialChartKind || initialXAxis ? 'graphs' : 'data')
+    if (initialXAxis) base.groupBy = initialXAxis
+    if (initialYAxis) base.yAxis = initialYAxis
+    if (initialChartKind) base.chartKind = initialChartKind
+    if (initialChartSort) base.chartSort = initialChartSort
+    if (initialCars?.length) {
+      base.unitSelections = { model: initialCars }
+      base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
+    }
+    return [base]
+  })
+  const [activeComparisonId, setActiveComparisonId] = useState(1)
+  const [editingComparisonId, setEditingComparisonId] = useState<number | null>(null)
+  const [comparisonTitleDraft, setComparisonTitleDraft] = useState('')
+  const [draggedCategory, setDraggedCategory] = useState('')
+  const [rows, setRows] = useState<FeatureRow[]>(() => initialRows ?? [])
+  const [loading, setLoading] = useState(() => !initialRows || initialRows.length === 0)
   const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+  const [savedViews, setSavedViews] = useState<SavedView[]>(loadSavedViews)
+  const [savedOpen, setSavedOpen] = useState(false)
+  const [saveName, setSaveName] = useState('')
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const graphRef = useRef<HTMLDivElement>(null)
 
-  // If initialRows provided by parent workspace, use it; otherwise fetch
   useEffect(() => {
     if (initialRows && initialRows.length > 0) {
-      setInternalRows(initialRows)
-      return
+      setRows(initialRows)
+      setLoading(false)
     }
+  }, [initialRows])
+
+  const workspace = comparisons.find(item => item.id === activeComparisonId) ?? comparisons[0]
+  function updateWorkspace<Key extends keyof ComparisonWorkspace>(key: Key, value: ComparisonWorkspace[Key] | ((current: ComparisonWorkspace[Key]) => ComparisonWorkspace[Key])) {
+    setComparisons(current => current.map(item => {
+      if (item.id !== activeComparisonId) return item
+      const nextValue = typeof value === 'function'
+        ? (value as (current: ComparisonWorkspace[Key]) => ComparisonWorkspace[Key])(item[key])
+        : value
+      return { ...item, [key]: nextValue }
+    }))
+  }
+
+  const params = workspace.params
+  const modes = workspace.modes
+  const activeTab = workspace.activeTab
+  const selectedDataPoints = workspace.selectedDataPoints
+  const unitSelections = workspace.unitSelections
+  const includeAllUnits = workspace.includeAllUnits
+  const yearRange = workspace.yearRange
+  const msrpRange = workspace.msrpRange
+  const variableSearch = workspace.variableSearch
+  const chartKind = workspace.chartKind
+  const groupBy = workspace.groupBy
+  const yAxis = workspace.yAxis
+  const colorBy = workspace.colorBy
+  const chartSort = workspace.chartSort
+  const categoryOrder = workspace.categoryOrder
+  const sortOpen = workspace.sortOpen
+  const chartRequest = workspace.chartRequest
+  const requestMessage = workspace.requestMessage
+  const trendLine = workspace.trendLine
+  const hiddenCategories = workspace.hiddenCategories
+  const categoryColors = workspace.categoryColors
+  const selectionCollapsed = workspace.selectionCollapsed
+  const hideEmptyColumns = workspace.hideEmptyColumns ?? true
+  const setParams = (value: ComparisonWorkspace['params'] | ((current: ComparisonWorkspace['params']) => ComparisonWorkspace['params'])) => updateWorkspace('params', value)
+  const setModes = (value: ComparisonWorkspace['modes'] | ((current: ComparisonWorkspace['modes']) => ComparisonWorkspace['modes'])) => updateWorkspace('modes', value)
+  const setActiveTab = (value: ComparisonWorkspace['activeTab'] | ((current: ComparisonWorkspace['activeTab']) => ComparisonWorkspace['activeTab'])) => updateWorkspace('activeTab', value)
+  const setSelectedDataPoints = (value: ComparisonWorkspace['selectedDataPoints'] | ((current: string[]) => string[])) => updateWorkspace('selectedDataPoints', value)
+  const setUnitSelections = (value: ComparisonWorkspace['unitSelections'] | ((current: Record<string, string[]>) => Record<string, string[]>)) => updateWorkspace('unitSelections', value)
+  const setIncludeAllUnits = (value: ComparisonWorkspace['includeAllUnits'] | ((current: Record<string, boolean>) => Record<string, boolean>)) => updateWorkspace('includeAllUnits', value)
+  const setYearRange = (value: ComparisonWorkspace['yearRange'] | ((current: ComparisonWorkspace['yearRange']) => ComparisonWorkspace['yearRange'])) => updateWorkspace('yearRange', value)
+  const setMsrpRange = (value: ComparisonWorkspace['msrpRange'] | ((current: ComparisonWorkspace['msrpRange']) => ComparisonWorkspace['msrpRange'])) => updateWorkspace('msrpRange', value)
+  const setVariableSearch = (value: string | ((current: string) => string)) => updateWorkspace('variableSearch', value)
+  const setChartKind = (value: ComparisonWorkspace['chartKind'] | ((current: ComparisonWorkspace['chartKind']) => ComparisonWorkspace['chartKind'])) => updateWorkspace('chartKind', value)
+  const setGroupBy = (value: string | ((current: string) => string)) => updateWorkspace('groupBy', value)
+  const setYAxis = (value: string | ((current: string) => string)) => updateWorkspace('yAxis', value)
+  const setColorBy = (value: string | ((current: string) => string)) => updateWorkspace('colorBy', value)
+  const setChartSort = (value: ChartSort | ((current: ChartSort) => ChartSort)) => updateWorkspace('chartSort', value)
+  const setCategoryOrder = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('categoryOrder', value)
+  const setSortOpen = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('sortOpen', value)
+  const setChartRequest = (value: string | ((current: string) => string)) => updateWorkspace('chartRequest', value)
+  const setRequestMessage = (value: string | ((current: string) => string)) => updateWorkspace('requestMessage', value)
+  const setTrendLine = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('trendLine', value)
+  const setHiddenCategories = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('hiddenCategories', value)
+  const setCategoryColors = (value: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => updateWorkspace('categoryColors', value)
+  const setSelectionCollapsed = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('selectionCollapsed', value)
+  const setHideEmptyColumns = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('hideEmptyColumns', value)
+  const [draggedColumn, setDraggedColumn] = useState('')
+
+  function addComparison() {
+    const id = Math.max(...comparisons.map(item => item.id)) + 1
+    setComparisons(current => [...current, createComparison(id, 'graphs')])
+    setActiveComparisonId(id)
+  }
+
+  function deleteComparison(id: number) {
+    if (comparisons.length <= 1) return
+    const index = comparisons.findIndex(item => item.id === id)
+    const remaining = comparisons.filter(item => item.id !== id)
+    setComparisons(remaining)
+    if (activeComparisonId === id) setActiveComparisonId(remaining[Math.max(0, index - 1)].id)
+    if (editingComparisonId === id) setEditingComparisonId(null)
+  }
+
+  function saveComparisonTitle(id: number, title: string) {
+    setComparisons(current => current.map(item => item.id === id ? { ...item, title: title.trim() || item.title } : item))
+    setEditingComparisonId(null)
+  }
+  function updateSavedViews(next: SavedView[]) {
+    setSavedViews(next)
+    storeSavedViews(next)
+  }
+
+  function saveCurrentView(name: string) {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const { id: _id, ...state } = workspace
+    const view: SavedView = { name: trimmed, savedAt: new Date().toISOString(), workspace: { ...state, title: trimmed, sortOpen: false, requestMessage: '' } }
+    // Saving under an existing name replaces that view.
+    updateSavedViews([view, ...savedViews.filter(item => item.name !== trimmed)])
+    setComparisons(current => current.map(item => item.id === activeComparisonId ? { ...item, title: trimmed } : item))
+    setSaveName('')
+  }
+
+  function openSavedView(view: SavedView) {
+    const id = Math.max(...comparisons.map(item => item.id)) + 1
+    setComparisons(current => [...current, { ...createComparison(id), ...view.workspace, id }])
+    setActiveComparisonId(id)
+    setSavedOpen(false)
+  }
+
+  // A table sent from Insights opens in a new tab with its filters and columns.
+  const handledPreset = useRef(0)
+  useEffect(() => {
+    if (!incoming || handledPreset.current === incoming.nonce) return
+    handledPreset.current = incoming.nonce
+    const id = Math.max(...comparisons.map(item => item.id)) + 1
+    setComparisons(current => [...current, { ...createComparison(id, 'data'), title: incoming.title, unitSelections: incoming.filters, includeAllUnits: { msrp: true }, selectedDataPoints: incoming.columns }])
+    setActiveComparisonId(id)
+  }, [incoming?.nonce])
+
+  useEffect(() => {
+    if (initialRows && initialRows.length > 0) return
     const controller = new AbortController()
-    ;(async () => {
+    async function load() {
+      setLoading(true)
+      setError('')
       try {
-        setLoading(true)
-        const all: Row[] = []
+        const all: FeatureRow[] = []
         for (;;) {
-          const res = await fetch(`/api/features?offset=${all.length}&limit=500`, { signal: controller.signal })
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          const page = (await res.json()).rows as Row[]
-          if (!Array.isArray(page) || !page.length) break
-          all.push(...page)
+          const response = await fetch(`/api/features?offset=${all.length}&limit=500`, { signal: controller.signal })
+          if (!response.ok) throw new Error('Unable to load vehicle data. Check that the backend is running and connected to Supabase.')
+          const data = await response.json()
+          if (!Array.isArray(data.rows)) throw new Error('The vehicle API returned an invalid response.')
+          all.push(...data.rows)
+          if (data.rows.length === 0) break
         }
-        setInternalRows(all)
-      } catch (e) {
-        if (!controller.signal.aborted) setError(String(e))
+        setRows(all)
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load vehicle data.')
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
-    })()
+    }
+    void load()
     return () => controller.abort()
-  }, [initialRows])
+  }, [reload, initialRows])
 
-  const rows = initialRows && initialRows.length > 0 ? initialRows : internalRows
-
-  // Core Chart State
-  const [chartKind, setChartKind] = useState<ChartKind>(initialChartKind ?? 'bar')
-  const [xAxis, setXAxis] = useState<string>(initialXAxis ?? (initialCars?.length ? 'specific_car' : 'maker'))
-  const [yAxis, setYAxis] = useState<string>(initialYAxis ?? 'msrp')
-  const [chartSort, setChartSort] = useState<ChartSort>(initialChartSort ?? 'value-desc')
-  const [selectedMake, setSelectedMake] = useState<string>('')
-  const [showTrendLine, setShowTrendLine] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
-
-  // Specific Car Selection State
-  const [selectedCarKeys, setSelectedCarKeys] = useState<string[]>([])
-  const [showCarPickerModal, setShowCarPickerModal] = useState(false)
-  const [carSearchQuery, setCarSearchQuery] = useState('')
-  const [carPickerMakeFilter, setCarPickerMakeFilter] = useState('')
-
-  // If initialCars preset passed, populate car keys
-  useEffect(() => {
-    if (initialCars && initialCars.length > 0 && rows.length > 0) {
-      const matched = initialCars.map(carName => {
-        const found = rows.find(r => new RegExp(carName, 'i').test(String(r.model)))
-        return found ? trimKey(found) : null
-      }).filter(Boolean) as string[]
-      if (matched.length > 0) {
-        setSelectedCarKeys(matched)
-        setXAxis('specific_car')
-      }
-    } else if (!initialCars || initialCars.length === 0) {
-      setSelectedCarKeys([])
+  function set(key: keyof SearchParams, val: string) {
+    if (key === 'manufacturer') {
+      setParams(p => ({ ...p, manufacturer: val, model: '', year: '', grade: '' }))
+    } else if (key === 'model') {
+      setParams(p => ({ ...p, model: val, year: '', grade: '' }))
+    } else {
+      setParams(p => ({ ...p, [key]: val }))
     }
-  }, [initialCars, rows])
-
-  useEffect(() => {
-    if (initialXAxis !== undefined) setXAxis(initialXAxis)
-  }, [initialXAxis])
-
-  useEffect(() => {
-    if (initialYAxis !== undefined) setYAxis(initialYAxis)
-  }, [initialYAxis])
-
-  useEffect(() => {
-    if (initialChartKind !== undefined) setChartKind(initialChartKind)
-  }, [initialChartKind])
-
-  useEffect(() => {
-    if (initialChartSort !== undefined) setChartSort(initialChartSort)
-  }, [initialChartSort])
-
-  // Unique makers list
-  const makes = useMemo(() => {
-    return Array.from(new Set(rows.map(r => String(r.maker ?? '')).filter(Boolean))).sort()
-  }, [rows])
-
-  // Discover all distinct keys from rows dynamically to ensure 100% extraction coverage
-  const allRowKeys = useMemo(() => {
-    const keys = new Set<string>()
-    rows.forEach(r => {
-      Object.keys(r).forEach(k => {
-        if (k !== 'provenance' && k !== 'id' && k !== 'created_at' && k !== 'updated_at') {
-          keys.add(k)
-        }
-      })
-    })
-    return Array.from(keys)
-  }, [rows])
-
-  // Build complete X-Axis Groups including dynamically discovered columns
-  const xAxisGroups = useMemo(() => {
-    const knownKeys = new Set(X_AXIS_STATIC_GROUPS.flatMap(g => g.options.map(o => o.key)))
-    const extraKeys = allRowKeys.filter(k => !knownKeys.has(k))
-
-    if (extraKeys.length === 0) return X_AXIS_STATIC_GROUPS
-
-    return [
-      ...X_AXIS_STATIC_GROUPS,
-      {
-        group: 'Additional Extracted Columns',
-        options: extraKeys.map(k => ({
-          key: k,
-          label: getColumnLabel(k),
-        })),
-      },
-    ]
-  }, [allRowKeys])
-
-  // Build complete Y-Axis Groups including dynamically discovered columns
-  const yAxisGroups = useMemo(() => {
-    const knownKeys = new Set(Y_AXIS_STATIC_GROUPS.flatMap(g => g.options.map(o => o.key)))
-    const extraKeys = allRowKeys.filter(k => !knownKeys.has(k))
-
-    if (extraKeys.length === 0) return Y_AXIS_STATIC_GROUPS
-
-    return [
-      ...Y_AXIS_STATIC_GROUPS,
-      {
-        group: 'Additional Extracted Metrics (%)',
-        options: extraKeys.map(k => ({
-          key: k,
-          label: `${getColumnLabel(k)} (%)`,
-        })),
-      },
-    ]
-  }, [allRowKeys])
-
-  // Filtered rows for graphing
-  const filteredRows = useMemo(() => {
-    if (selectedCarKeys.length > 0) {
-      return rows.filter(r => selectedCarKeys.includes(trimKey(r)))
-    }
-    if (!selectedMake) return rows
-    return rows.filter(r => String(r.maker ?? '').toLowerCase() === selectedMake.toLowerCase())
-  }, [rows, selectedCarKeys, selectedMake])
-
-  // Helper for metric value extraction
-  function extractValue(row: FeatureRow, metric: string): number | null {
-    if (metric === '__count') return 1
-    const raw = row[metric]
-    if (raw == null) return null
-    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
-    const str = String(raw).trim()
-    if (!str) return null
-    const cleaned = str.replace(/[$,]/g, '')
-    const num = Number(cleaned)
-    if (!Number.isNaN(num) && Number.isFinite(num) && cleaned !== '') {
-      return num
-    }
-    // For feature columns (e.g. fr_heat, dr_lumbar, etc.), calculate percentage availability
-    // Standard / Power = 100%, Optional = 50%, Not Available = 0%
-    const text = str.toUpperCase()
-    if (text === 'O' || text === 'PWR' || text === 'STANDARD' || text === 'YES' || text === 'STD') return 100
-    if (text.includes('OPT') || text === 'OPTION') return 50
-    return isAvailable(row, metric) ? 100 : 0
   }
 
-  // Aggregate Data for Chart
+  function toggleMode(key: keyof FieldModes) {
+    setModes(m => ({ ...m, [key]: m[key] === 'select' ? 'type' : 'select' }))
+    set(key as keyof SearchParams, '')
+  }
+
+  // The MSRP range applies only when valid: neither edge below 0, and max greater than min.
+  const msrpError = includeAllUnits.msrp ? ''
+    : [msrpRange.min, msrpRange.max].some(value => value !== '' && Number(value) < 0) ? 'MSRP cannot be below $0.'
+      : msrpRange.min !== '' && msrpRange.max !== '' && Number(msrpRange.max) <= Number(msrpRange.min) ? 'Max MSRP must be greater than min.' : ''
+  const msrpApplies = !includeAllUnits.msrp && !msrpError
+  const results = useMemo(() => rows.filter(row =>
+    (includeAllUnits.make || !unitSelections.maker?.length || unitSelections.maker.includes(String(row.maker ?? ''))) &&
+    (includeAllUnits.model || !unitSelections.model?.length || unitSelections.model.includes(String(row.model ?? ''))) &&
+    (includeAllUnits.model || !unitSelections.class?.length || unitSelections.class.includes(filterValue(row, 'class'))) &&
+    (includeAllUnits.year || !unitSelections.my?.length || unitSelections.my.includes(String(row.my ?? ''))) &&
+    (includeAllUnits.trim || !unitSelections.trim?.length || unitSelections.trim.includes(String(row.trim ?? ''))) &&
+    (includeAllUnits.trim || !unitSelections.pt?.length || unitSelections.pt.includes(String(row.pt ?? ''))) &&
+    (!unitSelections.data_source?.length || unitSelections.data_source.includes(String(row.data_source ?? ''))) &&
+    (includeAllUnits.year || !yearRange.min || Number(row.my) >= Number(yearRange.min)) && (includeAllUnits.year || !yearRange.max || Number(row.my) <= Number(yearRange.max)) &&
+    (!msrpApplies || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) && (!msrpApplies || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max))
+  ), [rows, unitSelections, includeAllUnits, yearRange, msrpRange, msrpApplies])
+
+  function handleReset() {
+    setParams({ manufacturer: '', model: '', year: '', grade: '' })
+    setUnitSelections({})
+    setIncludeAllUnits({ year: true, msrp: true })
+    setYearRange({ min: '', max: '' })
+    setMsrpRange({ min: '', max: '' })
+    setSelectedDataPoints(BASIC_COLUMNS)
+    setGroupBy('my')
+    setYAxis('msrp')
+    setColorBy('')
+    setChartKind('bar')
+    setChartSort('alphabetical-asc')
+    setCategoryOrder([])
+    setHiddenCategories([])
+    setCategoryColors({})
+  }
+
+  // ① Row filters. Values are kept per field in unitSelections; includeAllUnits is cleared so they apply.
+  const picked = (key: string) => {
+    const section = ROW_FILTERS.find(f => f.key === key)?.section ?? ''
+    return includeAllUnits[section] ? [] : unitSelections[key] ?? []
+  }
+  const matchesFilters = (row: FeatureRow, upTo: number, selections: Record<string, string[]>) =>
+    ROW_FILTERS.slice(0, upTo).every(f => !(selections[f.key] ?? []).length || selections[f.key].includes(filterValue(row, f.key)))
+  const currentSelections = Object.fromEntries(ROW_FILTERS.map(f => [f.key, picked(f.key)]))
+  function filterOptions(index: number) {
+    const key = ROW_FILTERS[index].key
+    const values = [...new Set(rows.filter(row => matchesFilters(row, index, currentSelections)).map(row => filterValue(row, key)).filter(Boolean))].sort()
+    return key === 'my' ? values.reverse() : values
+  }
+  function setRowFilter(index: number, values: string[]) {
+    const next: Record<string, string[]> = { ...currentSelections, [ROW_FILTERS[index].key]: values }
+    // Drop later choices that the new selection no longer allows.
+    ROW_FILTERS.forEach((f, j) => {
+      if (j <= index) return
+      const pool = new Set(rows.filter(row => matchesFilters(row, j, next)).map(row => filterValue(row, f.key)))
+      next[f.key] = next[f.key].filter(value => pool.has(value))
+    })
+    setUnitSelections(current => ({ ...current, ...next }))
+    setIncludeAllUnits(current => ({ ...current, ...Object.fromEntries(ROW_FILTERS.map(f => [f.section, false])) }))
+  }
+  function setMsrpEdge(edge: 'min' | 'max', value: string) {
+    setMsrpRange(current => ({ ...current, [edge]: value }))
+    setIncludeAllUnits(current => ({ ...current, msrp: false }))
+  }
+  const rowFiltersOn = ROW_FILTERS.some(f => picked(f.key).length) || Boolean((!includeAllUnits.msrp && (msrpRange.min || msrpRange.max)) || (!includeAllUnits.year && (yearRange.min || yearRange.max)))
+  function clearRowFilters() {
+    setUnitSelections({})
+    setIncludeAllUnits({ year: true, msrp: true })
+    setYearRange({ min: '', max: '' })
+    setMsrpRange({ min: '', max: '' })
+  }
+
+  // ② Columns.
+  function setColumns(keys: string[], on: boolean) {
+    setSelectedDataPoints(current => on ? [...new Set([...current, ...keys])] : current.filter(key => !keys.includes(key)))
+  }
+  function moveColumn(target: string) {
+    if (!draggedColumn || draggedColumn === target || BASIC_COLUMNS.includes(draggedColumn) || BASIC_COLUMNS.includes(target)) return
+    setSelectedDataPoints(current => {
+      const next = current.filter(key => key !== draggedColumn)
+      next.splice(next.indexOf(target), 0, draggedColumn)
+      return next
+    })
+  }
+
+  function variableLabel(key: string) {
+    if (key === '__count') return 'Record count'
+    return identityLabels[key] ?? fullLabel(key).replace(/^ · /, '')
+  }
+
+  const options = (key: string, source = rows) => [...new Set(source.map(row => row[key]).filter(value => value != null).map(String))].sort()
+  const manufacturerRows = rows.filter(row => matchesChoice(row.maker, params.manufacturer, 'select'))
+  const modelOptions = options('model', manufacturerRows)
+  const gradeOptions = options('trim', manufacturerRows.filter(row => matchesChoice(row.model, params.model, modes.model)))
+  const allModelOptions = options('model')
+  const allGradeOptions = options('trim')
+  const makeOptions = options('maker')
+  const yearOptions = options('my').sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+  const dataMetadata = new Set(['id', 'staging_id', 'source_url', 'created_at', 'updated_at', 'provenance', 'verbatim_citations'])
+  const dataKeys = [...new Set([...knownSupabaseColumns, ...rows.flatMap(row => Object.keys(row).filter(key => !dataMetadata.has(key)))])]
+  const fields = dataKeys.filter(isFeatureKey).sort((a, b) => fullLabel(a).localeCompare(fullLabel(b)))
+  const featureSections = [
+    { id: 'dr', title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
+    { id: 'as', title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },
+    { id: 'fr', title: 'Front row (FR)', keys: fields.filter(key => key.startsWith('fr_')) },
+    { id: 'mid', title: '2nd row (MID)', keys: fields.filter(key => key.startsWith('mid_')) },
+    { id: 'rr', title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
+  ]
+  const groupedFeatureKeys = new Set(featureSections.flatMap(section => section.keys))
+  const vehicleSpecKeys = ['msrp', 'positions', 'optional_positions', 'total_weight', 'trim_matl'].filter(key => dataKeys.includes(key))
+  const otherFieldKeys = dataKeys.filter(key => !vehicleSpecKeys.includes(key) && !identityFields.includes(key) && !groupedFeatureKeys.has(key))
+  const variableSearchKeys = dataKeys.filter(key => `${identityLabels[key] ?? fullLabel(key)} ${key}`.toLowerCase().includes(variableSearch.trim().toLowerCase()))
+
+  const effectiveXAxis = groupBy && dataKeys.includes(groupBy) ? groupBy : (dataKeys.includes('my') ? 'my' : (dataKeys[0] ?? ''))
+  const effectiveYAxis = yAxis === '__count' || dataKeys.includes(yAxis) ? yAxis : (dataKeys.includes('msrp') ? 'msrp' : (dataKeys[0] ?? ''))
+  const selectedMeasures = effectiveYAxis ? [effectiveYAxis] : []
+  const effectiveColorBy = colorBy && dataKeys.includes(colorBy) ? colorBy : ''
+  // Make, Model, Year, Trim, Powertrain, MSRP always lead in that order; other columns follow in the order picked.
+  const chosenColumns = [...BASIC_COLUMNS.filter(key => selectedDataPoints.includes(key)), ...selectedDataPoints.filter(key => !BASIC_COLUMNS.includes(key))]
+    .filter(key => dataKeys.includes(key))
+  const emptyColumns = chosenColumns.filter(key => results.every(row => isEmptyCell(row, key)))
+  const tableFields = hideEmptyColumns ? chosenColumns.filter(key => !emptyColumns.includes(key)) : chosenColumns
+  const columnGroups = [
+    { id: 'vehicle', title: 'Vehicle', keys: [...identityFields, ...vehicleSpecKeys].filter(key => dataKeys.includes(key)) },
+    ...featureSections,
+    { id: 'other', title: 'Other', keys: otherFieldKeys },
+  ].filter(group => group.keys.length > 0)
+  const presetBase = ['maker', 'model', 'my', 'trim'].filter(key => dataKeys.includes(key))
+  const columnPresets = [
+    { label: 'Basics', keys: BASIC_COLUMNS.filter(key => dataKeys.includes(key)) },
+    ...featureSections.filter(section => section.keys.length).map(section => ({ label: section.title.replace(/ \(.*\)$/, ''), keys: [...presetBase, ...section.keys] })),
+    { label: 'Heat & vent', keys: [...presetBase, ...fields.filter(key => /_(heat|avs)$/.test(key))] },
+    { label: 'All columns', keys: columnGroups.flatMap(group => group.keys) },
+  ]
+
+  const graphAxisSections = [
+    { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class', 'data_source'].filter(key => dataKeys.includes(key)) },
+    { title: 'Vehicle specs', keys: vehicleSpecKeys },
+    { title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
+    { title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },
+    { title: 'Front row (FR)', keys: fields.filter(key => key.startsWith('fr_')) },
+    { title: '2nd row (MID)', keys: fields.filter(key => key.startsWith('mid_')) },
+    { title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
+    { title: 'Other columns', keys: otherFieldKeys },
+  ].filter(section => section.keys.length > 0)
+
+  const graphYAxisSections = [
+    { title: 'Vehicle specs & metrics', keys: vehicleSpecKeys.filter(key => key !== 'trim_matl') },
+    { title: 'Driver seat (DR)', keys: fields.filter(key => key.startsWith('dr_')) },
+    { title: 'Passenger seat (AS)', keys: fields.filter(key => key.startsWith('as_')) },
+    { title: 'Front row (FR)', keys: fields.filter(key => key.startsWith('fr_')) },
+    { title: '2nd row (MID)', keys: fields.filter(key => key.startsWith('mid_')) },
+    { title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
+    { title: 'Other columns', keys: otherFieldKeys },
+  ].filter(section => section.keys.length > 0)
+
   const chartData = useMemo(() => {
     const grouped = new Map<string, FeatureRow[]>()
-    filteredRows.forEach(row => {
-      const category = xAxis === 'specific_car'
-        ? `${row.maker ?? ''} ${row.model ?? ''} ${row.trim ?? ''}`.trim()
-        : xAxis
-          ? (isFeatureKey(xAxis) ? valueText(row, xAxis) : String(row[xAxis] ?? '—'))
-          : '—'
-      if (category && category !== '—' && category !== 'null' && category !== 'undefined') {
-        grouped.set(category, [...(grouped.get(category) ?? []), row])
-      }
+    results.forEach(row => {
+      const category = effectiveXAxis
+        ? (isFeatureKey(effectiveXAxis) ? valueText(row, effectiveXAxis) : display(row[effectiveXAxis]))
+        : '—'
+      if (category !== '—') grouped.set(category, [...(grouped.get(category) ?? []), row])
     })
-
-    const points = [...grouped.entries()].map(([category, categoryRows]) => {
+    return [...grouped.entries()].map(([category, categoryRows]) => {
       const point: Record<string, string | number> = { category }
-      if (yAxis === '__count') {
+      if (effectiveYAxis === '__count') {
         point.__count = categoryRows.length
-      } else if (yAxis) {
-        const values = categoryRows.map(row => extractValue(row, yAxis)).filter((v): v is number => v != null)
-        if (values.length) {
-          const avg = values.reduce((sum, v) => sum + v, 0) / values.length
-          point[yAxis] = Math.round(avg * 10) / 10
-        } else {
-          point[yAxis] = 0
-        }
+      } else if (effectiveYAxis) {
+        const values = categoryRows.map(row => chartValue(row, effectiveYAxis)).filter((value): value is number => value != null)
+        if (values.length) point[effectiveYAxis] = values.reduce((sum, value) => sum + value, 0) / values.length
       }
+      if (effectiveColorBy) point.colorCategory = display(categoryRows[0]?.[effectiveColorBy])
       return point
     })
-
-    // Sort
+  }, [results, effectiveXAxis, effectiveYAxis, effectiveColorBy])
+  const colorValueColors = Object.fromEntries([...new Set(chartData.map(point => String(point.colorCategory ?? '')))].filter(Boolean).map((value, index) => [value, variableColorPalette[index % variableColorPalette.length]]))
+  const sortedChartData = useMemo(() => {
+    const sorted = [...chartData]
     if (chartSort === 'alphabetical-asc' || chartSort === 'alphabetical-desc') {
-      points.sort((a, b) => {
-        const ord = String(a.category).localeCompare(String(b.category), undefined, { numeric: true })
-        return chartSort === 'alphabetical-asc' ? ord : -ord
+      sorted.sort((a, b) => {
+        const order = String(a.category).localeCompare(String(b.category), undefined, { numeric: true })
+        return chartSort === 'alphabetical-asc' ? order : -order
       })
     } else if (chartSort === 'value-asc' || chartSort === 'value-desc') {
-      points.sort((a, b) => {
-        const valA = Number(a[yAxis] ?? 0)
-        const valB = Number(b[yAxis] ?? 0)
-        return chartSort === 'value-asc' ? valA - valB : valB - valA
+      const measure = selectedMeasures[0]
+      sorted.sort((a, b) => {
+        const order = Number(a[measure] ?? 0) - Number(b[measure] ?? 0)
+        return chartSort === 'value-asc' ? order : -order
       })
+    } else {
+      const order = new Map(categoryOrder.map((category, index) => [category, index]))
+      sorted.sort((a, b) => (order.get(String(a.category)) ?? Number.MAX_SAFE_INTEGER) - (order.get(String(b.category)) ?? Number.MAX_SAFE_INTEGER))
     }
+    return sorted
+  }, [chartData, chartSort, categoryOrder, selectedMeasures.join('|')])
+  const visibleMeasures = selectedMeasures
+  const visibleChartData = sortedChartData.filter(point => !hiddenCategories.includes(String(point.category)))
+  const visiblePieData = sortedChartData.filter(point => !hiddenCategories.includes(String(point.category)))
+  const metricColorMap = effectiveYAxis ? { [effectiveYAxis]: chartColors[0] } : {}
+  const categoryColorMap = Object.fromEntries(sortedChartData.map((point, index) => {
+    const category = String(point.category)
+    const colorKey = effectiveColorBy ? String(point.colorCategory ?? '') : category
+    return [category, categoryColors[colorKey] ?? categoryColors[category] ?? (effectiveColorBy ? colorValueColors[colorKey] : chartColors[0]) ?? chartColors[0]]
+  }))
 
-    return points
-  }, [filteredRows, xAxis, yAxis, chartSort])
+  const displayTitle = activeTab === 'graphs'
+    ? `${variableLabel(effectiveXAxis)} by ${selectedMeasures.length ? selectedMeasures.map(variableLabel).join(' + ') : 'selected data'}`
+    : `${[params.manufacturer, params.model, params.year, params.grade].filter(Boolean).join(' ') || 'All makes'} data`
 
-  // Summary Metrics
-  const summaryStats = useMemo(() => {
-    if (!chartData.length) return null
-    const values = chartData.map(p => Number(p[yAxis] ?? 0))
-    const maxVal = Math.max(...values)
-    const minVal = Math.min(...values)
-    const avgVal = Math.round(values.reduce((s, v) => s + v, 0) / values.length)
-    const maxItem = chartData.find(p => Number(p[yAxis]) === maxVal)
-    const minItem = chartData.find(p => Number(p[yAxis]) === minVal)
+  function toggleDataPoint(key: string) {
+    setSelectedDataPoints(current => current.includes(key)
+      ? current.filter(item => item !== key)
+      : [...current, key])
+  }
 
-    return {
-      count: chartData.length,
-      max: { val: maxVal, label: String(maxItem?.category ?? '') },
-      min: { val: minVal, label: String(minItem?.category ?? '') },
-      avg: avgVal,
+  function toggleCategory(category: string) {
+    setHiddenCategories(current => current.includes(category) ? current.filter(item => item !== category) : [...current, category])
+  }
+
+  function reorderCategory(target: string) {
+    if (!draggedCategory || draggedCategory === target) return
+    const current = chartSort === 'manual' && categoryOrder.length
+      ? [...categoryOrder]
+      : sortedChartData.map(point => String(point.category))
+    const from = current.indexOf(draggedCategory)
+    const to = current.indexOf(target)
+    if (from < 0 || to < 0) return
+    current.splice(to, 0, current.splice(from, 1)[0])
+    setCategoryOrder(current)
+    setChartSort('manual')
+  }
+
+  function applyChartRequest() {
+    const normalized = chartRequest.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    if (!normalized) return
+    handleReset()
+    setRequestMessage('')
+    const stopWords = new Set(['a', 'all', 'and', 'as', 'by', 'chart', 'data', 'for', 'graph', 'show', 'the', 'to', 'with', 'usd'])
+    const canonicalTerm = (term: string) => ({ heated: 'heat', heating: 'heat', price: 'msrp', cost: 'msrp', year: 'my' })[term] ?? term
+    const requestTerms = normalized.split(' ').map(canonicalTerm).filter(term => term.length > 1 && !stopWords.has(term))
+    const mentions = (value: string) => {
+      const terms = value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').map(canonicalTerm).filter(term => term.length > 1 && !stopWords.has(term))
+      return terms.length > 0 && terms.every(term => requestTerms.includes(term))
     }
-  }, [chartData, yAxis])
+    const requestedFields = dataKeys.filter(key => [key, variableLabel(key), fullLabel(key)].some(mentions))
+    if (/\b(price|cost)\b/.test(normalized) && dataKeys.includes('msrp')) requestedFields.push('msrp')
+    const uniqueFields = [...new Set(requestedFields)]
+    const requestedGroup = normalized.includes('by model') || normalized.includes('per model') ? 'model'
+      : normalized.includes('by year') || normalized.includes('per year') || normalized.includes('over time') ? 'my'
+        : normalized.includes('by make') || normalized.includes('by manufacturer') || normalized.includes('per make') ? 'maker'
+          : normalized.includes('by trim') || normalized.includes('per trim') || normalized.includes('by grade') ? 'trim'
+            : normalized.includes('by powertrain') ? 'pt' : ''
+    const requestedMake = makeOptions.find(mentions)
+    const requestedModel = allModelOptions.find(mentions)
+    const requestedClass = options('class').find(mentions)
+    const requestRangeText = chartRequest.toLowerCase().replace(/[$,]/g, '')
+    const yearRangeMatch = requestRangeText.match(/(?:between|from)?\s*(?:year\s*)?((?:19|20|21)\d{2})\s*(?:and|to|-)\s*((?:19|20|21)\d{2})/)
+    const requestedYear = yearRangeMatch ? '' : yearOptions.find(mentions)
+    const requestedGrade = allGradeOptions.find(mentions)
+    const requestedPowertrain = options('pt').find(mentions)
+    const priceRangeMatch = requestRangeText.match(/(?:between|from)\s+(\d{4,7})\s+(?:and|to|-)\s+(\d{4,7})/)
+    const cleanNumber = (value: string) => value.replace(/,/g, '')
 
-  // Descriptive Labels
-  const xAxisLabel = useMemo(() => {
-    if (xAxis === 'specific_car') return 'Specific Vehicle & Trim'
-    return getColumnLabel(xAxis)
-  }, [xAxis])
-
-  const yAxisLabel = useMemo(() => {
-    if (yAxis === '__count') return 'Vehicle / Trim Count'
-    const lbl = getColumnLabel(yAxis)
-    if (yAxis.endsWith('_wt') || yAxis === 'total_weight') return `${lbl} (kg)`
-    if (yAxis === 'msrp') return `${lbl}`
-    if (yAxis.endsWith('_count') || yAxis === 'positions' || yAxis === 'rr_passengers') return `${lbl}`
-    if (yAxis.startsWith('dr_') || yAxis.startsWith('as_') || yAxis.startsWith('fr_') || yAxis.startsWith('mid_') || yAxis.startsWith('rr_')) {
-      return `${lbl} Availability (%)`
-    }
-    return lbl
-  }, [yAxis])
-
-  // Trims available for car picker modal
-  const availablePickerTrims = useMemo(() => {
-    return rows.filter(r => {
-      if (carPickerMakeFilter && String(r.maker ?? '').toLowerCase() !== carPickerMakeFilter.toLowerCase()) return false
-      if (carSearchQuery) {
-        const q = carSearchQuery.toLowerCase()
-        const text = `${r.maker} ${r.model} ${r.trim} ${r.pt} ${r.my}`.toLowerCase()
-        return text.includes(q)
-      }
-      return true
+    setSelectedDataPoints([...new Set(['my', 'msrp', ...uniqueFields,
+      ...(requestedMake ? ['maker'] : []), ...(requestedModel ? ['model'] : []), ...(requestedClass ? ['class'] : []),
+      ...(requestedYear ? ['my'] : []), ...(requestedGrade ? ['trim'] : []), ...(requestedPowertrain ? ['pt'] : []),
+    ])])
+    setIncludeAllUnits({ year: !requestedYear && !yearRangeMatch, msrp: !priceRangeMatch })
+    setUnitSelections({
+      ...(requestedMake ? { maker: [requestedMake] } : {}),
+      ...(requestedModel ? { model: [requestedModel] } : {}),
+      ...(requestedClass ? { class: [requestedClass] } : {}),
+      ...(requestedYear ? { my: [requestedYear] } : {}),
+      ...(requestedGrade ? { trim: [requestedGrade] } : {}),
+      ...(requestedPowertrain ? { pt: [requestedPowertrain] } : {}),
     })
-  }, [rows, carPickerMakeFilter, carSearchQuery])
+    if (yearRangeMatch) setYearRange({ min: yearRangeMatch[1], max: yearRangeMatch[2] })
+    if (priceRangeMatch) setMsrpRange({ min: cleanNumber(priceRangeMatch[1]), max: cleanNumber(priceRangeMatch[2]) })
+    if (requestedGroup && dataKeys.includes(requestedGroup)) setGroupBy(requestedGroup)
+    const requestedYAxis = uniqueFields.find(key => fields.includes(key) && isFeatureKey(key) && key !== 'trim_matl')
+    if (requestedYAxis) setYAxis(requestedYAxis)
+    const requestedColor = dataKeys.find(key => normalized.includes(`color by ${key}`) || normalized.includes(`colour by ${key}`))
+    if (requestedColor) setColorBy(requestedColor)
 
-  function handleToggleCar(key: string) {
-    setSelectedCarKeys(prev => {
-      if (prev.includes(key)) {
-        return prev.filter(k => k !== key)
-      } else {
-        const next = [...prev, key]
-        if (next.length > 0 && xAxis !== 'specific_car') {
-          setXAxis('specific_car')
-        }
-        return next
+    if (/\b(pie|donut)\b/.test(normalized)) setChartKind('pie')
+    else if (/\b(line|trend)\b/.test(normalized)) setChartKind('line')
+    else if (/\b(bar|column)\b/.test(normalized)) setChartKind('bar')
+    if (/\b(descending|high to low|largest first)\b/.test(normalized)) setChartSort('value-desc')
+    else if (/\b(ascending|low to high|smallest first)\b/.test(normalized)) setChartSort('value-asc')
+
+    const matched = uniqueFields.length > 0 || requestedGroup || requestedMake || requestedModel || requestedClass || requestedYear || requestedGrade || requestedPowertrain || yearRangeMatch || priceRangeMatch ||
+      /\b(price|cost|pie|donut|line|trend|bar|column|high to low|descending|largest first|low to high|ascending|smallest first)\b/.test(normalized)
+    setRequestMessage(matched ? 'Selection updated from your request.' : 'No matching fields or filters found. Try a make, model, year, feature, or chart type.')
+  }
+
+  const exportLegend: LegendItem[] = chartKind === 'pie'
+    ? visiblePieData.map(point => ({ label: String(point.category), color: categoryColorMap[String(point.category)] }))
+    : effectiveColorBy ? Object.entries(colorValueColors).map(([label, color]) => ({ label: `${variableLabel(effectiveColorBy)}: ${label}`, color: categoryColors[label] ?? color })) : []
+
+  async function runExport(format: 'png' | 'svg' | 'csv') {
+    setExportOpen(false)
+    setExportError('')
+    try {
+      if (format === 'csv') {
+        const measure = selectedMeasures[0]
+        exportCsv(displayTitle, [variableLabel(effectiveXAxis), variableLabel(measure)],
+          visibleChartData.map(point => [String(point.category), point[measure] == null ? '' : String(point[measure])]))
+      } else if (graphRef.current) {
+        if (format === 'png') await exportPng(graphRef.current, displayTitle, exportLegend)
+        else exportSvg(graphRef.current, displayTitle)
       }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Export failed.')
+    }
+  }
+
+  const recordsText = `${results.length} of ${rows.length} records`
+  async function saveGraph() {
+    const custom = Boolean(effectiveColorBy) || Object.keys(categoryColors).length > 0
+    const points = chartKind === 'pie' ? visiblePieData : visibleChartData
+    const value = (point: Record<string, unknown>, key: string) => Number(point[key] ?? 0) || 0
+    // Colours that PowerPoint charts can't reproduce (per-bar colours) are kept by saving a picture instead.
+    const chart = custom && chartKind !== 'pie' ? undefined : chartKind === 'pie'
+      ? { type: 'pie' as const, labels: points.map(p => String(p.category)), colors: points.map(p => categoryColorMap[String(p.category)]),
+          series: [{ name: variableLabel(selectedMeasures[0]), values: points.map(p => value(p, selectedMeasures[0])) }] }
+      : { type: chartKind, labels: points.map(p => String(p.category)), colors: visibleMeasures.map((m, i) => metricColorMap[m] ?? chartColors[i % chartColors.length]),
+          series: visibleMeasures.map(m => ({ name: variableLabel(m), values: points.map(p => value(p, m)) })) }
+    saveSlide({
+      title: displayTitle, subtitle: recordsText, origin: 'Graph builder',
+      ...(chart ? { chart } : { image: await chartImage(graphRef.current!, '', exportLegend) }),
+    })
+  }
+  function saveTable() {
+    // Identity columns repeat on every slide; feature columns go 10 per slide so the table stays readable.
+    const identity = tableFields.filter(f => !isFeatureKey(f)), features = tableFields.filter(isFeatureKey)
+    const chunks = features.length ? Array.from({ length: Math.ceil(features.length / 10) }, (_, i) => features.slice(i * 10, i * 10 + 10)) : [[]]
+    let unofficial = 0
+    const cell = (row: FeatureRow, field: string) => {
+      if (!isFeatureKey(field)) return display(row[field])
+      if (isUnofficial(row, field)) { unofficial++; return `${valueText(row, field)} *` }
+      return valueText(row, field)
+    }
+    chunks.forEach((chunk, i) => {
+      const fields = [...identity, ...chunk]
+      unofficial = 0
+      const body = results.map(row => fields.map(field => cell(row, field)))
+      saveSlide({
+        title: chunks.length > 1 ? `${displayTitle} (${i + 1}/${chunks.length})` : displayTitle, subtitle: recordsText, origin: 'Graph builder',
+        table: { headers: fields.map(f => identityLabels[f] ?? fullLabel(f)), rows: body },
+        note: unofficial ? `* ${unofficial} value${unofficial === 1 ? '' : 's'} from third-party sites (unofficial)` : undefined,
+      })
     })
   }
 
-  function handleSavePreset() {
-    const preset = {
-      name: `Graph: ${yAxisLabel} by ${xAxisLabel} (${chartKind})`,
-      config: { chartKind, xAxis, yAxis, chartSort, selectedMake, selectedCarKeys },
-      date: new Date().toISOString(),
-    }
-    const existing = JSON.parse(localStorage.getItem('fcri_saved_views') || '[]')
-    localStorage.setItem('fcri_saved_views', JSON.stringify([preset, ...existing].slice(0, 15)))
-    alert('Graph preset saved to local storage!')
-  }
-
-  // Pre-configured comparison packs
-  function handleApplyPresetComparison(type: 'crv_comp' | 'crv_walk' | 'rav4_walk') {
-    if (type === 'crv_comp') {
-      const crv = rows.find(r => /cr-v/i.test(String(r.model)) && /sport touring|touring|ex-l/i.test(String(r.trim)))
-      const rav4 = rows.find(r => /rav4/i.test(String(r.model)) && /limited|xle/i.test(String(r.trim)))
-      const forester = rows.find(r => /forester/i.test(String(r.model)) && /touring|sport/i.test(String(r.trim)))
-      const tucson = rows.find(r => /tucson/i.test(String(r.model)) && /limited/i.test(String(r.trim)))
-      const picked = [crv, rav4, forester, tucson].filter(Boolean).map(r => trimKey(r!))
-      setSelectedCarKeys(picked)
-      setXAxis('specific_car')
-      setYAxis('msrp')
-      setChartKind('bar')
-    } else if (type === 'crv_walk') {
-      const crvTrims = rows.filter(r => /cr-v/i.test(String(r.model))).slice(0, 6).map(r => trimKey(r))
-      setSelectedCarKeys(crvTrims)
-      setXAxis('specific_car')
-      setYAxis('msrp')
-      setChartKind('bar')
-    } else if (type === 'rav4_walk') {
-      const rav4Trims = rows.filter(r => /rav4/i.test(String(r.model))).slice(0, 6).map(r => trimKey(r))
-      setSelectedCarKeys(rav4Trims)
-      setXAxis('specific_car')
-      setYAxis('msrp')
-      setChartKind('bar')
-    }
-    setShowCarPickerModal(false)
+  function exportTable() {
+    exportCsv(displayTitle, tableFields.map(field => identityLabels[field] ?? fullLabel(field)), results.map(row => tableFields.map(field => row[field] == null ? '' : display(row[field]))))
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 text-slate-800 p-4 sm:p-6 space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2">
-            <LineChart className="w-5 h-5 text-blue-600" />
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Graph Studio</h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Interactive visual charting workbench with 100% feature coverage across all 75+ extracted automotive parameters.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleSavePreset}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
-          >
-            <Bookmark className="w-3.5 h-3.5 text-slate-500" />
-            <span>Save Preset</span>
-          </button>
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-black shadow-2xs cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5 text-slate-300" />
-            <span>Export / Print</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Specific Cars Active Strip / Add Car Trigger */}
-      {selectedCarKeys.length > 0 ? (
-        <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3.5 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 font-mono">
-              <Car className="w-4 h-4 text-blue-600" />
-              <span>Plotting {selectedCarKeys.length} Specific Vehicles Side-by-Side:</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowCarPickerModal(true)}
-                className="inline-flex items-center gap-1 text-xs bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-md font-semibold cursor-pointer shadow-2xs"
-              >
-                <Plus className="w-3 h-3" />
-                <span>Add / Edit Cars</span>
-              </button>
-              <button
-                onClick={() => setSelectedCarKeys([])}
-                className="text-xs text-blue-700 hover:underline font-medium cursor-pointer"
-              >
-                Clear (Return to Market Overview)
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-            {selectedCarKeys.map(key => {
-              const r = rows.find(row => trimKey(row) === key)
-              const label = r ? `${r.maker} ${r.model} ${r.trim}` : key
-              return (
-                <span
-                  key={key}
-                  className="inline-flex items-center gap-1.5 text-xs bg-white text-slate-800 px-2.5 py-1 rounded-lg border border-blue-200 shadow-2xs font-medium"
-                >
-                  <span>{label}</span>
-                  {r?.msrp && (
-                    <span className="text-[10px] text-slate-400 font-mono">${Number(r.msrp).toLocaleString()}</span>
-                  )}
-                  <button
-                    onClick={() => handleToggleCar(key)}
-                    className="text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer"
-                    title="Remove vehicle"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )
-            })}
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 text-xs shadow-xs">
-          <div className="flex items-center gap-2 text-slate-600">
-            <Car className="w-4 h-4 text-slate-400 shrink-0" />
-            <span>Currently plotting aggregated market data across all {rows.length} trims.</span>
-          </div>
-          <button
-            onClick={() => setShowCarPickerModal(true)}
-            className="inline-flex items-center gap-1.5 text-xs bg-slate-900 hover:bg-black text-white px-3 py-1.5 rounded-lg font-semibold cursor-pointer shadow-2xs"
-          >
-            <Plus className="w-3.5 h-3.5 text-slate-300" />
-            <span>Add Specific Cars to Compare</span>
-          </button>
-        </div>
-      )}
-
-      {/* Quick Analytical Presets */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold text-slate-400 font-mono flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-amber-500" />
-          <span>Quick Views:</span>
-        </span>
-        {QUICK_PRESETS.map((p, i) => (
-          <button
-            key={i}
-            onClick={() => {
-              if (p.cars) {
-                handleApplyPresetComparison('crv_comp')
-              } else {
-                setSelectedCarKeys([])
-                setXAxis(p.x)
-                setYAxis(p.y)
-                setChartKind(p.kind)
-                setChartSort(p.sort)
-              }
-            }}
-            className={`text-xs px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors border ${
-              xAxis === p.x && yAxis === p.y && chartKind === p.kind && (!p.cars || selectedCarKeys.length > 0)
-                ? 'bg-blue-50 text-blue-800 border-blue-300 font-semibold'
-                : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Primary Configuration Toolbar (All 75+ Extracted Features in Optgroups) */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* X Axis */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5 font-mono">
-              X-Axis
-            </label>
-            <select
-              value={xAxis}
-              onChange={e => setXAxis(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+    <div className="database-workspace bg-slate-50 flex flex-col h-full overflow-hidden text-slate-800">
+      <header className="workspace-header border-b border-slate-200 bg-white px-4 py-2 flex items-center justify-between gap-3 shrink-0 shadow-2xs select-none">
+        <div className="workspace-navigation flex items-center gap-2 min-w-0">
+          {onHome && (
+            <button
+              type="button"
+              className="px-2.5 py-1 text-xs font-semibold rounded bg-rose-600 hover:bg-rose-700 text-white cursor-pointer transition-colors"
+              onClick={onHome}
             >
-              {xAxisGroups.map(g => (
-                <optgroup key={g.group} label={g.group}>
-                  {g.options.map(o => (
-                    <option key={o.key} value={o.key}>
-                      {o.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-
-          {/* Y Axis */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5 font-mono">
-              Y-Axis
-            </label>
-            <select
-              value={yAxis}
-              onChange={e => setYAxis(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              {yAxisGroups.map(g => (
-                <optgroup key={g.group} label={g.group}>
-                  {g.options.map(o => (
-                    <option key={o.key} value={o.key}>
-                      {o.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-
-          {/* Filter Make */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5 font-mono">
-              Filter by Make
-            </label>
-            <select
-              value={selectedMake}
-              onChange={e => setSelectedMake(e.target.value)}
-              disabled={selectedCarKeys.length > 0}
-              className={`w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-                selectedCarKeys.length > 0 ? 'opacity-50 cursor-not-allowed' : ''
+              Home
+            </button>
+          )}
+          <div className="workspace-view-switch flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200" role="group" aria-label="Comparison view">
+            <button
+              type="button"
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+                activeTab === 'data'
+                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  : 'text-slate-500 hover:text-slate-800'
               }`}
+              aria-pressed={activeTab === 'data'}
+              onClick={() => setActiveTab('data')}
             >
-              <option value="">{selectedCarKeys.length > 0 ? 'Overridden by Specific Cars' : `All Makes (${makes.length})`}</option>
-              {makes.map(m => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              Data
+            </button>
+            <button
+              type="button"
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+                activeTab === 'graphs'
+                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+              aria-pressed={activeTab === 'graphs'}
+              onClick={() => setActiveTab('graphs')}
+            >
+              Graphs
+            </button>
           </div>
-
-          {/* Chart Kind Segmented Control & Sort */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5 font-mono">
-              Chart Display & Sort
-            </label>
-            <div className="flex items-center gap-2">
-              {/* Type Switcher */}
-              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
-                <button
-                  onClick={() => setChartKind('bar')}
-                  className={`p-1.5 rounded-md cursor-pointer transition-colors ${
-                    chartKind === 'bar' ? 'bg-white shadow-2xs text-blue-600 font-bold' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Bar Chart"
-                >
-                  <BarChart3 className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setChartKind('line')}
-                  className={`p-1.5 rounded-md cursor-pointer transition-colors ${
-                    chartKind === 'line' ? 'bg-white shadow-2xs text-blue-600 font-bold' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Line Trend"
-                >
-                  <LineChart className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setChartKind('pie')}
-                  className={`p-1.5 rounded-md cursor-pointer transition-colors ${
-                    chartKind === 'pie' ? 'bg-white shadow-2xs text-blue-600 font-bold' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Pie / Donut Chart"
-                >
-                  <PieChart className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Sort Dropdown */}
-              <select
-                value={chartSort}
-                onChange={e => setChartSort(e.target.value as ChartSort)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-medium text-slate-900 focus:bg-white"
+          <nav className="comparison-tabs flex items-center gap-1.5 overflow-x-auto max-w-sm" role="tablist" aria-label="Database comparisons">
+            {comparisons.map(item => (
+              <div
+                className={`comparison-tab flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono border cursor-pointer transition-colors ${
+                  item.id === activeComparisonId
+                    ? 'bg-rose-50 border-rose-200 text-rose-800 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+                key={item.id}
               >
-                <option value="value-desc">High to Low</option>
-                <option value="value-asc">Low to High</option>
-                <option value="alphabetical-asc">A to Z</option>
-                <option value="alphabetical-desc">Z to A</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {/* Collapsible Advanced Settings */}
-        <div className="mt-3 pt-3 border-t border-slate-100">
-          <button
-            onClick={() => setAdvancedOpen(!advancedOpen)}
-            className="flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900 font-medium cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-            <span>Advanced Chart Tuning</span>
-            {advancedOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </button>
-
-          {advancedOpen && (
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs">
-              <div>
-                <label className="text-slate-700 font-semibold block mb-1">Linear Trendline</label>
-                <button
-                  onClick={() => setShowTrendLine(!showTrendLine)}
-                  className={`px-3 py-1.5 rounded-md font-medium border cursor-pointer ${
-                    showTrendLine ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'
-                  }`}
-                >
-                  {showTrendLine ? 'Trendline Active' : 'Add Linear Trendline'}
-                </button>
-              </div>
-
-              <div>
-                <label className="text-slate-700 font-semibold block mb-1">Active Filter Scope</label>
-                <p className="text-slate-500 mt-1">
-                  Filtering {filteredRows.length} of {rows.length} total trims in database.
-                </p>
-              </div>
-
-              <div className="flex items-end justify-end">
-                <button
-                  onClick={() => {
-                    setSelectedCarKeys([])
-                    setSelectedMake('')
-                    setXAxis('maker')
-                    setYAxis('msrp')
-                    setChartKind('bar')
-                    setChartSort('value-desc')
-                    setShowTrendLine(false)
-                  }}
-                  className="flex items-center gap-1 text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded hover:bg-slate-200 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset All</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Hero Chart Canvas Card */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-        <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">{yAxisLabel} by {xAxisLabel}</h2>
-            <p className="text-xs text-slate-500">
-              {filteredRows.length} trims aggregated across {chartData.length} distinct {xAxisLabel} categories
-            </p>
-          </div>
-          <span className="text-xs font-mono font-semibold px-2 py-0.5 bg-slate-100 text-slate-700 rounded">
-            Type: {chartKind.toUpperCase()}
-          </span>
-        </div>
-
-        <div className="h-[460px] w-full">
-          {chartData.length > 0 ? (
-            <Suspense fallback={<div className="h-full flex items-center justify-center text-slate-400 text-xs">Loading chart...</div>}>
-              <ChartView
-                kind={chartKind}
-                data={chartData}
-                metrics={[yAxis]}
-                colors={{ [yAxis]: '#1d4ed8' }}
-                categoryColors={{}}
-                xAxisLabel={xAxisLabel}
-                yAxisLabel={yAxisLabel}
-                showTrendLine={chartKind === 'line' && showTrendLine}
-              />
-            </Suspense>
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center text-slate-400 text-xs">
-              <Info className="w-6 h-6 mb-2 opacity-60" />
-              <p>No data points available for this combination. Try choosing different X or Y axes.</p>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Summary KPI Cards Below Chart */}
-      {summaryStats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide font-mono block">Categories Plotted</span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">{summaryStats.count}</div>
-            <p className="text-[10px] text-slate-400 mt-0.5">{xAxisLabel} groups</p>
-          </div>
-
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
-            <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wide font-mono block">Maximum / Peak</span>
-            <div className="text-2xl font-bold text-emerald-900 mt-1">
-              {yAxis === 'msrp'
-                ? `$${summaryStats.max.val.toLocaleString()}`
-                : yAxis.endsWith('_wt') || yAxis === 'total_weight'
-                ? `${summaryStats.max.val} kg`
-                : yAxis.startsWith('dr_') || yAxis.startsWith('as_') || yAxis.startsWith('fr_') || yAxis.startsWith('mid_') || yAxis.startsWith('rr_')
-                ? `${summaryStats.max.val}%`
-                : summaryStats.max.val}
-            </div>
-            <p className="text-[10px] text-emerald-700 mt-0.5 truncate" title={summaryStats.max.label}>
-              {summaryStats.max.label}
-            </p>
-          </div>
-
-          <div className="bg-slate-100 border border-slate-200 rounded-xl p-3.5">
-            <span className="text-[11px] font-semibold text-slate-700 uppercase tracking-wide font-mono block">Minimum Value</span>
-            <div className="text-2xl font-bold text-slate-900 mt-1">
-              {yAxis === 'msrp'
-                ? `$${summaryStats.min.val.toLocaleString()}`
-                : yAxis.endsWith('_wt') || yAxis === 'total_weight'
-                ? `${summaryStats.min.val} kg`
-                : yAxis.startsWith('dr_') || yAxis.startsWith('as_') || yAxis.startsWith('fr_') || yAxis.startsWith('mid_') || yAxis.startsWith('rr_')
-                ? `${summaryStats.min.val}%`
-                : summaryStats.min.val}
-            </div>
-            <p className="text-[10px] text-slate-600 mt-0.5 truncate" title={summaryStats.min.label}>
-              {summaryStats.min.label}
-            </p>
-          </div>
-
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5">
-            <span className="text-[11px] font-semibold text-blue-800 uppercase tracking-wide font-mono block">Dataset Average</span>
-            <div className="text-2xl font-bold text-blue-900 mt-1">
-              {yAxis === 'msrp'
-                ? `$${summaryStats.avg.toLocaleString()}`
-                : yAxis.endsWith('_wt') || yAxis === 'total_weight'
-                ? `${summaryStats.avg} kg`
-                : yAxis.startsWith('dr_') || yAxis.startsWith('as_') || yAxis.startsWith('fr_') || yAxis.startsWith('mid_') || yAxis.startsWith('rr_')
-                ? `${summaryStats.avg}%`
-                : summaryStats.avg}
-            </div>
-            <p className="text-[10px] text-blue-700 mt-0.5">Mean value across all groups</p>
-          </div>
-        </div>
-      )}
-
-      {/* Specific Car Picker Modal Dialog */}
-      {showCarPickerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 flex flex-col max-h-[85vh]">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4 shrink-0">
-              <div>
-                <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
-                  <Car className="w-5 h-5 text-blue-600" />
-                  <span>Select Specific Cars to Compare</span>
-                </h3>
-                <p className="text-xs text-slate-500">Pick specific vehicle trims to plot side-by-side on the chart.</p>
-              </div>
-              <button
-                onClick={() => setShowCarPickerModal(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-md hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Quick Pre-Selected Packs */}
-            <div className="mb-4 p-3 bg-slate-50 rounded-xl border border-slate-200 shrink-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 font-mono block mb-2">
-                Quick Comparison Sets:
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => handleApplyPresetComparison('crv_comp')}
-                  className="text-xs bg-white hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-300 font-medium cursor-pointer transition-colors shadow-2xs"
-                >
-                  CR-V vs RAV4 vs Forester vs Tucson
-                </button>
-                <button
-                  onClick={() => handleApplyPresetComparison('crv_walk')}
-                  className="text-xs bg-white hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-300 font-medium cursor-pointer transition-colors shadow-2xs"
-                >
-                  Honda CR-V Trims Walk (6 trims)
-                </button>
-                <button
-                  onClick={() => handleApplyPresetComparison('rav4_walk')}
-                  className="text-xs bg-white hover:bg-blue-50 hover:text-blue-700 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-300 font-medium cursor-pointer transition-colors shadow-2xs"
-                >
-                  Toyota RAV4 Trims Walk (6 trims)
-                </button>
-              </div>
-            </div>
-
-            {/* Search and Make Filter Bar */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3 shrink-0">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Search model, trim, powertrain..."
-                  value={carSearchQuery}
-                  onChange={e => setCarSearchQuery(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <select
-                  value={carPickerMakeFilter}
-                  onChange={e => setCarPickerMakeFilter(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-medium text-slate-900 focus:bg-white"
-                >
-                  <option value="">All Makes ({makes.length})</option>
-                  {makes.map(m => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Trims Selection List */}
-            <div className="flex-1 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 min-h-56">
-              {availablePickerTrims.length > 0 ? (
-                availablePickerTrims.map(r => {
-                  const key = trimKey(r)
-                  const isChecked = selectedCarKeys.includes(key)
-                  return (
-                    <div
-                      key={key}
-                      onClick={() => handleToggleCar(key)}
-                      className={`p-2.5 flex items-center justify-between text-xs cursor-pointer transition-colors ${
-                        isChecked ? 'bg-blue-50/70' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
-                            isChecked ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 bg-white'
-                          }`}
-                        >
-                          {isChecked && <Check className="w-3 h-3" />}
-                        </div>
-                        <div>
-                          <span className="font-bold text-slate-900">
-                            {r.maker} {r.model} {r.trim}
-                          </span>
-                          <span className="text-[11px] text-slate-500 ml-2">
-                            {r.my} · {String(r.pt ?? '')}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <span className="font-mono font-bold text-slate-800">
-                          {r.msrp ? `$${Number(r.msrp).toLocaleString()}` : '—'}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                })
-              ) : (
-                <div className="p-8 text-center text-slate-400 text-xs">
-                  No vehicles match your search. Try adjusting the query.
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="pt-4 mt-3 border-t border-slate-100 flex items-center justify-between shrink-0">
-              <span className="text-xs font-bold text-slate-700">
-                {selectedCarKeys.length} cars selected
-              </span>
-
-              <div className="flex items-center gap-2">
-                {selectedCarKeys.length > 0 && (
+                {editingComparisonId === item.id ? (
+                  <input
+                    className="w-24 bg-white border border-rose-400 rounded px-1 text-xs text-slate-900 focus:outline-none"
+                    aria-label={`Rename ${item.title}`}
+                    autoFocus
+                    value={comparisonTitleDraft}
+                    onClick={event => event.stopPropagation()}
+                    onChange={event => setComparisonTitleDraft(event.target.value)}
+                    onBlur={() => saveComparisonTitle(item.id, comparisonTitleDraft)}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter') event.currentTarget.blur()
+                      if (event.key === 'Escape') saveComparisonTitle(item.id, item.title)
+                    }}
+                  />
+                ) : (
                   <button
-                    onClick={() => setSelectedCarKeys([])}
-                    className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer px-2 py-1"
+                    type="button"
+                    role="tab"
+                    className="cursor-pointer"
+                    aria-selected={item.id === activeComparisonId}
+                    title="Double-click to rename"
+                    onClick={() => setActiveComparisonId(item.id)}
+                    onDoubleClick={() => {
+                      setComparisonTitleDraft(item.title)
+                      setEditingComparisonId(item.id)
+                    }}
                   >
-                    Clear All
+                    {item.title}
                   </button>
                 )}
-                <button
-                  onClick={() => {
-                    if (selectedCarKeys.length > 0) {
-                      setXAxis('specific_car')
-                    }
-                    setShowCarPickerModal(false)
-                  }}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold cursor-pointer shadow-2xs"
-                >
-                  Apply to Chart ({selectedCarKeys.length})
-                </button>
+                {comparisons.length > 1 && (
+                  <button
+                    type="button"
+                    className="text-slate-400 hover:text-rose-600 ml-1 text-xs cursor-pointer"
+                    aria-label={`Delete ${item.title}`}
+                    title={`Delete ${item.title}`}
+                    onClick={() => deleteComparison(item.id)}
+                  >
+                    ×
+                  </button>
+                )}
               </div>
-            </div>
+            ))}
+          </nav>
+          <button
+            type="button"
+            className="w-6 h-6 rounded flex items-center justify-center text-xs font-bold text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer transition-colors"
+            aria-label="Add comparison"
+            title="Add comparison"
+            onClick={addComparison}
+          >
+            +
+          </button>
+        </div>
+        <div className="workspace-header-tools flex items-center gap-2 shrink-0 text-xs">
+          <span className="text-[11px] font-mono text-slate-400">
+            {loading ? 'CONNECTING…' : `${rows.length} RECORDS`}
+          </span>
+          <div className="saved-views relative">
+            <button
+              type="button"
+              className="px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white hover:bg-slate-50 text-slate-700 font-medium cursor-pointer transition-colors"
+              aria-expanded={savedOpen}
+              onClick={() => {
+                setSaveName(workspace.title)
+                setSavedOpen(open => !open)
+              }}
+            >
+              Save / Saved{savedViews.length ? ` (${savedViews.length})` : ''}
+            </button>
+            {savedOpen && (
+              <section className="saved-views-popover absolute right-0 top-full mt-1.5 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-50 text-xs" aria-label="Saved views">
+                <form
+                  onSubmit={event => {
+                    event.preventDefault()
+                    saveCurrentView(saveName)
+                  }}
+                >
+                  <label htmlFor="save-view-name" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Save this tab's filters & graph
+                  </label>
+                  <div className="saved-views-save-row flex gap-1.5 mb-2">
+                    <input
+                      id="save-view-name"
+                      className="flex-1 bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs text-slate-900 focus:bg-white focus:outline-none"
+                      value={saveName}
+                      onChange={event => setSaveName(event.target.value)}
+                      placeholder="View name"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer disabled:opacity-50"
+                      disabled={!saveName.trim()}
+                    >
+                      Save
+                    </button>
+                  </div>
+                  {savedViews.some(item => item.name === saveName.trim()) && (
+                    <p className="text-[10px] text-amber-600 mb-2">Replaces existing saved view with this name.</p>
+                  )}
+                </form>
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 font-mono pt-2 border-t border-slate-100 mb-1">
+                  Saved Views
+                </h3>
+                {savedViews.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">Nothing saved yet in browser storage.</p>
+                ) : (
+                  <ul className="space-y-1 max-h-48 overflow-y-auto">
+                    {savedViews.map(view => (
+                      <li key={view.name} className="flex items-center justify-between p-1.5 bg-slate-50 hover:bg-slate-100 rounded border border-slate-200">
+                        <button
+                          type="button"
+                          className="flex-1 text-left min-w-0 cursor-pointer"
+                          onClick={() => openSavedView(view)}
+                          title="Open in new comparison tab"
+                        >
+                          <span className="block font-medium text-slate-800 truncate text-xs">{view.name}</span>
+                          <span className="block text-[10px] text-slate-500">
+                            {view.workspace.activeTab === 'graphs' ? `${view.workspace.chartKind} graph` : 'data table'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="text-slate-400 hover:text-rose-600 px-1 text-xs cursor-pointer ml-1"
+                          aria-label={`Delete saved view ${view.name}`}
+                          onClick={() => updateSavedViews(savedViews.filter(item => item.name !== view.name))}
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
           </div>
         </div>
-      )}
+      </header>
+
+      <main className="workspace-content">
+        {error && <div role="alert" className="workspace-error">{error} <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button></div>}
+
+        <div className={`workspace-layout${selectionCollapsed ? ' is-selection-collapsed' : ''}`}>
+          <section className="workspace-main" role="tabpanel" aria-label={activeTab === 'data' ? 'Vehicle database' : 'Vehicle graphs'}>
+            <div className="workspace-main-heading">
+              <div>
+                <p className="workspace-eyebrow">{activeTab === 'data' ? 'Database' : 'Visualization'}</p>
+                <h1>{displayTitle}</h1>
+              </div>
+              <div className="workspace-main-actions">
+                <span>{loading ? 'Loading…' : `${results.length} of ${rows.length} records`}</span>
+                {activeTab === 'data' && results.length > 0 && tableFields.length > 0 && <button type="button" className="show-selection" onClick={exportTable}>Download CSV</button>}
+                {activeTab === 'data' && results.length > 0 && tableFields.length > 0 && <SaveSlideButton onSave={saveTable} className="show-selection" style={{}} />}
+                {activeTab === 'data' && onInsights && results.length > 0 && tableFields.some(isSeatInsightKey) && <button type="button" className="generate-insights" title="Open Seat Insights for these trims and seat features"
+                  onClick={() => onInsights({ title: workspace.title, rowKeys: results.map(rowKey), columns: tableFields })}>Generate insights →</button>}
+                {selectionCollapsed && <button type="button" className="show-selection" onClick={() => setSelectionCollapsed(false)}>Show selection</button>}
+              </div>
+            </div>
+
+            {activeTab === 'data' ? (
+              loading ? <p className="workspace-empty">Loading vehicle records…</p>
+                : results.length ? <DatabaseTable rows={results} fields={tableFields} />
+                  : <p className="workspace-empty">No vehicle records match these filters.</p>
+            ) : (
+              <div className="graph-view">
+                <div className="graph-toolbar">
+                  <div className="chart-kind-options" aria-label="Chart type">
+                    {(['bar', 'line', 'pie'] as const).map(kind => <button key={kind} type="button" aria-pressed={chartKind === kind} onClick={() => setChartKind(kind)}>{kind}</button>)}
+                  </div>
+                  <div className="chart-tools">
+                    <button type="button" className="chart-sort-toggle" aria-expanded={sortOpen} onClick={() => { setExportOpen(false); setSortOpen(open => !open) }}>Sort</button>
+                    {sortOpen && <section className="chart-sort-popover" aria-label="Chart sort options">
+                      <label>Order
+                        <select value={chartSort} onChange={event => {
+                          const nextSort = event.target.value as typeof chartSort
+                          if (nextSort === 'manual' && !categoryOrder.length) setCategoryOrder(sortedChartData.map(point => String(point.category)))
+                          setChartSort(nextSort)
+                        }}>
+                          <option value="alphabetical-asc">Alphabetical, A to Z</option>
+                          <option value="alphabetical-desc">Alphabetical, Z to A</option>
+                          <option value="value-asc">Value, low to high</option>
+                          <option value="value-desc">Value, high to low</option>
+                          <option value="manual">Manual order</option>
+                        </select>
+                      </label>
+                      <p>Drag to reorder. Use the swatch to change color or hide an item.</p>
+                      <ol className="category-order-list">
+                        {sortedChartData.map((point, index) => {
+                          const category = String(point.category)
+                          const isHidden = hiddenCategories.includes(category)
+                          return <li key={category} draggable onDragStart={event => { setDraggedCategory(category); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', category) }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); reorderCategory(category) }} onDragEnd={() => setDraggedCategory('')}>
+                            <span className="category-drag-handle" aria-hidden="true">::</span>
+                            <span className={isHidden ? 'is-hidden' : ''}>{category}</span>
+                            <input type="color" value={categoryColors[category] ?? chartColors[index % chartColors.length]} aria-label={`Change ${category} color`} onDragStart={event => event.stopPropagation()} onChange={event => setCategoryColors(current => ({ ...current, [category]: event.target.value }))} />
+                            <button type="button" onClick={() => toggleCategory(category)}>{isHidden ? 'Show' : 'Hide'}</button>
+                          </li>
+                        })}
+                      </ol>
+                    </section>}
+                    <button type="button" className="chart-sort-toggle" aria-expanded={exportOpen} disabled={!visibleChartData.length || !selectedMeasures.length} onClick={() => { setSortOpen(false); setExportOpen(open => !open) }}>Download</button>
+                    {visibleChartData.length > 0 && selectedMeasures.length > 0 && !(chartKind === 'pie' && selectedMeasures.length !== 1) && <SaveSlideButton onSave={saveGraph} className="chart-sort-toggle" style={{}} />}
+                    {exportOpen && <section className="chart-sort-popover chart-export-popover" aria-label="Download graph">
+                      <button type="button" onClick={() => runExport('png')}>PNG image <small>for slides and email</small></button>
+                      <button type="button" onClick={() => runExport('svg')}>SVG vector <small>scales without blur</small></button>
+                      <button type="button" onClick={() => runExport('csv')}>CSV data <small>the values behind the graph</small></button>
+                    </section>}
+                    {chartKind === 'line' && <button type="button" className="trend-line-toggle" aria-pressed={trendLine} onClick={() => setTrendLine(value => !value)}>{trendLine ? 'Remove trend line' : 'Add trend line'}</button>}
+                  </div>
+                </div>
+                {loading ? <p className="workspace-empty">Loading graph data…</p>
+                  : !results.length ? <p className="workspace-empty">No vehicle records match these filters.</p>
+                    : !selectedMeasures.length ? <p className="workspace-empty">Select a measurable data point in the panel to build a graph.</p>
+                      : chartKind === 'pie' && selectedMeasures.length !== 1 ? <p className="workspace-empty">Choose one data point for a pie chart.</p>
+                        : !visibleChartData.length ? <p className="workspace-empty">All graph categories are hidden. Show one in Sort.</p>
+                          : <div className="graph-canvas" ref={graphRef}><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={variableLabel(effectiveXAxis)} yAxisLabel={selectedMeasures.map(variableLabel).join(', ')} showTrendLine={chartKind === 'line' && trendLine} /></Suspense></div>}
+                {exportError && <p role="alert" className="request-message">{exportError}</p>}
+                <p className="graph-note">Feature values show availability; vehicle measurements are averaged by group.</p>
+              </div>
+            )}
+          </section>
+
+          {!selectionCollapsed && <aside className="workspace-selection" aria-label="Search and data selection">
+            <div className="selection-panel-heading">
+              <div><p className="workspace-eyebrow">Controls</p><h2>Data selection</h2></div>
+              <button type="button" aria-label="Collapse data selection" title="Collapse panel" onClick={() => setSelectionCollapsed(true)}>Collapse</button>
+            </div>
+            <form className="request-form" onSubmit={event => { event.preventDefault(); applyChartRequest() }}>
+              <label htmlFor="workspace-request">Describe what you want to see</label>
+              <div className="request-input-row">
+                <input id="workspace-request" value={chartRequest} onChange={event => setChartRequest(event.target.value)} placeholder="MSRP by model as a bar chart" />
+                <button type="submit" disabled={!chartRequest.trim() || loading} aria-label="Apply request">Go</button>
+              </div>
+              {requestMessage && <p role="status" className="request-message">{requestMessage}</p>}
+            </form>
+
+            {/* Vehicle filters apply to both the table and the graph, so they show in both views. */}
+              <details className="table-step">
+                <summary className="table-step-heading"><h2>{activeTab === 'data' && <b>1</b>}Which vehicles?</h2><span className="table-step-summary">{results.length} of {rows.length} trims</span>{rowFiltersOn && <button type="button" onClick={event => { event.preventDefault(); event.stopPropagation(); clearRowFilters() }}>Clear</button>}</summary>
+                <div className="table-step-body">
+                <div className="row-filter-grid">
+                  {ROW_FILTERS.map((filter, index) => {
+                    const values = filterOptions(index)
+                    return values.length > 1 || filter.always || picked(filter.key).length ? <FilterSelect key={filter.key} label={filter.label} options={values} value={picked(filter.key)} onChange={next => setRowFilter(index, next)} /> : null
+                  })}
+                  <label className="row-filter-range">MSRP
+                    <span>{(['min', 'max'] as const).map((edge, index) => <span key={edge} className="row-filter-range-edge">{index > 0 && '–'}
+                      <input type="number" inputMode="numeric" min={0} step={1000} placeholder={edge} aria-invalid={Boolean(msrpError)} aria-describedby={msrpError ? 'msrp-error' : undefined}
+                        value={includeAllUnits.msrp ? '' : msrpRange[edge]} onKeyDown={event => { if (event.key === '-' || event.key === 'e') event.preventDefault() }}
+                        onChange={event => setMsrpEdge(edge, event.target.value)} />
+                    </span>)}</span>
+                  </label>
+                  {msrpError && <p id="msrp-error" role="alert" className="row-filter-error">{msrpError} The price filter is off until this is fixed.</p>}
+                </div>
+                </div>
+              </details>
+
+            {activeTab === 'data' && <>
+
+              <details className="table-step">
+                <summary className="table-step-heading"><h2><b>2</b> Which columns?</h2><span className="table-step-summary">{chosenColumns.length} of {dataKeys.length} columns</span></summary>
+                <div className="table-step-body">
+                <div className="column-presets">
+                  {columnPresets.map(preset => <button type="button" key={preset.label} onClick={() => setSelectedDataPoints(preset.keys.filter(key => dataKeys.includes(key)))}>{preset.label}</button>)}
+                </div>
+                <input className="variable-search" aria-label="Find a column" placeholder="Find a column…" value={variableSearch} onChange={event => setVariableSearch(event.target.value)} />
+                {variableSearch.trim()
+                  ? <div className="variable-category-content">
+                    {variableSearchKeys.length ? variableSearchKeys.map(key => <label className="variable-option" key={key}>
+                      <input type="checkbox" checked={selectedDataPoints.includes(key)} onChange={event => setColumns([key], event.target.checked)} />
+                      <span>{variableLabel(key)}</span>
+                    </label>) : <p className="table-step-note">No column matches.</p>}
+                  </div>
+                  : columnGroups.map(group => {
+                    const on = group.keys.filter(key => selectedDataPoints.includes(key)).length
+                    return <details key={group.id} className="variable-category">
+                      <summary>
+                        <label className="column-group-toggle" onClick={event => event.stopPropagation()}>
+                          <input type="checkbox" checked={on === group.keys.length} ref={input => { if (input) input.indeterminate = on > 0 && on < group.keys.length }} onChange={event => setColumns(group.keys, event.target.checked)} />
+                          {group.title}
+                        </label>
+                        <span>{on}/{group.keys.length}</span>
+                      </summary>
+                      <div className="variable-category-content">
+                        {group.keys.map(key => <label className="variable-option" key={key}>
+                          <input type="checkbox" checked={selectedDataPoints.includes(key)} onChange={event => setColumns([key], event.target.checked)} />
+                          <span>{group.id === 'vehicle' || group.id === 'other' ? variableLabel(key) : featureLabel(key)}</span>
+                        </label>)}
+                      </div>
+                    </details>
+                  })}
+                </div>
+              </details>
+
+              <details className="table-step">
+                <summary className="table-step-heading"><h2><b>3</b> Your table</h2><span className="table-step-summary">{tableFields.length} shown</span>{chosenColumns.length > 0 && <button type="button" onClick={event => { event.preventDefault(); event.stopPropagation(); setSelectedDataPoints([]) }}>Clear</button>}</summary>
+                <div className="table-step-body">
+                {chosenColumns.length ? <ul className="column-chips">
+                  {chosenColumns.map(key => <li key={key} draggable={!BASIC_COLUMNS.includes(key)} className={[emptyColumns.includes(key) && hideEmptyColumns ? 'is-empty' : '', BASIC_COLUMNS.includes(key) ? 'is-pinned' : ''].join(' ')} title={emptyColumns.includes(key) ? 'No data for these trims' : BASIC_COLUMNS.includes(key) ? 'Always first' : 'Drag to reorder'}
+                    onDragStart={event => { setDraggedColumn(key); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', key) }}
+                    onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); moveColumn(key) }} onDragEnd={() => setDraggedColumn('')}>
+                    <span>{variableLabel(key)}</span>
+                    <button type="button" aria-label={`Remove ${variableLabel(key)}`} onClick={() => setColumns([key], false)}>×</button>
+                  </li>)}
+                </ul> : <p className="table-step-note">Pick a preset or tick columns above.</p>}
+                <label className="variable-option">
+                  <input type="checkbox" checked={hideEmptyColumns} onChange={event => setHideEmptyColumns(event.target.checked)} />
+                  <span>Hide columns with no data{emptyColumns.length ? ` (${emptyColumns.length})` : ''}</span>
+                </label>
+                </div>
+              </details>
+            </>}
+
+            {activeTab === 'graphs' && <section className="graph-builder" aria-label="Graph setup">
+              <div className="selector-section-heading"><h2>Graph setup</h2></div>
+              <label>X axis
+                <select value={effectiveXAxis} onChange={event => {
+                  const val = event.target.value
+                  setGroupBy(val)
+                  setCategoryOrder([])
+                  if (val && !selectedDataPoints.includes(val)) {
+                    setSelectedDataPoints(cur => [...cur, val])
+                  }
+                }}>
+                  <option value="">Select an X variable</option>
+                  {graphAxisSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              <label>Y axis
+                <select value={effectiveYAxis} onChange={event => {
+                  const val = event.target.value
+                  setYAxis(val)
+                  if (val && val !== '__count' && !selectedDataPoints.includes(val)) {
+                    setSelectedDataPoints(cur => [...cur, val])
+                  }
+                }}>
+                  <option value="">Select a Y variable</option>
+                  <option value="__count">Record count (Number of vehicles / trims)</option>
+                  {graphYAxisSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              <label>Variable color <span>(optional)</span>
+                <select value={effectiveColorBy} onChange={event => {
+                  const val = event.target.value
+                  setColorBy(val)
+                  if (val && !selectedDataPoints.includes(val)) {
+                    setSelectedDataPoints(cur => [...cur, val])
+                  }
+                }}>
+                  <option value="">No color variable</option>
+                  {graphAxisSections.map(section => (
+                    <optgroup key={section.title} label={section.title}>
+                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            </section>}
+          </aside>}
+        </div>
+
+      </main>
     </div>
   )
+}
+
+
+function chartValue(row: FeatureRow, key: string): number | null {
+  if (key === '__count') return 1
+  const raw = row[key]
+  if (raw == null) return null
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  const str = String(raw).trim()
+  if (!str) return null
+  const cleaned = str.replace(/[$,]/g, '')
+  const num = Number(cleaned)
+  if (!Number.isNaN(num) && Number.isFinite(num) && cleaned !== '') {
+    return num
+  }
+  return isAvailable(row, key) ? 100 : 0
+}
+
+// Dropdown checklist; an empty selection means all.
+function FilterSelect({ label, options, value, onChange }: { label: string, options: string[], value: string[], onChange: (next: string[]) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  const summary = !value.length ? 'All' : value.length === 1 ? value[0] : `${value.length} selected`
+  return <div className="filter-select" ref={ref}>
+    <span>{label}</span>
+    <button type="button" className={value.length ? 'is-active' : ''} aria-expanded={open} onClick={() => setOpen(current => !current)}>{summary}</button>
+    {open && <div className="filter-select-menu">
+      <button type="button" className="filter-select-all" onClick={() => onChange([])}>All</button>
+      {options.map(option => <label key={option} className="variable-option">
+        <input type="checkbox" checked={value.includes(option)} onChange={() => onChange(value.includes(option) ? value.filter(item => item !== option) : [...value, option])} />
+        <span>{option}</span>
+      </label>)}
+    </div>}
+  </div>
+}
+
+// A cell has a source only when its evidence carries a quote or a link.
+function hasSource(row: FeatureRow, field: string) {
+  const p = provenanceOf(row, field)
+  const candidates = Array.isArray(p.candidates) ? p.candidates as Row[] : []
+  return p.quote != null || /^https?:\/\//i.test(String(p.source_url ?? '')) || candidates.some(c => c.quote != null || /^https?:\/\//i.test(String(c.source_url ?? '')))
+}
+
+function DatabaseTable({ rows, fields }: { rows: FeatureRow[], fields: string[] }) {
+  // Hovering a cell reveals a Source button; clicking it opens the card beside the cell.
+  const [source, setSource] = useState<{ row: FeatureRow, field: string, x: number, y: number, above: boolean } | null>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  function openSource(row: FeatureRow, field: string, cell: HTMLElement) {
+    const rect = cell.getBoundingClientRect()
+    const above = rect.bottom + 320 > window.innerHeight && rect.top > 320
+    setSource({ row, field, x: Math.max(8, Math.min(rect.left, window.innerWidth - 392)), y: above ? window.innerHeight - rect.top + 6 : rect.bottom + 6, above })
+  }
+  useEffect(() => {
+    if (!source) return
+    const close = () => setSource(null)
+    const outside = (event: MouseEvent) => { if (!cardRef.current?.contains(event.target as Node)) close() }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    const scrolled = (event: Event) => { if (!cardRef.current?.contains(event.target as Node)) close() }
+    document.addEventListener('mousedown', outside)
+    document.addEventListener('keydown', escape)
+    document.addEventListener('scroll', scrolled, true)
+    return () => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape); document.removeEventListener('scroll', scrolled, true) }
+  }, [source])
+  const columns = fields.filter((field, index) => fields.indexOf(field) === index)
+  const [sort, setSort] = useState<{ key: string, dir: 1 | -1 } | null>(null)
+  const sorted = useMemo(() => !sort ? rows : [...rows].sort((a, b) => {
+    const [x, y] = [a[sort.key], b[sort.key]]
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1
+    return display(x).localeCompare(display(y), undefined, { numeric: true }) * sort.dir
+  }), [rows, sort])
+  const sortBy = (key: string) => setSort(current => current?.key !== key ? { key, dir: 1 } : current.dir === 1 ? { key, dir: -1 } : null)
+  return <div className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
+    <table className="database-table">
+      <thead><tr>{columns.map(field => <th scope="col" key={field} aria-sort={sort?.key === field ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+        <button type="button" className="table-sort" onClick={() => sortBy(field)}>{identityLabels[field] ?? fullLabel(field)}{sort?.key === field ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}</button>
+      </th>)}</tr></thead>
+      <tbody>{sorted.map((row, index) => <tr key={String(row.id ?? `${row.maker}-${row.model}-${row.my}-${row.trim}-${row.pt}-${index}`)}>
+        {columns.map(field => <td key={field} className={source?.row === row && source.field === field ? 'is-source-open' : undefined}>
+          <span className="cell-with-source">
+            {isFeatureKey(field) ? <Badge row={row} field={field} /> : display(row[field])}{field === 'trim' && isUnofficial(row, 'trim') && <UnofficialTag what="trim" />}
+            {hasSource(row, field) && <button type="button" className="cell-source-button" aria-label={`View source for ${identityLabels[field] ?? fullLabel(field)}`}
+              onMouseDown={event => event.stopPropagation()} onClick={event => source?.row === row && source.field === field ? setSource(null) : openSource(row, field, event.currentTarget.closest('td')!)}>Source</button>}
+          </span>
+        </td>)}
+      </tr>)}</tbody>
+    </table>
+    {!columns.length && <p className="workspace-empty">Select data points to show columns.</p>}
+    {source && <div ref={cardRef} className={`cell-source-card${source.above ? ' is-above' : ''}`} role="dialog" aria-label="Value source"
+      style={{ left: source.x, ...(source.above ? { bottom: source.y } : { top: source.y }) }}>
+      <EvidenceCard row={source.row} field={source.field} onClose={() => setSource(null)} />
+    </div>}
+  </div>
+}
+
+function Field({
+  label,
+  children,
+  mode,
+  onToggle,
+  hasDropdown,
+}: {
+  label: string
+  children: React.ReactNode
+  mode?: Mode
+  onToggle?: () => void
+  hasDropdown?: boolean
+}) {
+  return (
+    <div>
+      {/* Red category label */}
+      <span
+        className="block text-xs font-semibold uppercase tracking-wider mb-1"
+        style={{ color: '#c0392b' }}
+      >
+        {label}
+      </span>
+
+      {/* Input row — grey pill containing the control + optional manual button */}
+      <div
+        className="flex items-center gap-2"
+        style={{
+          background: '#f2f2f2',
+          borderRadius: '10px',
+          padding: '0 10px 0 14px',
+          height: '44px',
+        }}
+      >
+        <div className="flex-1 h-full flex items-center">
+          {children}
+        </div>
+
+        {onToggle && hasDropdown && (
+          <button
+            onClick={onToggle}
+            className="shrink-0 text-xs px-3 py-1 transition-colors hover:bg-neutral-300"
+            style={{
+              background: '#d9d9d9',
+              color: '#666',
+              borderRadius: '7px',
+              fontFamily: 'var(--font-mono)',
+              border: 'none',
+              whiteSpace: 'nowrap',
+              height: '28px',
+              lineHeight: '28px',
+              padding: '0 10px',
+            }}
+          >
+            {mode === 'select' ? 'manual' : 'dropdown'}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const controlStyle: React.CSSProperties = {
+  width: '100%',
+  height: '100%',
+  background: 'transparent',
+  border: 'none',
+  outline: 'none',
+  fontSize: '0.82rem',
+  color: '#111',
+  fontFamily: 'var(--font-mono)',
+  cursor: 'inherit',
 }

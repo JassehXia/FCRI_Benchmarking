@@ -1,10 +1,9 @@
-import { ExternalLink, X } from 'lucide-react'
 import { fullLabel, kindOf, provenanceOf, valueText, type Row } from './features'
 
 const text = (v: unknown) => v == null ? '' : String(v)
 const SOURCE: Record<string, string> = {
   official: 'Official source', third_party: 'Third-party source', conflict: 'Sources disagree',
-  not_applicable: 'Does not apply', not_found: 'No source found',
+  not_applicable: 'Does not apply', not_found: 'No source found', not_listed: 'Not listed on official spec page',
 }
 export const sourceLabel = (status: unknown) => SOURCE[text(status)] ?? 'Unverified'
 
@@ -13,7 +12,7 @@ function Link({ url }: { url: unknown }) {
   if (!/^https?:\/\//i.test(value)) return null
   let host = value
   try { host = new URL(value).hostname } catch { /* show the raw address */ }
-  return <a className="inline-flex items-center gap-1 underline text-blue-800 break-all" href={value} target="_blank" rel="noopener noreferrer" title={value}>{host} <ExternalLink className="w-3 h-3 inline shrink-0" /></a>
+  return <a className="underline text-blue-800 break-all" href={value} target="_blank" rel="noopener noreferrer" title={value}>{host} ↗</a>
 }
 
 /** The proof behind one value: quote, which trim column it came from, package, and source link. */
@@ -39,6 +38,7 @@ const STATUS_STYLE: Record<string, string> = {
   third_party: 'bg-amber-50 text-amber-800 border-amber-200',
   conflict: 'bg-rose-50 text-rose-700 border-rose-200',
   not_found: 'bg-rose-50 text-rose-700 border-rose-200',
+  not_listed: 'bg-sky-50 text-sky-800 border-sky-200',
 }
 
 /** The proof for one value as a self-contained card: header, value, quote, and a button to the source. */
@@ -53,9 +53,7 @@ export function EvidenceCard({ row, field, onClose }: { row: Row, field: string,
         <p className="font-semibold text-neutral-900">{fullLabel(field)}</p>
         <p className="text-xs text-neutral-500">{text(row.trim)} · {text(row.maker)} {text(row.model)} {text(row.my)}</p>
       </div>
-      <button aria-label="Close" onClick={onClose} className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 cursor-pointer">
-        <X className="w-4 h-4" />
-      </button>
+      <button aria-label="Close" onClick={onClose} className="shrink-0 w-7 h-7 rounded-full text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900">✕</button>
     </div>
     <div className="px-4 py-3 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
