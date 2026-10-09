@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EvidenceCard, FieldEvidence, sourceLabel } from './EvidencePanel'
-import { GROUPS, featureLabel, fullLabel, isAvailable, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
+import { GROUPS, featureLabel, fullLabel, isAvailable, isUnofficial, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
 
 const KIND_STYLE: Record<Kind, string> = {
   yes: 'bg-emerald-50 text-emerald-800 border-emerald-300',
@@ -21,15 +21,20 @@ const badgeStyle = (row: Row, field: string) => {
 const KIND_ORDER: Record<Kind, number> = { yes: 0, option: 1, no: 2, err: 3 }
 
 export function Badge({ row, field }: { row: Row, field: string }) {
-  return <span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${badgeStyle(row, field)}`}>
+  return <><span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${badgeStyle(row, field)}`}>
     {valueText(row, field)}
-  </span>
+  </span>{isUnofficial(row, field) && <UnofficialTag />}</>
+}
+
+export function UnofficialTag({ what = 'value' }: { what?: string }) {
+  return <span title={`This ${what} comes from a third-party site, not the manufacturer`} className="ml-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700">unofficial</span>
 }
 
 export function Legend() {
   const items: [string, string][] = [[CODE_STYLE.PWR, 'Power (PWR)'], [KIND_STYLE.yes, 'Standard / value'], [KIND_STYLE.option, 'Option or package'], [CODE_STYLE.MAN, 'Manual (MAN)'], [KIND_STYLE.no, 'Not available (NA)'], [KIND_STYLE.err, 'No source found (ERR)']]
   return <div className="flex flex-wrap gap-3 text-xs text-neutral-600">
     {items.map(([style, label]) => <span key={label} className="flex items-center gap-1"><span className={`inline-block w-3 h-3 rounded-sm border ${style}`} />{label}</span>)}
+    <span className="flex items-center gap-1"><span className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">unofficial</span>Third-party site, not the manufacturer</span>
   </div>
 }
 
@@ -162,7 +167,7 @@ export function CompareGrid({ rows, fields, availableOnly }: { rows: Row[], fiel
           <th className="sticky top-0 left-0 z-30 bg-white p-2 text-left text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-200 min-w-52">Feature</th>
           {trims.map((row, i) => <th key={i} className="sticky top-0 z-20 bg-white p-2 text-left border-b border-neutral-200 min-w-32 align-bottom">
             {multipleVehicles && <div className="text-xs font-normal text-neutral-500">{vehicleName(row)}</div>}
-            <div>{String(row.trim)}</div>
+            <div>{String(row.trim)}{isUnofficial(row, 'trim') && <UnofficialTag what="trim" />}</div>
             <div className="text-xs font-normal text-neutral-500">{String(row.pt ?? '')}</div>
           </th>)}
         </tr></thead>

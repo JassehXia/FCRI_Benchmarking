@@ -31,6 +31,18 @@ export function exportSvg(container: HTMLElement, title: string) {
 }
 
 export async function exportPng(container: HTMLElement, title: string, legend: LegendItem[] = []) {
+  const canvas = await renderChart(container, title, legend)
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+  if (blob) download(blob, `${slug(title)}.png`)
+}
+
+/** The chart with its title and legend as a JPEG data URL, for saved slides. */
+export async function chartImage(container: HTMLElement, title: string, legend: LegendItem[] = []) {
+  const canvas = await renderChart(container, title, legend)
+  return { src: canvas.toDataURL('image/jpeg', 0.92), width: canvas.width, height: canvas.height }
+}
+
+async function renderChart(container: HTMLElement, title: string, legend: LegendItem[]) {
   const { clone, width, height } = chartSvg(container)
   const image = new Image()
   image.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }))
@@ -77,8 +89,7 @@ export async function exportPng(container: HTMLElement, title: string, legend: L
     ctx.fillText(item.label, x + 18, legendTop + y + 6)
   }
 
-  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-  if (blob) download(blob, `${slug(title)}.png`)
+  return canvas
 }
 
 export function exportCsv(title: string, headers: string[], rows: string[][]) {
