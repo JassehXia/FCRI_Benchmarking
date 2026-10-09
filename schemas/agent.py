@@ -21,4 +21,5 @@ class CollectionRequest(BaseModel):
     browser_step_limit: int = Field(12, ge=1, le=80, description='Additional browser ceiling for incremental collection')
     retry_discovery: bool = Field(False, description='Browse again even if the previous attempt for this vehicle found no new trims')
     gap_fill: bool = Field(False, description='With reuse_run_id: skip browsing and web-search the fields still missing, even if the trim inventory is unverified')
+    keep_history: bool = Field(False, description='Keep older staging rows. By default a finished run replaces the older rows of the same scope, since it already holds their pages, readings and trims')
     reuse_run_id: Optional[int] = Field(None, ge=1, description='Re-read the official pages saved by that run; no browsing')

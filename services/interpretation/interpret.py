@@ -72,7 +72,7 @@ async def identify_trims(sources, vehicle):
     """For official pages without a table: the trims they name. sources: {sid: {'text', 'excerpt'}}."""
     pages = '\n\n'.join(f'[{sid}]\n{s["excerpt"][:6000]}' for sid, s in sources.items())
     identity = await ask(
-        f'List every trim of the {vehicle} named on these official pages (one entry per trim, drivetrain in configuration if the '
+        f'List every trim of the {vehicle} named on these pages (one entry per trim, drivetrain in configuration if the '
         f'page separates them), quoting the exact words that name it. Give model year and powertrain only if stated, with quotes.'
         f'\n\nPAGES:\n{pages}', PageIdentity, 45)
     texts = [s['text'] for s in sources.values()]

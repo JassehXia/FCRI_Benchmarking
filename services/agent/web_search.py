@@ -34,6 +34,31 @@ def cited_urls(question, limit=5):
     return list(dict.fromkeys(urls))[:limit]
 
 
+async def find_model_page(scope, domain):
+    """One grounded search for the manufacturer's main page of a model (the collection's start page)."""
+    prompt = (f'Find the official {domain} page for the {scope} in the US: the model page or its features / specifications '
+              f'page on {domain}, not a dealer, news or review site.')
+    try:
+        return await asyncio.to_thread(cited_urls, prompt, 5)
+    except Exception as exc:
+        logger.warning('Model page search failed: %s', exc)
+        return []
+
+
+async def find_official_urls(scope, trims, official_domains):
+    """One grounded search for the manufacturer's own spec or comparison pages (search first, before the browser agent).
+    Cited addresses may be search redirects; the page actually opened decides whether it is official."""
+    wanted = f' for these trims: {", ".join(trims)}' if trims else ', ideally a comparison listing every trim'
+    prompt = (f'Find pages on the manufacturer site ({", ".join(official_domains)}) that show the full seat and interior '
+              f'specifications of the {scope}{wanted}: specifications, features or trim comparison pages. Only the '
+              f'manufacturer site, not dealer, news, review or spec sites.')
+    try:
+        return await asyncio.to_thread(cited_urls, prompt, 6)
+    except Exception as exc:
+        logger.warning('Official page search failed: %s', exc)
+        return []
+
+
 async def find_pages(scope, questions, official_domains, max_queries=4):
     """questions: list of short question strings. Returns de-duplicated cited URLs from at most max_queries
     parallel searches; questions are spread across them so none is dropped."""

@@ -10,6 +10,10 @@ browsing, and asks Gemini's grounded web search for the fields still missing; fa
 Vehicles already complete in staging finish without browsing or model calls. When a site shows an
 older model year than requested, the next year in `years` is tried on the pages already captured
 (no new browsing). The batch stops on the first sign of bot blocking and never retries a blocked site.
+
+A vehicle without a `url` gets one: with --run, one search call finds the model's page on the brand's site
+(config/brand_domains.json) and it is written back to vehicles.json, so later runs reuse the same start page.
+Entries with "skip": true are left out.
 """
 import argparse
 import asyncio
@@ -23,7 +27,9 @@ from pathlib import Path
 from db import supabase
 from routers.agent import collection_status
 from schemas.agent import CollectionRequest
+from services.agent import browsing, web_search
 from services.agent.seat_pipeline import collect
+from services.llm.tracker import TokenUsageTracker, set_tracker
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOCKED = re.compile(r'access denied|request unsuccessful|pardon our interruption|are you a robot|captcha|'
@@ -31,11 +37,49 @@ BLOCKED = re.compile(r'access denied|request unsuccessful|pardon our interruptio
 OLDER_YEAR = re.compile(r'model year (\d{4})')
 
 
+VEHICLES = ROOT / 'config' / 'vehicles.json'
+
+
 def load_vehicles(classes, models):
-    vehicles = json.loads((ROOT / 'config' / 'vehicles.json').read_text())
+    vehicles = json.loads(VEHICLES.read_text())
     wanted = {m.casefold() for m in models}
-    return [v for v in vehicles if (not classes or v['class'] in classes)
+    return [v for v in vehicles if not v.get('skip') and (not classes or v['class'] in classes)
             and (not wanted or v['model'].casefold() in wanted)]
+
+
+def brand_domain(brand):
+    return json.loads((ROOT / 'config' / 'brand_domains.json').read_text()).get(brand)
+
+
+async def find_start_url(vehicle):
+    """One search call for the model's page on the brand's own site; the first opened page there that names the model.
+    Returns (url, calls used)."""
+    domain = brand_domain(vehicle['brand'])
+    if not domain:
+        return None, 0
+    tracker = TokenUsageTracker(max_calls=1)
+    token = set_tracker(tracker)
+    try:
+        urls = await web_search.find_model_page(f"{vehicle['years'][0]} {vehicle['brand'].title()} {vehicle['model'].title()}", domain)
+    finally:
+        set_tracker(None)
+    pages = browsing.Pages({}, [domain])
+    if urls:
+        await browsing.open_pages(urls, pages, kind='web', require_tables=False)
+    plain = lambda text: re.sub(r'[^a-z0-9]', '', text.casefold())  # "CX-90" matches cx90, "IONIQ 9" matches ioniq-9
+    for source in pages.sources.values():
+        if source['kind'] == 'official' and plain(vehicle['model']) in plain(f"{source.get('title', '')} {source['url']}"):
+            return source['url'], tracker.model_calls
+    return None, tracker.model_calls
+
+
+def save_start_url(vehicle, url):
+    """Written back so every later run uses the same start page (saved history is matched on it)."""
+    vehicles = json.loads(VEHICLES.read_text())
+    for entry in vehicles:
+        if entry['class'] == vehicle['class'] and entry['brand'] == vehicle['brand'] and entry['model'] == vehicle['model'] and not entry.get('skip'):
+            entry.update(url=url, url_verified=False, url_source='search')
+    VEHICLES.write_text(json.dumps(vehicles, indent=1, ensure_ascii=False) + '\n')
 
 
 def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
@@ -45,7 +89,7 @@ def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
         official_domains=['.'.join(host.split('.')[-2:])], web_search=gap_fill,
         max_model_calls=args.gap_fill_calls if gap_fill else args.max_model_calls,
         browser_step_limit=args.browser_step_limit, reuse_run_id=reuse_run_id, gap_fill=gap_fill,
-        retry_discovery=args.retry_discovery).model_dump()
+        retry_discovery=args.retry_discovery, keep_history=args.keep_history).model_dump()
 
 
 def blocked(status):
@@ -106,7 +150,8 @@ def print_plan(vehicles, args):
     print(f'{len(vehicles)} vehicle(s), {year}; {passes}; up to {args.max_model_calls} calls each in pass 1, '
           f'batch ceiling {args.total_calls}.')
     for v in vehicles:
-        flag = '' if v['url'] else '  SKIP: no official URL'
+        flag = '' if v['url'] else ('  start page: found by search at run time (1 call)' if brand_domain(v['brand'])
+                                    else '  SKIP: no URL and brand not in config/brand_domains.json')
         flag = flag or ('' if v.get('url_verified') else '  (URL not verified)')
         print(f"  {v['class']:4} {v['brand']:14} {v['model']:18} years {[args.year] if args.year else v['years']}  {v['url'] or '-'}{flag}")
 
@@ -120,13 +165,22 @@ async def main_async(args):
         print('\nDry run only. Add --run to collect (uses paid model calls).')
         return
     results, spent = [], 0
-    for i, vehicle in enumerate(v for v in vehicles if v['url']):
-        if spent + args.max_model_calls + (0 if args.no_web_search else args.gap_fill_calls) > args.total_calls:
+    for i, vehicle in enumerate(v for v in vehicles if v['url'] or brand_domain(v['brand'])):
+        if spent + (0 if vehicle['url'] else 1) + args.max_model_calls + (0 if args.no_web_search else args.gap_fill_calls) > args.total_calls:
             print(f'Stopping: the next vehicle could exceed the batch ceiling ({spent}/{args.total_calls} calls used).')
             break
         if i:
             time.sleep(args.pause)
         print(f"\n=== {vehicle['class']} {vehicle['brand']} {vehicle['model']} ===")
+        if not vehicle['url']:
+            url, calls = await find_start_url(vehicle)
+            spent += calls
+            if not url:
+                print(f"No official start page found on {brand_domain(vehicle['brand'])}; skipped ({calls} call).")
+                continue
+            print(f'Start page found by search: {url} (saved to config/vehicles.json)')
+            save_start_url(vehicle, url)
+            vehicle['url'] = url
         result = await collect_vehicle(vehicle, args)
         if not args.no_web_search and not result['blocked'] and result['trims'] and result['missing_fields']:
             print(f"Pass 1 left {result['missing_fields']} missing field(s); gap fill with web search.")
@@ -159,6 +213,7 @@ def main():
     parser.add_argument('--pause', type=int, default=10, help='Seconds between vehicles')
     parser.add_argument('--no-web-search', action='store_true', help='Skip pass 2 (gap fill)')
     parser.add_argument('--retry-discovery', action='store_true', help='Browse again even where the last attempt found no new trims')
+    parser.add_argument('--keep-history', action='store_true', help='Keep older staging rows instead of replacing them')
     parser.add_argument('--gap-fill-calls', type=int, default=6, help='Ceiling per vehicle for pass 2')
     parser.add_argument('--year', type=int, help='Collect only this model year instead of the years in vehicles.json')
     args = parser.parse_args()

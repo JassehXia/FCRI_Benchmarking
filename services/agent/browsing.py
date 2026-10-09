@@ -78,9 +78,10 @@ class Pages:
         return sid, True
 
 
-async def open_pages(urls, pages, kind='official', require_tables=True):
+async def open_pages(urls, pages, kind='official', require_tables=True, tries=None):
     """Open addresses with plain Playwright (no LLM) and capture them. Returns how many pages were kept.
-    Used to re-open a saved route (tables required) and to read web search results (text is enough)."""
+    Used to re-open a saved route (tables required) and to read web search results (text is enough).
+    tries: how many 1.5 s waits for tables to render (default 10 when tables are required, else 2)."""
     profile = await browser_profile()
     kept = 0
     async with async_playwright() as playwright:
@@ -99,7 +100,7 @@ async def open_pages(urls, pages, kind='official', require_tables=True):
                 try:
                     await page.goto(url, wait_until='domcontentloaded', timeout=30000)
                     source = None
-                    for _ in range(10 if require_tables else 2):  # tables render after scripts load
+                    for _ in range(tries or (10 if require_tables else 2)):  # tables render after scripts load
                         await page.wait_for_timeout(1500)
                         source = await capture(page, kind)
                         if source['grids']:
