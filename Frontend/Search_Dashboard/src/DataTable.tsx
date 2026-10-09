@@ -1,6 +1,7 @@
 import { CompareGrid, FeatureTable, Legend } from './Results'
 import { GROUPS, fullLabel, isFeatureKey, type Row } from './features'
 import { useEffect, useMemo, useState } from 'react'
+import { Download, Bookmark } from 'lucide-react'
 
 type FeatureRow = Row
 const ALL = ''
@@ -27,13 +28,21 @@ type FieldModes = {
   grade: Mode
 }
 
-export default function DataTable() {
+export default function DataTable({
+  rows: initialRows,
+  initialManufacturer,
+  initialFeature,
+}: {
+  rows?: FeatureRow[]
+  initialManufacturer?: string
+  initialFeature?: string
+} = {}) {
   const [params, setParams] = useState<SearchParams>({
-    manufacturer: 'Toyota',
+    manufacturer: initialManufacturer !== undefined ? initialManufacturer : '',
     model: '',
     year: '',
     grade: '',
-    feature: '',
+    feature: initialFeature ?? '',
     other: '',
   })
   const [modes, setModes] = useState<FieldModes>({
@@ -42,12 +51,30 @@ export default function DataTable() {
     year: 'select',
     grade: 'select',
   })
-  const [rows, setRows] = useState<FeatureRow[]>([])
-  const [loading, setLoading] = useState(true)
+  const [fetchedRows, setFetchedRows] = useState<FeatureRow[]>([])
+  const [loading, setLoading] = useState(!initialRows || initialRows.length === 0)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
+    if (initialFeature !== undefined) {
+      setParams(p => ({ ...p, feature: initialFeature }))
+    }
+  }, [initialFeature])
+
+  useEffect(() => {
+    if (initialManufacturer !== undefined) {
+      setParams(p => ({ ...p, manufacturer: initialManufacturer }))
+    }
+  }, [initialManufacturer])
+
+  const rows = initialRows && initialRows.length > 0 ? initialRows : fetchedRows
+
+  useEffect(() => {
+    if (initialRows && initialRows.length > 0) {
+      setLoading(false)
+      return
+    }
     const controller = new AbortController()
     async function load() {
       setLoading(true)
@@ -62,7 +89,7 @@ export default function DataTable() {
           all.push(...data.rows)
           if (data.rows.length === 0) break
         }
-        setRows(all)
+        setFetchedRows(all)
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load vehicle data.')
       } finally {
@@ -71,7 +98,7 @@ export default function DataTable() {
     }
     void load()
     return () => controller.abort()
-  }, [reload])
+  }, [reload, initialRows])
 
   function set(key: keyof SearchParams, val: string) {
     if (key === 'manufacturer') {
@@ -107,13 +134,13 @@ export default function DataTable() {
   const fields = [...new Set(rows.flatMap(row => Object.keys(row).filter(isFeatureKey)))]
 
   return (
-    <div className="min-h-screen" style={{ background: 'transparent' }}>
+    <div className="min-h-screen bg-[#f8fafc] text-slate-800">
 
       <main className="max-w-6xl mx-auto px-4 sm:px-8 py-8">
         <div className="mb-8">
-          <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: '#c0392b', fontFamily: 'var(--font-mono)' }}>Step 3 · Data table</p>
-          <h1 className="text-3xl font-semibold" style={{ color: '#111' }}>Check the data</h1>
-          <p className="text-sm mt-1 max-w-2xl" style={{ color: '#666' }}>
+          <p className="text-[11px] uppercase tracking-wider mb-1 font-mono font-bold text-[#c0392b]">Step 3 · Data table</p>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900">Check the data</h1>
+          <p className="text-sm mt-1 text-slate-600 max-w-2xl">
             Narrow down the vehicles, then pick one feature to compare it across trims — or see every feature side by side. Click any value to see the source it came from.
           </p>
         </div>
@@ -121,10 +148,11 @@ export default function DataTable() {
         {/* Card */}
         <div
           style={{
-            background: 'rgba(255,255,255,0.88)',
+            background: 'rgba(255,255,255,0.95)',
             backdropFilter: 'blur(20px)',
             borderRadius: '20px',
-            boxShadow: '0 4px 48px rgba(0,0,0,0.08)',
+            boxShadow: '0 4px 48px rgba(0,0,0,0.06)',
+            border: '1px solid #e2e8f0',
             overflow: 'hidden',
           }}
         >
@@ -215,11 +243,47 @@ export default function DataTable() {
         {loading && !error && <p role="status" className="mt-6 text-sm text-neutral-500">Loading vehicle records…</p>}
         {/* Results */}
         {!loading && !error && (
-          <div className="mt-6 p-6 sm:p-8" style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(16px)', boxShadow: '0 2px 24px rgba(0,0,0,0.06)' }}>
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-              <p className="text-sm"><span className="font-semibold">{results.length}</span> of {rows.length} trims match
-                {params.feature && params.feature !== AVAILABLE && <> · showing <span className="font-semibold">{fullLabel(params.feature)}</span></>}</p>
-              <Legend />
+          <div className="mt-6 p-6 sm:p-8" style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.95)', backdropFilter: 'blur(16px)', boxShadow: '0 2px 24px rgba(0,0,0,0.06)', border: '1px solid #e2e8f0' }}>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-3 border-b border-slate-100">
+              <div>
+                <p className="text-sm font-bold text-slate-900">{results.length} of {rows.length} trims match
+                  {params.feature && params.feature !== AVAILABLE && <> · showing <span className="font-bold text-[#c0392b]">{fullLabel(params.feature)}</span></>}</p>
+                <p className="text-xs text-slate-500 mt-0.5">Connected to Supabase (2025_data) · Click any cell to view audit proof</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={() => {
+                    if (!results.length) return
+                    const exportCols = ['maker', 'model', 'my', 'trim', 'pt', 'msrp', 'class', ...fields]
+                    const header = ['Make', 'Model', 'Year', 'Trim', 'Powertrain', 'MSRP', 'Class', ...fields.map(fullLabel)].map(h => `"${h.replace(/"/g, '""')}"`).join(',')
+                    const csvRows = results.map(r => exportCols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))
+                    const blob = new Blob([[header, ...csvRows].join('\n')], { type: 'text/csv;charset=utf-8;' })
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `fcri_seat_benchmarking_${params.manufacturer || 'all'}_${Date.now()}.csv`
+                    a.click()
+                    URL.revokeObjectURL(url)
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Export CSV</span>
+                </button>
+                <button
+                  onClick={() => {
+                    const preset = { name: `Table Filter: ${params.manufacturer || 'All'} ${params.model || ''}`, params, date: new Date().toISOString() }
+                    const existing = JSON.parse(localStorage.getItem('fcri_saved_views') || '[]')
+                    localStorage.setItem('fcri_saved_views', JSON.stringify([preset, ...existing].slice(0, 15)))
+                    alert('Filter preset saved to local storage!')
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Save Filter</span>
+                </button>
+                <Legend />
+              </div>
             </div>
             {results.length === 0
               ? <p className="text-sm text-neutral-500">No vehicle records match these filters.</p>

@@ -1,5 +1,6 @@
 export type Row = Record<string, unknown>
-export type Kind = 'yes' | 'option' | 'no' | 'err'
+export type Kind = 'pwr' | 'standard' | 'option' | 'man' | 'no' | 'err' | 'yes'
+export type DetailedKind = 'pwr' | 'standard' | 'option' | 'man' | 'no' | 'err'
 
 const VEHICLE: Record<string, string> = {
   msrp: 'MSRP (USD)', positions: 'Seating capacity', optional_positions: 'Optional seating capacity',
@@ -34,27 +35,51 @@ export const provenanceOf = (row: Row, key: string): Row => {
   return p && typeof p === 'object' ? p as Row : {}
 }
 
-/** yes = documented/standard value, option = package or option only, no = NA, err = no source found. */
-export function kindOf(row: Row, key: string): Kind {
+/** Detailed evaluation differentiating PWR, Standard (O), Option, Manual, NA, and ERR. */
+export function detailedKindOf(row: Row, key: string): DetailedKind {
   const value = row[key]
   const text = value == null ? '' : String(value).trim().toUpperCase()
-  if (text === 'ERR' || (text === '' && provenanceOf(row, key).status === 'not_found')) return 'err'
-  if (text === '' || ['NA', 'N/A', 'NONE', 'NO', '-'].includes(text)) return 'no'
-  if (text.includes('OPTION')) return 'option'
-  return 'yes'
+  if (text === 'ERR' || text === '?' || (text === '' && provenanceOf(row, key).status === 'not_found')) return 'err'
+  if (text === '' || ['NA', 'N/A', 'NONE', 'NO', '-', '–'].includes(text)) return 'no'
+  if (text.includes('OPTION') || text === 'OPT' || text.includes('OPT')) return 'option'
+  if (text.includes('PWR')) return 'pwr'
+  if (/\bMAN\b/.test(text)) return 'man'
+  return 'standard'
 }
-export const isAvailable = (row: Row, key: string) => ['yes', 'option'].includes(kindOf(row, key))
+
+export function kindOf(row: Row, key: string): DetailedKind {
+  return detailedKindOf(row, key)
+}
+
+export const isAvailable = (row: Row, key: string) => ['pwr', 'standard', 'option', 'man', 'yes'].includes(kindOf(row, key))
 
 export function valueText(row: Row, key: string) {
   const value = row[key]
-  const kind = kindOf(row, key)
+  const kind = detailedKindOf(row, key)
   if (kind === 'err') return 'Not found'
   if (kind === 'no') return 'Not available'
   const text = String(value)
   if (text === 'O') return 'Standard'
-  if (text === 'OPTION') return 'Option'
+  if (text === 'OPTION' || text === 'OPT') return 'Option'
+  if (text === 'PWR') return 'Power'
+  if (text === 'MAN') return 'Manual'
   if (key === 'msrp' && !Number.isNaN(Number(text))) return `$${Number(text).toLocaleString()}`
   return text
+}
+
+export function optionDetails(row: Row, key: string): { package?: string; cost?: string; note?: string } | null {
+  const val = String(row[key] ?? '').toUpperCase()
+  if (!val.includes('OPT') && detailedKindOf(row, key) !== 'option') return null
+  const p = provenanceOf(row, key)
+  const pkg = p.package ? String(p.package) : undefined
+  const quote = p.quote ? String(p.quote) : ''
+  const priceMatch = (quote + ' ' + (pkg ?? '')).match(/\$\s*([0-9,]+)/)
+  const cost = priceMatch ? `$${priceMatch[1]}` : (val.includes('$') ? val : 'Package / trim option')
+  return {
+    package: pkg || 'Optional Equipment Package',
+    cost: cost,
+    note: p.applicability_quote ? String(p.applicability_quote) : (quote || undefined),
+  }
 }
 
 export const vehicleName = (row: Row) => `${row.maker ?? ''} ${row.model ?? ''} ${row.my ?? ''}`.trim()
