@@ -30,6 +30,7 @@ def main():
     parser.add_argument('--fresh', action='store_true', help='Disable automatic saved-data reuse')
     parser.add_argument('--no-web-search', action='store_true')
     parser.add_argument('--no-saved-route', action='store_true')
+    parser.add_argument('--keep-history', action='store_true', help='Keep older staging rows instead of replacing them')
     parser.add_argument('--reuse-run', type=int, help="re-read the official pages saved by this run instead of browsing")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
@@ -39,7 +40,8 @@ def main():
                                 official_domains=['.'.join(host.split('.')[-2:])], web_search=not args.no_web_search,
                                 use_saved_route=not args.no_saved_route, reuse_run_id=args.reuse_run,
                                 fill_missing_only=not args.fresh, allow_paid_calls=not args.audit_only,
-                                max_model_calls=args.max_model_calls, browser_step_limit=args.browser_step_limit).model_dump()
+                                max_model_calls=args.max_model_calls, browser_step_limit=args.browser_step_limit,
+                                keep_history=args.keep_history).model_dump()
     reuse = None
     if args.reuse_run:
         previous = collection_status(args.reuse_run)

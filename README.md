@@ -95,6 +95,19 @@ capture timestamps but retains source IDs and content, so a changed page is stil
 processed. Runs with a verified complete inventory and no researchable gaps finish
 without browsing or model calls. Missing-field searches have no time-based cooldown.
 `--fresh` bypasses saved-data reuse.
+
+Search first: before the browser agent, one grounded search looks for the official spec or comparison pages
+(of the missing trims, or the whole lineup), official site first, then spec sites. Results open in plain
+Playwright without model calls; pages that mention the model year are kept. Official pages are read as usual;
+pages from other sites may add trims and values, all labelled `third_party`, and official evidence replaces them
+later. Pages describing another model year are not used. If they add trims, the browser agent is
+skipped for that run. A search that found no new pages is not repeated unless `--retry-discovery` is set; the
+browser agent then runs as before.
+
+One staging row per vehicle: each run copies the earlier runs' pages, cached readings, trims and notes into its
+own row. When it finishes, `fcri_features` rows are pointed at it and the older staging rows of the same scope
+(brand, model, year, start page) are deleted. Rows from another start page are kept. `--keep-history` keeps the
+old rows; a failed delete is only logged.
 Older cached fact results may need one extraction to populate the new compact key.
 
 Gemini Flash is the default for browsing and extraction. Extraction output is capped
@@ -106,8 +119,11 @@ model/year at a time; it does not automatically collect an entire manufacturer.
 ## Segment batches
 
 `config/vehicles.json` lists the MPV, HD3 and AD3 models from the FCRI spreadsheet, with their class,
-the target model years (newest first) and an official starting URL. URLs marked `url_verified: false`
-have not been checked. Without `--run` the batch only prints its plan; it makes no browser or model calls:
+the target model years (newest first) and an official starting URL. Only the MPV start pages are set; a
+vehicle without one gets it automatically during `--run`: one search call finds the model's page on the brand's
+site (`config/brand_domains.json`) and writes it back to `vehicles.json` (`url_source: search`), so later runs
+match their saved history. Entries with `"skip": true` are left out. Without `--run` the batch only prints its
+plan; it makes no browser or model calls:
 
 ```sh
 .venv-agent/bin/python -m scripts.collect_batch --class MPV
@@ -177,7 +193,7 @@ Re-run and re-check:
 
 ### Before HD3
 
-- Check the 19 HD3 URLs in `config/vehicles.json` (written from memory, `url_verified: false`). bZ5X has no URL.
+- HD3 start pages are found automatically by search on the first `--run` (1 call per model) and saved to `config/vehicles.json`.
 - Pilot three models first: Honda Pilot, Toyota Highlander (same 3-trims-at-a-time comparison as Sienna),
   Kia Telluride (box layout, now read from page text). At most about 96 calls:
 
@@ -206,3 +222,10 @@ browser tab after a collection run.
   functions (recline, slide, walk-in, rear entertainment) still need a source.
 - Box-layout comparisons (kia.com) are read from page text.
 - A vehicle whose last browsing attempt found no new trims is not browsed again unless `--retry-discovery`.
+- Official first: search first looks only on the manufacturer site, and the browser agent runs until the official
+  trim selectors confirm the lineup (an attempt cut short by the call budget is retried). Third-party pages never add
+  trims; they only fill fields still missing for official trims, and those values show as "unofficial" on the dashboard.
+  Only when the official pages name no trims at all are third-party trims used, marked "unofficial trim".
+- A fact that names no trim reaches every trim only from an official page, and never for MSRP, seat counts or weight.
+- Trim names are matched loosely ("sx-prestige" = "SX Prestige", "LX FWD" = "LX [gas]" on an all-FWD van,
+  "MPV Hybrid LXS" = "LXS [Hybrid]"); duplicate rows left by older runs are merged and deleted on the next run.

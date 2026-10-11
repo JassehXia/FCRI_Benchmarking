@@ -22,7 +22,8 @@
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 6,
-  "note": "Discontinued after MY2025 (Chrysler site + user check 2026-10-07). Excel 2026 Hybrid rows are an Excel error; see config/excel_known_issues.json."
+  "note": "Discontinued after MY2025 (Chrysler site + user check 2026-10-07). Excel 2026 Hybrid rows are an Excel error; see config/excel_known_issues.json.",
+  "skip": true
  },
  {
   "class": "MPV",
@@ -79,7 +80,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.chevrolet.com/suvs/traverse",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 8
@@ -91,7 +92,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.dodge.com/durango.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 9
@@ -101,9 +102,10 @@
   "brand": "FORD",
   "model": "EXPLORER",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://www.ford.com/suvs/explorer/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 10
@@ -113,9 +115,10 @@
   "brand": "HONDA",
   "model": "PILOT",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://automobiles.honda.com/pilot",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 12
@@ -127,7 +130,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.hyundaiusa.com/us/en/vehicles/ioniq-9",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 6
@@ -137,9 +140,10 @@
   "brand": "HYUNDAI",
   "model": "PALISADE",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://www.hyundaiusa.com/us/en/vehicles/palisade",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 17
@@ -151,7 +155,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.hyundaiusa.com/us/en/vehicles/santa-fe",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 17
@@ -163,7 +167,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.jeep.com/grand-cherokee.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 14
@@ -175,7 +179,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.kia.com/us/en/ev9",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 10
@@ -187,7 +191,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.kia.com/us/en/sorento",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 22
@@ -197,9 +201,10 @@
   "brand": "KIA",
   "model": "TELLURIDE",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://www.kia.com/us/en/telluride",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2027,
   "excel_trims": 18
@@ -211,7 +216,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.mazdausa.com/vehicles/cx-90",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 18
@@ -223,7 +228,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.mitsubishicars.com/cars-and-suvs/outlander",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 8
@@ -235,7 +240,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.nissanusa.com/vehicles/crossovers-suvs/pathfinder.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 9
@@ -247,7 +252,7 @@
   "years": [
    2026
   ],
-  "url": "https://rivian.com/r1s",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 2
@@ -259,7 +264,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.subaru.com/vehicles/ascent.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 11
@@ -281,9 +286,10 @@
   "brand": "TOYOTA",
   "model": "GRAND HIGHLANDER",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://www.toyota.com/grandhighlander/features/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 20
@@ -295,7 +301,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.toyota.com/highlander/features/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 17
@@ -307,7 +313,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.vw.com/en/models/atlas.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 10
@@ -317,10 +323,11 @@
   "brand": "ACURA",
   "model": "MDX",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://www.acura.com/mdx",
-  "url_verified": false,
+  "url": "https://www.acura.com/suvs/mdx",
+  "url_verified": true,
   "excel_latest_my": 2026,
   "excel_trims": 13
  },
@@ -331,7 +338,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.audiusa.com/en/models/q7/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 11
@@ -343,7 +350,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.bmwusa.com/vehicles/x-models/x7/sports-activity-vehicle/overview.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 6
@@ -355,7 +362,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.buick.com/suvs/enclave",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 6
@@ -367,7 +374,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.cadillac.com/electric/vistiq",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 4
@@ -379,7 +386,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.cadillac.com/suvs/xt6",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 5
@@ -391,7 +398,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.genesis.com/us/en/genesis-gv80",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 6
@@ -403,7 +410,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.gmc.com/suvs/acadia",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 7
@@ -413,10 +420,11 @@
   "brand": "INFINITI",
   "model": "QX60",
   "years": [
-   2026
+   2026,
+   2025
   ],
-  "url": "https://www.infinitiusa.com/vehicles/crossovers-suvs/qx60.html",
-  "url_verified": false,
+  "url": "https://www.infinitiusa.com/vehicles/crossovers/qx60.html",
+  "url_verified": true,
   "excel_latest_my": 2026,
   "excel_trims": 8
  },
@@ -427,7 +435,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.landroverusa.com/vehicles/discovery/index.html",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 7
@@ -439,7 +447,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.lexus.com/models/GX",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 4
@@ -451,7 +459,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.lexus.com/models/LX",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 6
@@ -461,10 +469,11 @@
   "brand": "LEXUS",
   "model": "TX",
   "years": [
-   2026
+   2026,
+   2025
   ],
   "url": "https://www.lexus.com/models/TX",
-  "url_verified": false,
+  "url_verified": true,
   "excel_latest_my": 2026,
   "excel_trims": 14
  },
@@ -475,7 +484,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.lincoln.com/luxury-suvs/aviator/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 6
@@ -487,7 +496,7 @@
   "years": [
    2026
   ],
-  "url": "https://lucidmotors.com/gravity",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 1
@@ -499,7 +508,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.mbusa.com/en/vehicles/class/eqb/suv",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 3
@@ -511,7 +520,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.mbusa.com/en/vehicles/class/eqs/suv",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 7
@@ -523,7 +532,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.mbusa.com/en/vehicles/class/gls/suv",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 10
@@ -535,7 +544,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.tesla.com/modelx",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2026,
   "excel_trims": 4
@@ -547,7 +556,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.volvocars.com/us/cars/ex90-electric/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 2
@@ -559,7 +568,7 @@
   "years": [
    2026
   ],
-  "url": "https://www.volvocars.com/us/cars/xc90-hybrid/",
+  "url": null,
   "url_verified": false,
   "excel_latest_my": 2025,
   "excel_trims": 6

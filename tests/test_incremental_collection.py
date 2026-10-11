@@ -232,7 +232,8 @@ class NoRepeatDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_fruitless_previous_attempt_skips_browsing(self):
         c = collector()
         c.last_discovery = {'attempted': True, 'new_configurations': 0}
-        with patch('services.agent.browsing.run_agent', AsyncMock()) as browser:
+        with patch('services.agent.browsing.run_agent', AsyncMock()) as browser, \
+             patch('services.agent.web_search.find_official_urls', AsyncMock(return_value=[])), patch.object(Run, 'phase', AsyncMock()):
             await c.find_official_pages()
         browser.assert_not_called()
         self.assertTrue(any('found no new trims' in l for l in c.run.data['limitations']))
@@ -243,6 +244,217 @@ class NoRepeatDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             c.request = dict(REQUEST, retry_discovery=retry, max_steps=10)
             c.last_discovery = last
             with patch('services.agent.browsing.run_agent', AsyncMock(return_value=('done', True))) as browser, \
-                 patch.object(Run, 'phase', AsyncMock()):
+                 patch('services.agent.web_search.find_official_urls', AsyncMock(return_value=[])), patch.object(Run, 'phase', AsyncMock()):
                 await c.find_official_pages()
             browser.assert_awaited_once()
+
+
+def official_page(url, year=2026):
+    return {'kind': 'web', 'url': url, 'title': f'{year} Sienna Limited specs', 'text': f'{year} Sienna Limited seats', 'grids': [],
+            'retrieved_at': '2026-10-08T00:00:00+00:00'}
+
+
+class SearchFirstTests(unittest.IsolatedAsyncioTestCase):
+    async def search(self, c, pages, urls=('https://x',)):
+        async def fake_open(found_urls, found, **kwargs):
+            for page in pages:
+                found.add(dict(page))
+        with patch('services.agent.web_search.find_official_urls', AsyncMock(return_value=list(urls))) as find, \
+             patch('services.agent.browsing.open_pages', fake_open), patch.object(Run, 'phase', AsyncMock()), \
+             patch.object(Collector, 'read_tables', AsyncMock()) as tables, \
+             patch.object(Collector, 'read_official_text', AsyncMock(side_effect=lambda ids: c.add_config('Limited', 'AWD', 'FHEV'))):
+            added = await c.search_official_pages(c.update_coverage())
+        return added, find, tables
+
+    async def test_reads_official_pages_and_keeps_other_sites_unread(self):
+        c = collector()
+        before = set(c.sources)
+        pages = [official_page('https://www.toyota.com/sienna/limited'), official_page('https://www.cars.com/sienna'),
+                 official_page('https://www.toyota.com/sienna/2027', year=2027)]
+        with patch.object(Collector, 'read_third_party', AsyncMock()) as third:
+            added, _, tables = await self.search(c, pages)
+        kinds = {c.sources[sid]['url']: c.sources[sid]['kind'] for sid in set(c.sources) - before}
+        self.assertEqual(kinds, {'https://www.toyota.com/sienna/limited': 'official', 'https://www.cars.com/sienna': 'web'})
+        self.assertEqual(added, 1)
+        tables.assert_awaited_once()
+        third.assert_not_called()  # other sites never decide trims; the gap fill reads them later
+        self.assertEqual(c.run.data['official_search'], {'attempted': True, 'urls': 1, 'new_pages': 2, 'official_pages': 1})
+
+    async def test_third_party_pages_do_not_add_trims(self):
+        c = collector()
+        c.sources['w1'] = {'url': 'https://www.cars.com/sienna', 'kind': 'web', 'title': '2026 Sienna', 'text': '2026 Sienna Limited heated seats',
+                           'grids': [], 'retrieved_at': '2026-10-08T00:00:00+00:00'}
+        identity = PageIdentity(year=2026, columns=[Column(trim='Limited', quote='Sienna Limited')])
+        with patch('services.agent.seat_pipeline.identify_trims', AsyncMock(return_value=identity)), \
+             patch.object(Collector, 'apply_facts', AsyncMock()) as facts, patch.object(Run, 'phase', AsyncMock()):
+            await c.read_third_party({'w1'})
+        self.assertEqual(c.configs, {})
+        facts.assert_awaited_once()
+
+    async def test_unofficial_trims_only_when_official_names_none(self):
+        c = collector()
+        c.sources['w1'] = {'url': 'https://www.cars.com/sienna', 'kind': 'web', 'title': '2026 Sienna', 'text': '2026 Sienna Limited heated seats',
+                           'grids': [], 'retrieved_at': '2026-10-08T00:00:00+00:00'}
+        identity = PageIdentity(year=2026, columns=[Column(trim='Limited', quote='Sienna Limited')])
+        with patch('services.agent.seat_pipeline.identify_trims', AsyncMock(return_value=identity)), \
+             patch.object(Collector, 'apply_facts', AsyncMock()) as facts, patch.object(Run, 'phase', AsyncMock()):
+            await c.read_unofficial_trims()
+        key = next(iter(c.configs))
+        self.assertEqual(key[0], 'limited')
+        self.assertTrue(c.configs[key]['unofficial'])
+        self.assertEqual(c.settle(key, False)['provenance']['trim']['status'], 'third_party')
+        facts.assert_awaited_once()
+        c.add_config('Limited', '', 'UNKNOWN')  # the official site names it later
+        self.assertNotIn('unofficial', c.configs[key])
+
+    async def test_third_party_pages_for_another_year_are_ignored(self):
+        c = collector()
+        c.sources['w1'] = {'url': 'https://www.cars.com/sienna', 'kind': 'web', 'title': '', 'text': '2026', 'grids': [], 'retrieved_at': ''}
+        identity = PageIdentity(year=2027, year_quote='2027', columns=[Column(trim='Limited', quote='Limited')])
+        with patch('services.agent.seat_pipeline.identify_trims', AsyncMock(return_value=identity)), \
+             patch.object(Collector, 'apply_facts', AsyncMock()) as facts, patch.object(Run, 'phase', AsyncMock()):
+            await c.read_third_party({'w1'})
+        self.assertNotIn('limited', {k[0] for k in c.configs})
+        facts.assert_not_called()
+
+    async def test_fruitless_search_is_not_repeated(self):
+        c = collector()
+        c.last_official_search = {'attempted': True, 'new_pages': 0}
+        added, find, _ = await self.search(c, [])
+        self.assertEqual(added, 0)
+        find.assert_not_called()
+
+    async def test_trims_from_search_still_need_the_official_selectors(self):
+        c = collector()
+        c.request = dict(REQUEST, max_steps=10)
+        with patch.object(Collector, 'search_official_pages', AsyncMock(return_value=2)), \
+             patch('services.agent.browsing.run_agent', AsyncMock(return_value=('done', True))) as browser, patch.object(Run, 'phase', AsyncMock()):
+            await c.find_official_pages()
+        browser.assert_awaited_once()
+
+    async def test_browsing_cut_short_by_budget_is_retried(self):
+        c = collector()
+        c.request = dict(REQUEST, max_steps=10)
+        c.last_discovery = {'attempted': True, 'new_configurations': 0, 'budget_exhausted': True}
+        with patch.object(Collector, 'search_official_pages', AsyncMock(return_value=0)), \
+             patch('services.agent.browsing.run_agent', AsyncMock(return_value=('done', True))) as browser, patch.object(Run, 'phase', AsyncMock()):
+            await c.find_official_pages()
+        browser.assert_awaited_once()
+
+    async def test_search_without_new_trims_falls_back_to_browser(self):
+        c = collector()
+        c.request = dict(REQUEST, max_steps=10)
+        with patch.object(Collector, 'search_official_pages', AsyncMock(return_value=0)), \
+             patch('services.agent.browsing.run_agent', AsyncMock(return_value=('done', True))) as browser, patch.object(Run, 'phase', AsyncMock()):
+            await c.find_official_pages()
+        browser.assert_awaited_once()
+
+
+class PruneHistoryTests(unittest.TestCase):
+    def test_points_features_at_new_run_then_deletes_older_rows(self):
+        c = collector()
+        c.run.id = 10
+        c.history_ids = {4, 7, 12}
+        client = MagicMock()
+        calls = []
+        client.table.side_effect = lambda name: calls.append(name) or client
+        for method in ('update', 'delete', 'eq', 'in_'):
+            getattr(client, method).return_value = client
+        with patch('services.agent.seat_pipeline.supabase', client):
+            c.prune_history()
+        self.assertEqual(calls, ['fcri_features', 'staging_scrapes'])  # re-point first, then delete
+        client.update.assert_called_once_with({'staging_id': 10})
+        client.delete.assert_called_once()
+        self.assertEqual([call.args for call in client.in_.call_args_list], [('staging_id', [4, 7]), ('id', [4, 7])])
+
+    def test_keep_history_and_audit_never_delete(self):
+        for request in (dict(REQUEST, keep_history=True), dict(REQUEST, allow_paid_calls=False), dict(REQUEST, fill_missing_only=False)):
+            c = collector()
+            c.request = request
+            c.run.id = 10
+            c.history_ids = {4}
+            client = MagicMock()
+            with patch('services.agent.seat_pipeline.supabase', client):
+                c.prune_history()
+            client.delete.assert_not_called()
+
+    def test_failed_delete_is_only_logged(self):
+        c = collector()
+        c.run.id = 10
+        c.history_ids = {4}
+        client = MagicMock()
+        client.delete.side_effect = RuntimeError('foreign key')
+        with patch('services.agent.seat_pipeline.supabase', client):
+            c.prune_history()  # must not raise
+
+
+class TrimIdentityTests(unittest.TestCase):
+    def test_bare_trim_joins_its_known_variant(self):
+        c = collector()
+        gas = c.add_config('LX', 'gas', 'ICE')
+        c.add_config('LXS', 'gas', 'ICE')
+        hybrid = c.add_config('LXS', 'Hybrid', 'FHEV')
+        self.assertEqual(c.add_config('lx', '', 'ICE'), gas)
+        self.assertEqual(c.add_config('lxs', '', 'FHEV'), hybrid)  # same powertrain preferred
+        xle = c.add_config('XLE', 'Front-Wheel Drive', 'FHEV')
+        self.assertEqual(c.add_config('XLE', '', 'FHEV'), xle)
+        self.assertEqual(len(c.configs), 4)
+
+    def test_spelling_and_stored_labels_are_one_trim(self):
+        c = collector()
+        key = c.add_config('SX Prestige', 'gas', 'ICE')
+        self.assertEqual(c.add_config('sx-prestige', '', 'ICE'), key)
+        self.assertEqual(c.add_config('SX Prestige [gas]', '', 'ICE'), key)  # label read back from fcri_features
+        self.assertEqual(len(c.configs), 1)
+
+    def test_first_variant_takes_over_bare_trim_and_its_evidence(self):
+        c = collector()
+        bare = c.add_config('Platinum', '', 'FHEV')
+        c.evidence[bare]['dr_heat'] = [{'value': 'YES'}]
+        key = c.add_config('Platinum', 'All-Wheel Drive', 'FHEV')
+        self.assertEqual(list(c.configs), [key])
+        self.assertEqual(c.configs[key]['trim'], 'Platinum AWD')
+        self.assertEqual(c.evidence[key]['dr_heat'], [{'value': 'YES'}])
+
+    def test_drive_only_name_is_the_known_powertrain_variant(self):
+        c = collector()
+        gas = c.add_config('LX', 'gas', 'ICE')
+        hybrid = c.add_config('LXS', 'Hybrid', 'FHEV')
+        lxs_gas = c.add_config('LXS', 'gas', 'ICE')
+        self.assertEqual(c.add_config('LX', 'FWD', 'ICE'), gas)  # every Carnival is FWD
+        self.assertEqual(c.add_config('LXS', 'FWD', 'ICE'), lxs_gas)
+        self.assertEqual(c.add_config('Camry Hybrid LXS', 'FWD', 'UNKNOWN'), hybrid)
+        self.assertEqual(len(c.configs), 3)
+
+    def test_different_drives_stay_apart(self):
+        c = collector()
+        fwd = c.add_config('LE', 'FWD', 'FHEV')
+        self.assertNotEqual(c.add_config('LE', 'All-Wheel Drive', 'FHEV'), fwd)
+        self.assertEqual(c.add_config('LE', '', 'FHEV'), fwd)
+
+
+class LineupFactTests(unittest.IsolatedAsyncioTestCase):
+    async def apply(self, c, fact_trims, field, kind):
+        from schemas.evidence import Facts
+        c.sources['s1'] = {'url': 'https://example.com', 'kind': kind, 'title': '', 'text': f'2026 {fact_trims} {field}', 'grids': [], 'retrieved_at': ''}
+        fact = {'field': field, 'value': 'YES', 'availability': 'optional', 'package': '', 'quote': 'available heated rear seats',
+                'trims': fact_trims, 'source_id': 's1'}
+        with patch('services.agent.seat_pipeline.extract_facts', AsyncMock(return_value=Facts.model_validate({'facts': [fact]}).facts)):
+            await c.apply_facts({'s1': {**c.sources['s1'], 'excerpt': ''}}, [field])
+
+    async def test_third_party_all_trims_fact_is_not_smeared(self):
+        c = collector()
+        lx, sx = c.add_config('LX', 'gas', 'ICE'), c.add_config('SX', 'gas', 'ICE')
+        await self.apply(c, ['all'], 'mid_heat', 'web')
+        self.assertEqual(c.evidence[lx], {})
+        await self.apply(c, ['SX'], 'mid_heat', 'web')
+        self.assertIn('mid_heat', c.evidence[sx])
+        self.assertNotIn('mid_heat', c.evidence[lx])
+
+    async def test_official_all_trims_fact_applies_except_prices(self):
+        c = collector()
+        lx, sx = c.add_config('LX', 'gas', 'ICE'), c.add_config('SX', 'gas', 'ICE')
+        await self.apply(c, ['all'], 'fr_heat', 'official')
+        self.assertIn('fr_heat', c.evidence[lx])
+        await self.apply(c, ['all'], 'msrp', 'official')
+        self.assertNotIn('msrp', c.evidence[sx])
