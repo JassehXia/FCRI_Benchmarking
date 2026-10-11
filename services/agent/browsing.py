@@ -98,16 +98,24 @@ async def open_pages(urls, pages, kind='official', require_tables=True, tries=No
         try:
             for url in urls:
                 try:
-                    await page.goto(url, wait_until='domcontentloaded', timeout=30000)
+                    response = await page.goto(url, wait_until='domcontentloaded', timeout=30000)
+                    if response and response.status >= 400:
+                        logger.warning('Skipping %s due to HTTP status %s', url, response.status)
+                        continue
                     source = None
                     for _ in range(tries or (10 if require_tables else 2)):  # tables render after scripts load
                         await page.wait_for_timeout(1500)
                         source = await capture(page, kind)
                         if source['grids']:
                             break
-                    if source and (source['grids'] or not require_tables and len(source['text']) > 500):
-                        pages.add(source)
-                        kept += 1
+                    if source:
+                        title = (source.get('title') or '').lower()
+                        if 'access denied' in title or '403' in title or 'are you a robot' in title or 'captcha' in title:
+                            logger.warning('Skipping %s due to bot check title: %s', url, source.get('title'))
+                            continue
+                        if source['grids'] or not require_tables and len(source['text']) > 500:
+                            pages.add(source)
+                            kept += 1
                 except Exception as exc:
                     logger.warning('Could not open %s: %s', url, exc)
         finally:
@@ -304,4 +312,5 @@ def navigation_task(request, scope):
         f"Capture each newly displayed configuration immediately, before trying another selector. If the page address contains identifiers of the displayed trims, you may open "
         f"the same address with other trims' identifiers directly.\n"
         f"If there is no comparison table, capture each trim's features or specs page instead. "
+        f"If this site currently only displays a newer model year than {request['years'][0]} and has no selector to view {request['years'][0]}, do not wander in loops or try 404 URLs; call done immediately. "
         f"Do not open dealer, inventory, build & price, financing or login pages. Once every trim and drivetrain has been captured, call record_inventory with all of them, then done.")

@@ -88,13 +88,14 @@ def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
         brand=vehicle['brand'], model=vehicle['model'], segment=vehicle['class'], site_url=vehicle['url'], years=[year],
         official_domains=['.'.join(host.split('.')[-2:])], web_search=gap_fill,
         max_model_calls=args.gap_fill_calls if gap_fill else args.max_model_calls,
-        browser_step_limit=args.browser_step_limit, reuse_run_id=reuse_run_id, gap_fill=gap_fill,
-        retry_discovery=args.retry_discovery, keep_history=args.keep_history).model_dump()
+        retry_discovery=args.retry_discovery, keep_history=args.keep_history,
+        reconnaissance=not getattr(args, 'no_recon', False)).model_dump()
 
 
 def blocked(status):
     texts = [status.get('error') or ''] + status.get('limitations', [])
-    texts += [f"{s.get('title', '')} {s.get('text', '')[:2000]}" for s in (status.get('sources') or {}).values()]
+    texts += [f"{s.get('title', '')} {s.get('text', '')[:2000]}" for s in (status.get('sources') or {}).values()
+              if s.get('kind') == 'official']
     return next((m.group(0) for t in texts if (m := BLOCKED.search(t))), None)
 
 
@@ -112,10 +113,13 @@ async def collect_vehicle(vehicle, args):
     while years:
         year = years.pop(0)
         run_id, status = await run_one(build_request(vehicle, year, args, previous_id), reuse)
-        calls = (status.get('token_usage') or {}).get('model_calls', 0)
+        usage = status.get('token_usage') or {}
+        calls = usage.get('model_calls', 0)
         coverage = status.get('coverage') or {}
         result = {'class': vehicle['class'], 'vehicle': f"{vehicle['brand']} {vehicle['model']}", 'year': year,
                   'run_id': run_id, 'status': status['status'], 'calls': result.get('calls', 0) + calls,
+                  'prompt_tokens': result.get('prompt_tokens', 0) + usage.get('prompt_tokens', 0),
+                  'completion_tokens': result.get('completion_tokens', 0) + usage.get('completion_tokens', 0),
                   'trims': coverage.get('captured_configurations', 0),
                   'inventory_complete': coverage.get('inventory_complete', False),
                   'missing_fields': sum(len(f) for f in (coverage.get('missing_fields') or {}).values()),
@@ -135,8 +139,11 @@ async def gap_fill(vehicle, result, args):
     request = build_request(vehicle, result['year'], args, reuse_run_id=result['run_id'], gap_fill=True)
     run_id, status = await run_one(request, result['sources'])
     coverage = status.get('coverage') or {}
+    usage = status.get('token_usage') or {}
     result.update(gap_fill_run_id=run_id, status=status['status'],
-                  calls=result['calls'] + (status.get('token_usage') or {}).get('model_calls', 0),
+                  calls=result['calls'] + usage.get('model_calls', 0),
+                  prompt_tokens=result.get('prompt_tokens', 0) + usage.get('prompt_tokens', 0),
+                  completion_tokens=result.get('completion_tokens', 0) + usage.get('completion_tokens', 0),
                   missing_before=result['missing_fields'],
                   missing_fields=sum(len(f) for f in (coverage.get('missing_fields') or {}).values()),
                   trims=max(result['trims'], coverage.get('captured_configurations', 0)),
@@ -146,7 +153,7 @@ async def gap_fill(vehicle, result, args):
 
 def print_plan(vehicles, args):
     year = f'MY{args.year} only' if args.year else 'years from vehicles.json'
-    passes = 'official site only' if args.no_web_search else f'official site, then gap fill (≤{args.gap_fill_calls} calls)'
+    passes = 'official site only' if args.no_web_search else f'official site, then gap fill (<={args.gap_fill_calls} calls)'
     print(f'{len(vehicles)} vehicle(s), {year}; {passes}; up to {args.max_model_calls} calls each in pass 1, '
           f'batch ceiling {args.total_calls}.')
     for v in vehicles:
@@ -196,10 +203,13 @@ async def main_async(args):
     out = ROOT / 'output' / f"batch_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(results, indent=1))
-    print(f'\n{"class":5} {"vehicle":30} {"MY":5} {"status":8} {"trims":>5} {"missing":>7} {"calls":>5}')
+    print(f'\n{"class":5} {"vehicle":30} {"MY":5} {"status":8} {"trims":>5} {"missing":>7} {"calls":>5} {"prompt_tok":>11} {"comp_tok":>9}')
     for r in results:
-        print(f"{r['class']:5} {r['vehicle']:30} {r['year']:<5} {r['status']:8} {r['trims']:>5} {r['missing_fields']:>7} {r['calls']:>5}")
-    print(f'\n{spent} model calls in total. Report: {out}')
+        print(f"{r['class']:5} {r['vehicle']:30} {r['year']:<5} {r['status']:8} {r['trims']:>5} {r['missing_fields']:>7} {r['calls']:>5} "
+              f"{r.get('prompt_tokens', 0):>11,} {r.get('completion_tokens', 0):>9,}")
+    total_prompt = sum(r.get('prompt_tokens', 0) for r in results)
+    total_comp = sum(r.get('completion_tokens', 0) for r in results)
+    print(f'\n{spent} model calls in total ({total_prompt:,} prompt tokens, {total_comp:,} completion tokens, {total_prompt + total_comp:,} total tokens). Report: {out}')
 
 
 def main():
@@ -209,12 +219,13 @@ def main():
     parser.add_argument('--run', action='store_true', help='Actually collect; without it only the plan is printed')
     parser.add_argument('--max-model-calls', type=int, default=26, help='Ceiling per vehicle for pass 1')
     parser.add_argument('--total-calls', type=int, default=100, help='Ceiling for the whole batch')
-    parser.add_argument('--browser-step-limit', type=int, default=12)
+    parser.add_argument('--browser-step-limit', type=int, default=6)
     parser.add_argument('--pause', type=int, default=10, help='Seconds between vehicles')
     parser.add_argument('--no-web-search', action='store_true', help='Skip pass 2 (gap fill)')
+    parser.add_argument('--no-recon', action='store_true', help='Skip Phase 0 multi-pillar source reconnaissance')
     parser.add_argument('--retry-discovery', action='store_true', help='Browse again even where the last attempt found no new trims')
     parser.add_argument('--keep-history', action='store_true', help='Keep older staging rows instead of replacing them')
-    parser.add_argument('--gap-fill-calls', type=int, default=6, help='Ceiling per vehicle for pass 2')
+    parser.add_argument('--gap-fill-calls', type=int, default=12, help='Ceiling per vehicle for pass 2')
     parser.add_argument('--year', type=int, help='Collect only this model year instead of the years in vehicles.json')
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')

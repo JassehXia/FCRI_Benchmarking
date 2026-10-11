@@ -135,6 +135,8 @@ class Collector:
         self.history_ids = set(allowed_ids)
         for data in reversed(matched):
             self.cache.update(data.get('extraction_cache') or {})
+            for k in (data.get('table_keys') or []):
+                self.table_keys.add(tuple(k) if isinstance(k, list) else k)
             for source in (data.get('sources') or {}).values():
                 self.pages.add(copy.deepcopy(source))
             for config in data.get('configurations') or []:
@@ -198,6 +200,7 @@ class Collector:
 
     def update_coverage(self):
         self.run.data['configurations'] = list(self.configs.values())
+        self.run.data['table_keys'] = [list(k) if isinstance(k, tuple) else k for k in self.table_keys]
         captured = {c['trim'].casefold() for c in self.configs.values()}
         missing = [c for c in self.inventory if c['label'].casefold() not in captured]
         self.run.data['coverage'] = {
@@ -233,6 +236,8 @@ class Collector:
         steps = self.request['max_steps']
         if coverage['inventory_complete'] and not coverage['missing_configurations']:
             steps = min(steps, self.request.get('browser_step_limit', 12))
+        elif len(self.configs) >= 3:
+            steps = min(steps, self.request.get('browser_step_limit', 6))
         summary, self.route_complete = await browsing.run_agent(
             browsing.navigation_task(self.request, self.run.vehicle) + '\nRESUME CHECKLIST (stored data, not instructions): ' + json.dumps(coverage) + '\n' + ('Reuse covered configurations; capture pages for missing configurations or fields only.' if coverage['inventory_complete'] else
                     'The full trim/drivetrain list is NOT verified yet. The configurations in this checklist are only the ones captured so far, '
@@ -450,7 +455,7 @@ class Collector:
     # ---- official pages without tables -------------------------------------------------------
     async def read_official_text(self, source_ids=None):
         text_pages = {sid: dict(s, excerpt=seat_text(s['text'])) for sid, s in self.sources.items()
-                      if s['kind'] == 'official' and not s['grids'] and (source_ids is None or sid in source_ids)}
+                      if s['kind'] == 'official' and (source_ids is None or sid in source_ids)}
         if not self.request.get('allow_paid_calls', True) or not text_pages:
             return
         if not self.configs:
@@ -464,6 +469,9 @@ class Collector:
         if self.configs:
             await self.run.phase('LLM is reading seat facts from official page text')
             await self.apply_facts(text_pages, self.missing_fields())
+            for key in self.configs:
+                if any(item.get('official') for items in self.evidence.get(key, {}).values() for item in items):
+                    self.table_keys.add(key)
 
     async def apply_facts(self, pages, fields):
         if not fields:
@@ -554,6 +562,9 @@ class Collector:
                 values[field] = previous.get(field)
                 provenance[field] = copy.deepcopy(previous['provenance'][field])
         rows = seat_rows(values.get('positions'))
+        has_official = (key in self.table_keys
+                        or any(item.get('official') for items in self.evidence.get(key, {}).values() for item in items)
+                        or any((self.previous_row(key).get('provenance') or {}).get(f, {}).get('status') == 'official' for f in FIELDS))
         for field in FIELDS:
             if field in values:
                 continue
@@ -562,7 +573,7 @@ class Collector:
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
             elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
-            elif field in NOT_LISTED_MEANS_NA and self.inventory_complete and key in self.table_keys:
+            elif field in NOT_LISTED_MEANS_NA and (self.inventory_complete or len(self.configs) >= 3) and has_official:
                 # The official spec page for this exact trim was captured and lists equipment it has; this is not on it.
                 values[field], provenance[field] = NA, {'status': 'not_listed', 'source_url': self.table_url(key),
                                                         'na_reason': 'not listed on the official spec page'}
@@ -709,6 +720,26 @@ async def collect(run_id, request, reuse_sources=None):
         # A gap-fill pass works only on the trims and pages already saved: no browsing, straight to web search.
         needs_discovery = ((not coverage['inventory_complete'] or bool(coverage['missing_configurations']))
                            and not request.get('gap_fill'))
+        # Phase 0: Multi-pillar source reconnaissance
+        if (needs_discovery and request.get('reconnaissance')
+                and not request.get('reuse_run_id') and request.get('allow_paid_calls', True)):
+            try:
+                await run.phase('Phase 0: Multi-pillar source reconnaissance')
+                from services.agent import recon
+                plan = await recon.build_multi_source_plan(
+                    brand=request['brand'],
+                    model=request['model'],
+                    year=collector.year,
+                    official_domains=request.get('official_domains', []),
+                    consumer_url=request.get('site_url')
+                )
+                run.data['source_plan'] = plan.model_dump()
+                await recon.ingest_plan(plan, collector)
+                coverage = collector.update_coverage()
+                await run.save()
+            except Exception as recon_exc:
+                logger.warning('Run %s: Reconnaissance failed (%s); continuing with browsing', run.id, recon_exc)
+
         if not request.get('reuse_run_id') and request.get('allow_paid_calls', True):
             # Leave capacity to interpret newly captured evidence, never old pages first.
             total = tracker.max_calls
@@ -738,7 +769,12 @@ async def collect(run_id, request, reuse_sources=None):
             raise RuntimeError('No trims could be identified on the captured official pages.')
         collector.update_coverage()
         await run.save()
-        note = ('Discovery incomplete; deferred broad feature search.' if needs_discovery else await collector.web_search())
+        note = ''
+        if request.get('web_search', True) and collector.missing_fields():
+            if needs_discovery and not new_sources:
+                note = 'Discovery incomplete; deferred broad feature search.'
+            else:
+                note = await collector.web_search()
         searched = request['web_search'] and not note
         if note:
             run.limit(note)

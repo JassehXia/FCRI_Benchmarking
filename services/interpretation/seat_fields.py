@@ -38,7 +38,7 @@ EQUIPMENT = {
 # in the MPV check, inferring them from absence was wrong every time, so they still need a source.
 NOT_LISTED_MEANS_NA = {f for f in EQUIPMENT if f.split('_', 1)[1] in {
     'massage', 'avs', 'heat', 'memory', 'ottoman', 'zero_g', 'remote_fold', 'remote_raise', 'hr_speaker', 'haptics',
-    'bolster_adj', 'cush_ext', 'lumbar', 'ctr_removable'}}
+    'bolster_adj', 'cush_ext', 'lumbar', 'ctr_removable', 'row_removable'}}
 # mid_* is the 2nd seating row, rr_* the 3rd (per the field meanings in config/seat_features.json).
 # A 2-row car's back seat therefore goes in mid_*, and rr_* is NA.
 SECOND_ROW = {k for k in FIELDS if k.startswith('mid_')}

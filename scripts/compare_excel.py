@@ -94,9 +94,9 @@ def main():
         print(f"{' '.join(vehicle):28} Excel {len(excel.get(vehicle, [])):2} trims, scraped {len(scraped.get(vehicle, [])):2}, "
               f"matched {len(pairs):2}")
         if missing:
-            print(f"    missing rows: {', '.join(r['trim'] + ' (' + r['pt'] + ')' for r in missing)}")
+            print(f"    missing rows: {', '.join(str(r.get('trim') or '') + ' (' + str(r.get('pt') or '') + ')' for r in missing)}")
         if extra:
-            print(f"    not in Excel: {', '.join(r['trim'] + ' (' + r['pt'] + ')' for r in extra)}")
+            print(f"    not in Excel: {', '.join(str(r.get('trim') or '') + ' (' + str(r.get('pt') or '') + ')' for r in extra)}")
         totals['excel_rows'] += len(excel.get(vehicle, []))
         totals['missing_rows'] += len(missing)
         for xl, sc in pairs:
