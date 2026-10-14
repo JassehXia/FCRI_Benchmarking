@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
+import GraphDashboard from './GraphDashboard'
 import SeatInsights from './SeatInsights'
 import type { Row } from './features'
 
 // App shell: home page + three steps, with a top nav. The view lives in the URL hash so Back/links work.
-type View = 'home' | 'insights' | 'builder' | 'table'
+type View = 'home' | 'insights' | 'dashboard' | 'builder' | 'table'
 const NAV_H = 56
 const RED = '#c0392b'
 
@@ -18,7 +19,7 @@ const STEPS: { view: Exclude<View, 'home'>, n: number, title: string, nav: strin
   {
     view: 'builder', n: 2, title: 'Build your own graphs', nav: 'Build Graphs', cta: 'Open graph builder',
     blurb: 'Search the database and chart any data point you choose.',
-    bullets: ['Pick makes, models, years and trims', 'Choose fields to compare', 'Bar, line or pie, with trend lines', 'Keep several comparisons in tabs'],
+    bullets: ['Pick makes, models, years and trims', 'Choose fields to compare', 'Bar, line or pie, with trend lines', 'Keep saved graph sessions in one dashboard'],
   },
   {
     view: 'table', n: 3, title: 'Check the data', nav: 'Data Table', cta: 'Open data table',
@@ -36,19 +37,22 @@ const CODES: [string, string, string, string][] = [
   ['?', '#eeeeea', '#8a8984', 'No source found yet'],
 ]
 
-const readView = (): View => {
-  const v = window.location.hash.replace(/^#\/?/, '')
-  return v === 'insights' || v === 'builder' || v === 'table' ? v : 'home'
+const readRoute = (): { view: View, graphId?: number } => {
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/')
+  if (parts[0] === 'builder' && Number.isFinite(Number(parts[1]))) return { view: 'builder', graphId: Number(parts[1]) }
+  if (parts[0] === 'builder') return { view: 'dashboard' }
+  return { view: parts[0] === 'insights' || parts[0] === 'table' ? parts[0] : 'home' }
 }
 
 export default function App() {
-  const [view, setView] = useState<View>(readView)
+  const [route, setRoute] = useState(readRoute)
   useEffect(() => {
-    const onHash = () => { setView(readView()); window.scrollTo(0, 0) }
+    const onHash = () => { setRoute(readRoute()); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  const go = (v: View) => { window.location.hash = v === 'home' ? '' : `/${v}` }
+  const go = (v: View) => { window.location.hash = v === 'home' ? '' : v === 'dashboard' ? '/builder' : `/${v}` }
+  const openGraph = (id: number) => { window.location.hash = `/builder/${id}` }
 
   return <div style={{ ['--app-nav-h' as string]: `${NAV_H}px` }}>
     <nav className="sticky top-0 z-50 flex items-center gap-2 sm:gap-6 px-4 sm:px-8 bg-white" style={{ height: NAV_H, borderBottom: '1px solid #e6e9e5' }}>
@@ -58,7 +62,7 @@ export default function App() {
       </button>
       <div className="flex items-center gap-1 overflow-x-auto ml-auto">
         {STEPS.map(s => {
-          const active = view === s.view
+          const active = route.view === s.view || (s.view === 'builder' && (route.view === 'dashboard' || route.view === 'builder'))
           return <button key={s.view} onClick={() => go(s.view)} aria-current={active ? 'page' : undefined}
             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap cursor-pointer"
             style={{ background: active ? '#fff3f1' : 'transparent', color: active ? '#a83225' : '#4d554e', fontWeight: active ? 600 : 400 }}>
@@ -70,10 +74,11 @@ export default function App() {
       </div>
     </nav>
 
-    {view === 'home' && <Home go={go} />}
-    {view === 'insights' && <SeatInsights />}
-    {view === 'builder' && <GraphsPage onHome={() => go('home')} />}
-    {view === 'table' && <DataTable />}
+    {route.view === 'home' && <Home go={go} />}
+    {route.view === 'insights' && <SeatInsights />}
+    {route.view === 'dashboard' && <GraphDashboard onOpen={openGraph} />}
+    {route.view === 'builder' && route.graphId && <GraphsPage sessionId={route.graphId} onDashboard={() => go('dashboard')} />}
+    {route.view === 'table' && <DataTable />}
   </div>
 }
 

@@ -1,6 +1,7 @@
 import { Badge } from './Results'
 import { GROUPS, featureLabel, fullLabel, isAvailable, isFeatureKey, valueText, type Row } from './features'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { getGraphSession, upsertGraphSession } from './GraphDashboard'
 
 const ChartView = lazy(() => import('./ChartView'))
 
@@ -48,8 +49,9 @@ type FieldModes = {
 }
 
 type ChartSort = 'alphabetical-asc' | 'alphabetical-desc' | 'value-asc' | 'value-desc' | 'manual'
+type ChartPosition = 'default' | 'slanted'
 
-type ComparisonWorkspace = {
+export type ComparisonWorkspace = {
   id: number
   title: string
   params: SearchParams
@@ -64,8 +66,9 @@ type ComparisonWorkspace = {
   chartKind: 'bar' | 'line' | 'pie'
   groupBy: string
   yAxis: string
-  colorBy: string
+  colorBy: string[]
   chartSort: ChartSort
+  chartPosition: ChartPosition
   categoryOrder: string[]
   sortOpen: boolean
   chartRequest: string
@@ -73,27 +76,33 @@ type ComparisonWorkspace = {
   trendLine: boolean
   hiddenCategories: string[]
   categoryColors: Record<string, string>
+  variableColors: Record<string, string>
+  variableValueColors: Record<string, Record<string, string>>
+  variableValueExcluded: Record<string, string[]>
+  axisRanges: { x: { min: string, max: string }, y: { min: string, max: string } }
+  axisExcluded: { x: string[], y: string[] }
   selectionCollapsed: boolean
 }
 
-function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'] = 'data'): ComparisonWorkspace {
+export function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'] = 'data'): ComparisonWorkspace {
   return {
     id,
-    title: `Data ${id}`,
+    title: `Graph ${id}`,
     params: { manufacturer: '', model: '', year: '', grade: '', other: '' },
     modes: { manufacturer: 'select', model: 'select', year: 'select', grade: 'select' },
     activeTab,
-    selectedDataPoints: ['my', 'msrp'],
+    selectedDataPoints: [],
     unitSelections: {},
-    includeAllUnits: { year: true, msrp: true },
+    includeAllUnits: {},
     yearRange: { min: '', max: '' },
     msrpRange: { min: '', max: '' },
     variableSearch: '',
     chartKind: 'bar',
-    groupBy: 'my',
-    yAxis: 'msrp',
-    colorBy: '',
+    groupBy: '',
+    yAxis: '',
+    colorBy: [],
     chartSort: 'alphabetical-asc',
+    chartPosition: 'default',
     categoryOrder: [],
     sortOpen: false,
     chartRequest: '',
@@ -101,15 +110,34 @@ function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'
     trendLine: false,
     hiddenCategories: [],
     categoryColors: {},
+    variableColors: {},
+    variableValueColors: {},
+    variableValueExcluded: {},
+    axisRanges: { x: { min: '', max: '' }, y: { min: '', max: '' } },
+    axisExcluded: { x: [], y: [] },
     selectionCollapsed: false,
   }
 }
 
-export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
-  const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => [createComparison(1)])
-  const [activeComparisonId, setActiveComparisonId] = useState(1)
-  const [editingComparisonId, setEditingComparisonId] = useState<number | null>(null)
-  const [comparisonTitleDraft, setComparisonTitleDraft] = useState('')
+export default function GraphsPage({ sessionId, onDashboard }: { sessionId: number, onDashboard: () => void }) {
+  const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`fcri.graph.session.${sessionId}`) ?? 'null')
+      if (saved?.workspace) return [{ ...saved.workspace, colorBy: Array.isArray(saved.workspace.colorBy) ? saved.workspace.colorBy : saved.workspace.colorBy ? [saved.workspace.colorBy] : [], variableColors: saved.workspace.variableColors ?? {}, variableValueColors: saved.workspace.variableValueColors ?? {}, variableValueExcluded: saved.workspace.variableValueExcluded ?? {}, chartPosition: saved.workspace.chartPosition ?? 'default', axisRanges: saved.workspace.axisRanges ?? { x: { min: '', max: '' }, y: { min: '', max: '' } }, axisExcluded: saved.workspace.axisExcluded ?? { x: [], y: [] } } as ComparisonWorkspace]
+      const workspace = createComparison(sessionId, 'data')
+      const session = getGraphSession(sessionId)
+      return [session ? { ...workspace, title: session.title } : workspace]
+    } catch {
+      return [createComparison(sessionId, 'data')]
+    }
+  })
+  const [activeComparisonId] = useState(sessionId)
+  const [variableMenuOpen, setVariableMenuOpen] = useState(false)
+  const [draggedField, setDraggedField] = useState('')
+  const [dragOverField, setDragOverField] = useState('')
+  const [tableSort, setTableSort] = useState<{ key: string, direction: 'asc' | 'desc' } | null>(null)
+  const dataToolbarRef = useRef<HTMLDivElement>(null)
+  const sortBoundaryRef = useRef<HTMLDivElement>(null)
   const [draggedCategory, setDraggedCategory] = useState('')
   const [rows, setRows] = useState<FeatureRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -139,8 +167,9 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const chartKind = workspace.chartKind
   const groupBy = workspace.groupBy
   const yAxis = workspace.yAxis
-  const colorBy = workspace.colorBy
+  const colorBy = Array.isArray(workspace.colorBy) ? workspace.colorBy : workspace.colorBy ? [workspace.colorBy] : []
   const chartSort = workspace.chartSort
+  const chartPosition = workspace.chartPosition ?? 'default'
   const categoryOrder = workspace.categoryOrder
   const sortOpen = workspace.sortOpen
   const chartRequest = workspace.chartRequest
@@ -148,6 +177,11 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const trendLine = workspace.trendLine
   const hiddenCategories = workspace.hiddenCategories
   const categoryColors = workspace.categoryColors
+  const variableColors = workspace.variableColors ?? {}
+  const variableValueColors = workspace.variableValueColors ?? {}
+  const variableValueExcluded = workspace.variableValueExcluded ?? {}
+  const axisRanges = workspace.axisRanges ?? { x: { min: '', max: '' }, y: { min: '', max: '' } }
+  const axisExcluded = workspace.axisExcluded ?? { x: [], y: [] }
   const selectionCollapsed = workspace.selectionCollapsed
   const setParams = (value: ComparisonWorkspace['params'] | ((current: ComparisonWorkspace['params']) => ComparisonWorkspace['params'])) => updateWorkspace('params', value)
   const setModes = (value: ComparisonWorkspace['modes'] | ((current: ComparisonWorkspace['modes']) => ComparisonWorkspace['modes'])) => updateWorkspace('modes', value)
@@ -161,8 +195,9 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const setChartKind = (value: ComparisonWorkspace['chartKind'] | ((current: ComparisonWorkspace['chartKind']) => ComparisonWorkspace['chartKind'])) => updateWorkspace('chartKind', value)
   const setGroupBy = (value: string | ((current: string) => string)) => updateWorkspace('groupBy', value)
   const setYAxis = (value: string | ((current: string) => string)) => updateWorkspace('yAxis', value)
-  const setColorBy = (value: string | ((current: string) => string)) => updateWorkspace('colorBy', value)
+  const setColorBy = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('colorBy', value)
   const setChartSort = (value: ChartSort | ((current: ChartSort) => ChartSort)) => updateWorkspace('chartSort', value)
+  const setChartPosition = (value: ChartPosition | ((current: ChartPosition) => ChartPosition)) => updateWorkspace('chartPosition', value)
   const setCategoryOrder = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('categoryOrder', value)
   const setSortOpen = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('sortOpen', value)
   const setChartRequest = (value: string | ((current: string) => string)) => updateWorkspace('chartRequest', value)
@@ -170,27 +205,44 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const setTrendLine = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('trendLine', value)
   const setHiddenCategories = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('hiddenCategories', value)
   const setCategoryColors = (value: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => updateWorkspace('categoryColors', value)
+  const setVariableColors = (value: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => updateWorkspace('variableColors', value)
+  const setVariableValueColors = (value: Record<string, Record<string, string>> | ((current: Record<string, Record<string, string>>) => Record<string, Record<string, string>>)) => updateWorkspace('variableValueColors', value)
+  const setVariableValueExcluded = (value: Record<string, string[]> | ((current: Record<string, string[]>) => Record<string, string[]>)) => updateWorkspace('variableValueExcluded', value)
+  const setAxisRanges = (value: ComparisonWorkspace['axisRanges'] | ((current: ComparisonWorkspace['axisRanges']) => ComparisonWorkspace['axisRanges'])) => updateWorkspace('axisRanges', value)
+  const setAxisExcluded = (value: ComparisonWorkspace['axisExcluded'] | ((current: ComparisonWorkspace['axisExcluded']) => ComparisonWorkspace['axisExcluded'])) => updateWorkspace('axisExcluded', value)
   const setSelectionCollapsed = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('selectionCollapsed', value)
 
-  function addComparison() {
-    const id = Math.max(...comparisons.map(item => item.id)) + 1
-    setComparisons(current => [...current, createComparison(id, 'graphs')])
-    setActiveComparisonId(id)
-  }
+  useEffect(() => {
+    if (!variableMenuOpen) return
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (dataToolbarRef.current && !dataToolbarRef.current.contains(event.target as Node)) setVariableMenuOpen(false)
+    }
+    document.addEventListener('mousedown', closeOnOutsideClick)
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
+  }, [variableMenuOpen])
 
-  function deleteComparison(id: number) {
-    if (comparisons.length <= 1) return
-    const index = comparisons.findIndex(item => item.id === id)
-    const remaining = comparisons.filter(item => item.id !== id)
-    setComparisons(remaining)
-    if (activeComparisonId === id) setActiveComparisonId(remaining[Math.max(0, index - 1)].id)
-    if (editingComparisonId === id) setEditingComparisonId(null)
-  }
+  useEffect(() => {
+    if (!sortOpen) return
+    const closeSortOnOutsideClick = (event: MouseEvent) => {
+      if (sortBoundaryRef.current && !sortBoundaryRef.current.contains(event.target as Node)) setSortOpen(false)
+    }
+    document.addEventListener('mousedown', closeSortOnOutsideClick)
+    return () => document.removeEventListener('mousedown', closeSortOnOutsideClick)
+  }, [sortOpen])
 
-  function saveComparisonTitle(id: number, title: string) {
-    setComparisons(current => current.map(item => item.id === id ? { ...item, title: title.trim() || item.title } : item))
-    setEditingComparisonId(null)
-  }
+  useEffect(() => {
+    const current = comparisons[0]
+    if (!current) return
+    localStorage.setItem(`fcri.graph.session.${sessionId}`, JSON.stringify({ workspace: current }))
+    upsertGraphSession({
+      id: sessionId,
+      title: current.title,
+      updatedAt: new Date().toISOString(),
+      chartKind: current.chartKind,
+      groupBy: current.groupBy,
+      yAxis: current.yAxis,
+    })
+  }, [comparisons, sessionId])
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
@@ -247,18 +299,22 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   function handleReset() {
     setParams({ manufacturer: '', model: '', year: '', grade: '', other: '' })
     setUnitSelections({})
-    setIncludeAllUnits({ year: true, msrp: true })
+    setIncludeAllUnits({})
     setYearRange({ min: '', max: '' })
     setMsrpRange({ min: '', max: '' })
-    setSelectedDataPoints(['my', 'msrp'])
-    setGroupBy('my')
-    setYAxis('msrp')
-    setColorBy('')
+    setSelectedDataPoints([])
+    setGroupBy('')
+    setYAxis('')
+    setColorBy([])
     setChartKind('bar')
     setChartSort('alphabetical-asc')
     setCategoryOrder([])
     setHiddenCategories([])
     setCategoryColors({})
+    setVariableColors({})
+    setVariableValueColors({})
+    setAxisRanges({ x: { min: '', max: '' }, y: { min: '', max: '' } })
+    setAxisExcluded({ x: [], y: [] })
   }
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
@@ -336,12 +392,11 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   ]
   const variableSearchKeys = dataKeys.filter(key => `${identityLabels[key] ?? fullLabel(key)} ${key}`.toLowerCase().includes(variableSearch.trim().toLowerCase()))
 
-  const effectiveXAxis = groupBy && dataKeys.includes(groupBy) ? groupBy : (dataKeys.includes('my') ? 'my' : (dataKeys[0] ?? ''))
-  const effectiveYAxis = yAxis === '__count' || dataKeys.includes(yAxis) ? yAxis : (dataKeys.includes('msrp') ? 'msrp' : (dataKeys[0] ?? ''))
+  const effectiveXAxis = groupBy && selectedDataPoints.includes(groupBy) && dataKeys.includes(groupBy) ? groupBy : ''
+  const effectiveYAxis = yAxis === '__count' || (selectedDataPoints.includes(yAxis) && dataKeys.includes(yAxis)) ? yAxis : ''
   const selectedMeasures = effectiveYAxis ? [effectiveYAxis] : []
-  const effectiveColorBy = colorBy && dataKeys.includes(colorBy) ? colorBy : ''
-  const tableFields = [...new Set([...selectedDataPoints, effectiveXAxis, ...selectedMeasures])]
-    .filter(key => dataKeys.includes(key))
+  const effectiveColorBy = colorBy.filter(key => selectedDataPoints.includes(key) && dataKeys.includes(key))
+  const tableFields = [...new Set(selectedDataPoints)].filter(key => dataKeys.includes(key))
 
   const graphAxisSections = [
     { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class'].filter(key => dataKeys.includes(key)) },
@@ -363,14 +418,33 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     { title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
     { title: 'Other columns', keys: otherFieldKeys },
   ].filter(section => section.keys.length > 0)
+  const chartFieldValue = (row: FeatureRow, key: string) => isFeatureKey(key) ? valueText(row, key) : display(row[key])
+  const axisValues = Object.fromEntries(tableFields.map(key => [key, [...new Set(results.map(row => chartFieldValue(row, key)).filter(value => value !== '—'))]]))
 
   const chartData = useMemo(() => {
     const grouped = new Map<string, FeatureRow[]>()
-    results.forEach(row => {
+    results.filter(row => {
       const category = effectiveXAxis
         ? (isFeatureKey(effectiveXAxis) ? valueText(row, effectiveXAxis) : display(row[effectiveXAxis]))
         : '—'
-      if (category !== '—') grouped.set(category, [...(grouped.get(category) ?? []), row])
+      const numericCategory = Number(category.replace(/[$,]/g, ''))
+      const xRange = axisRanges.x
+      const inRange = category === '—' || (Number.isNaN(numericCategory)
+        ? !axisExcluded.x.includes(category)
+        : (!xRange.min || numericCategory >= Number(xRange.min)) && (!xRange.max || numericCategory <= Number(xRange.max)))
+      const yValue = effectiveYAxis && effectiveYAxis !== '__count' ? chartValue(row, effectiveYAxis) : null
+      const yCategory = effectiveYAxis && effectiveYAxis !== '__count' ? chartFieldValue(row, effectiveYAxis) : '—'
+      const yValues = effectiveYAxis ? axisValues[effectiveYAxis] ?? [] : []
+      const yNumeric = yValues.length > 0 && yValues.every(value => Number.isFinite(Number(value.replace(/[$,]/g, ''))))
+      const yInRange = effectiveYAxis === '__count' || (yNumeric
+        ? yValue != null && (!axisRanges.y.min || yValue >= Number(axisRanges.y.min)) && (!axisRanges.y.max || yValue <= Number(axisRanges.y.max))
+        : !axisExcluded.y.includes(yCategory))
+      return inRange && yInRange
+    }).forEach(row => {
+      const category = effectiveXAxis
+        ? (isFeatureKey(effectiveXAxis) ? valueText(row, effectiveXAxis) : display(row[effectiveXAxis]))
+        : '—'
+      if (category !== '—' && !axisExcluded.x.includes(category)) grouped.set(category, [...(grouped.get(category) ?? []), row])
     })
     return [...grouped.entries()].map(([category, categoryRows]) => {
       const point: Record<string, string | number> = { category }
@@ -380,11 +454,53 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
         const values = categoryRows.map(row => chartValue(row, effectiveYAxis)).filter((value): value is number => value != null)
         if (values.length) point[effectiveYAxis] = values.reduce((sum, value) => sum + value, 0) / values.length
       }
-      if (effectiveColorBy) point.colorCategory = display(categoryRows[0]?.[effectiveColorBy])
+      if (effectiveColorBy.length) {
+        const colorKey = effectiveColorBy[0]
+        const excludedValues = new Set(variableValueExcluded[colorKey] ?? [])
+        const values = [...new Set(categoryRows.map(row => chartFieldValue(row, colorKey)).filter(value => value !== '—' && !excludedValues.has(value)))]
+        values.forEach(value => {
+          const segmentKey = `__segment__${value}`
+          const matchingRows = categoryRows.filter(row => chartFieldValue(row, colorKey) === value)
+          const segmentValue = effectiveYAxis === '__count'
+            ? matchingRows.length
+            : matchingRows.map(row => chartValue(row, effectiveYAxis)).filter((value): value is number => value != null).reduce((sum, value) => sum + value, 0)
+          point[segmentKey] = segmentValue
+        })
+        const excludedRows = categoryRows.filter(row => excludedValues.has(chartFieldValue(row, colorKey)))
+        if (excludedRows.length) {
+          point.__segment__Other = effectiveYAxis === '__count'
+            ? excludedRows.length
+            : excludedRows.map(row => chartValue(row, effectiveYAxis)).filter((value): value is number => value != null).reduce((sum, value) => sum + value, 0)
+        }
+        point.colorCategory = values.join(' / ')
+      }
       return point
     })
-  }, [results, effectiveXAxis, effectiveYAxis, effectiveColorBy])
+  }, [results, effectiveXAxis, effectiveYAxis, effectiveColorBy, axisRanges, axisExcluded, variableValueExcluded, axisValues])
   const colorValueColors = Object.fromEntries([...new Set(chartData.map(point => String(point.colorCategory ?? '')))].filter(Boolean).map((value, index) => [value, variableColorPalette[index % variableColorPalette.length]]))
+  const selectedColorValues = Object.fromEntries(effectiveColorBy.filter(key => tableFields.includes(key)).map(key => [key, [...new Set(results.map(row => isFeatureKey(key) ? valueText(row, key) : display(row[key])).filter(value => value !== '—'))]]))
+  const colorValueMap = Object.fromEntries([...new Set(chartData.map(point => String(point.colorCategory ?? '')))].filter(Boolean).map((value, index) => {
+    const firstValue = value.split(' / ')[0]
+    const key = effectiveColorBy[0]
+    return [value, (key && variableValueColors[key]?.[firstValue]) ?? variableColorPalette[index % variableColorPalette.length]]
+  }))
+  const stackValues = effectiveColorBy.length ? [...new Set(results.map(row => chartFieldValue(row, effectiveColorBy[0])).filter(value => value !== '—' && !(variableValueExcluded[effectiveColorBy[0]] ?? []).includes(value)))] : []
+  if (effectiveColorBy.length && (variableValueExcluded[effectiveColorBy[0]] ?? []).some(value => results.some(row => chartFieldValue(row, effectiveColorBy[0]) === value))) stackValues.push('Other')
+  const stackKeys = stackValues.map(value => `__segment__${value}`)
+  const stackColors = Object.fromEntries(stackValues.map((value, index) => [ `__segment__${value}`, variableValueColors[effectiveColorBy[0]]?.[value] ?? variableColorPalette[index % variableColorPalette.length] ]))
+  const sortedResults = useMemo(() => {
+    if (!tableSort) return results
+    return [...results].sort((a, b) => {
+      const left = display(a[tableSort.key])
+      const right = display(b[tableSort.key])
+      const leftNumber = Number(left.replace(/[$,]/g, ''))
+      const rightNumber = Number(right.replace(/[$,]/g, ''))
+      const order = Number.isNaN(leftNumber) || Number.isNaN(rightNumber)
+        ? left.localeCompare(right, undefined, { numeric: true })
+        : leftNumber - rightNumber
+      return tableSort.direction === 'asc' ? order : -order
+    })
+  }, [results, tableSort])
   const sortedChartData = useMemo(() => {
     const sorted = [...chartData]
     if (chartSort === 'alphabetical-asc' || chartSort === 'alphabetical-desc') {
@@ -410,8 +526,8 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
   const metricColorMap = effectiveYAxis ? { [effectiveYAxis]: chartColors[0] } : {}
   const categoryColorMap = Object.fromEntries(sortedChartData.map((point, index) => {
     const category = String(point.category)
-    const colorKey = effectiveColorBy ? String(point.colorCategory ?? '') : category
-    return [category, categoryColors[colorKey] ?? categoryColors[category] ?? (effectiveColorBy ? colorValueColors[colorKey] : chartColors[0]) ?? chartColors[0]]
+    const colorKey = effectiveColorBy.length ? String(point.colorCategory ?? '') : category
+    return [category, categoryColors[colorKey] ?? categoryColors[category] ?? (effectiveColorBy.length ? colorValueMap[colorKey] ?? colorValueColors[colorKey] : chartColors[0]) ?? chartColors[0]]
   }))
 
   const displayTitle = activeTab === 'graphs'
@@ -426,6 +542,17 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
 
   function toggleCategory(category: string) {
     setHiddenCategories(current => current.includes(category) ? current.filter(item => item !== category) : [...current, category])
+  }
+
+  function resetChartColors() {
+    const keys = sortedChartData.map(point => effectiveColorBy.length ? String(point.colorCategory ?? '') : String(point.category)).filter(Boolean)
+    setCategoryColors(Object.fromEntries([...new Set(keys)].map(key => [key, chartColors[0]])))
+    resetVariableColorScheme()
+  }
+
+  function resetVariableColorScheme() {
+    setVariableColors(Object.fromEntries(effectiveColorBy.map(key => [key, chartColors[0]])))
+    setVariableValueColors(Object.fromEntries(effectiveColorBy.map(key => [key, Object.fromEntries((selectedColorValues[key] ?? []).map(value => [value, chartColors[0]]))])))
   }
 
   function reorderCategory(target: string) {
@@ -472,11 +599,11 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     const priceRangeMatch = requestRangeText.match(/(?:between|from)\s+(\d{4,7})\s+(?:and|to|-)\s+(\d{4,7})/)
     const cleanNumber = (value: string) => value.replace(/,/g, '')
 
-    setSelectedDataPoints([...new Set(['my', 'msrp', ...uniqueFields,
+    setSelectedDataPoints([...new Set([...uniqueFields,
       ...(requestedMake ? ['maker'] : []), ...(requestedModel ? ['model'] : []), ...(requestedClass ? ['class'] : []),
       ...(requestedYear ? ['my'] : []), ...(requestedGrade ? ['trim'] : []), ...(requestedPowertrain ? ['pt'] : []),
     ])])
-    setIncludeAllUnits({ year: !requestedYear && !yearRangeMatch, msrp: !priceRangeMatch })
+    setIncludeAllUnits({})
     setUnitSelections({
       ...(requestedMake ? { maker: [requestedMake] } : {}),
       ...(requestedModel ? { model: [requestedModel] } : {}),
@@ -491,7 +618,7 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     const requestedYAxis = uniqueFields.find(key => fields.includes(key) && isFeatureKey(key) && key !== 'trim_matl')
     if (requestedYAxis) setYAxis(requestedYAxis)
     const requestedColor = dataKeys.find(key => normalized.includes(`color by ${key}`) || normalized.includes(`colour by ${key}`))
-    if (requestedColor) setColorBy(requestedColor)
+    if (requestedColor) setColorBy([requestedColor])
 
     if (/\b(pie|donut)\b/.test(normalized)) setChartKind('pie')
     else if (/\b(line|trend)\b/.test(normalized)) setChartKind('line')
@@ -508,26 +635,25 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
     <div className="database-workspace">
       <header className="workspace-header">
         <div className="workspace-navigation">
-          {onHome && <button type="button" className="workspace-home" onClick={onHome}>Home</button>}
+          <button type="button" className="workspace-home graph-logo" onClick={onDashboard} aria-label="Graph dashboard" title="Graph dashboard">
+            <span /><span /><span />
+          </button>
+          <input
+            className="workspace-session-title"
+            aria-label="Graph name"
+            style={{ width: `${Math.max(8, Math.min(32, workspace.title.length + 2))}ch` }}
+            value={workspace.title}
+            onChange={event => updateWorkspace('title', event.target.value)}
+            onBlur={event => updateWorkspace('title', event.target.value.trim() || 'Untitled graph')}
+          />
           <div className="workspace-view-switch" role="group" aria-label="Comparison view">
             <button type="button" aria-pressed={activeTab === 'data'} onClick={() => setActiveTab('data')}>Data</button>
             <button type="button" aria-pressed={activeTab === 'graphs'} onClick={() => setActiveTab('graphs')}>Graphs</button>
           </div>
-          <nav className="comparison-tabs" role="tablist" aria-label="Database comparisons">
-            {comparisons.map(item => <div className="comparison-tab" key={item.id}>
-              {editingComparisonId === item.id
-                ? <input className="comparison-title-input" aria-label={`Rename ${item.title}`} autoFocus value={comparisonTitleDraft} onClick={event => event.stopPropagation()} onChange={event => setComparisonTitleDraft(event.target.value)} onBlur={() => saveComparisonTitle(item.id, comparisonTitleDraft)} onKeyDown={event => {
-                  if (event.key === 'Enter') event.currentTarget.blur()
-                  if (event.key === 'Escape') saveComparisonTitle(item.id, item.title)
-                }} />
-                : <button type="button" role="tab" aria-selected={item.id === activeComparisonId} title="Double-click to rename" onClick={() => setActiveComparisonId(item.id)} onDoubleClick={() => { setComparisonTitleDraft(item.title); setEditingComparisonId(item.id) }}>{item.title}</button>}
-              {comparisons.length > 1 && <button type="button" className="delete-comparison" aria-label={`Delete ${item.title}`} title={`Delete ${item.title}`} onClick={() => deleteComparison(item.id)}>×</button>}
-            </div>)}
-          </nav>
-          <button type="button" className="add-comparison" aria-label="Add comparison" title="Add comparison" onClick={addComparison}>+</button>
-        </div>
-        <div className="workspace-header-tools">
-          <span className="workspace-version">{loading ? 'CONNECTING' : `${rows.length} RECORDS`}</span>
+          <form className="header-request-form" onSubmit={event => { event.preventDefault(); applyChartRequest() }}>
+            <input aria-label="Describe what you want to see" value={chartRequest} onChange={event => setChartRequest(event.target.value)} placeholder="Describe what you want to see" />
+            <button type="submit" disabled={!chartRequest.trim() || loading}>Go</button>
+          </form>
         </div>
       </header>
 
@@ -536,20 +662,45 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
 
         <div className={`workspace-layout${selectionCollapsed ? ' is-selection-collapsed' : ''}`}>
           <section className="workspace-main" role="tabpanel" aria-label={activeTab === 'data' ? 'Vehicle database' : 'Vehicle graphs'}>
-            <div className="workspace-main-heading">
-              <div>
-                <p className="workspace-eyebrow">{activeTab === 'data' ? 'Database' : 'Visualization'}</p>
-                <h1>{displayTitle}</h1>
-              </div>
-              <div className="workspace-main-actions">
-                <span>{loading ? 'Loading…' : `${results.length} of ${rows.length} records`}</span>
-                {selectionCollapsed && <button type="button" className="show-selection" onClick={() => setSelectionCollapsed(false)}>Show selection</button>}
-              </div>
-            </div>
-
             {activeTab === 'data' ? (
               loading ? <p className="workspace-empty">Loading vehicle records…</p>
-                : results.length ? <DatabaseTable rows={results} fields={tableFields} />
+                : results.length ? <>
+                  <div className="data-column-toolbar" ref={dataToolbarRef}>
+                    <button type="button" className="add-column-button" onClick={() => setVariableMenuOpen(open => !open)}>+ Add section</button>
+                    {selectedDataPoints.map(field => <button type="button" className={`data-column-chip${draggedField === field ? ' is-dragging' : ''}${dragOverField === field ? ' is-drag-over' : ''}`} key={field} draggable onDragStart={event => { setDraggedField(field); event.dataTransfer.effectAllowed = 'move' }} onDragOver={event => {
+                      event.preventDefault()
+                      if (draggedField && draggedField !== field) {
+                        setSelectedDataPoints(current => {
+                          const from = current.indexOf(draggedField)
+                          const to = current.indexOf(field)
+                          if (from < 0 || to < 0 || from === to) return current
+                          const next = [...current]
+                          next.splice(from, 1)
+                          next.splice(to, 0, draggedField)
+                          return next
+                        })
+                        setDragOverField(field)
+                      }
+                    }} onDragEnd={() => { setDraggedField(''); setDragOverField('') }} onClick={() => setSelectedDataPoints(current => current.filter(item => item !== field))}>{variableLabel(field)} ×</button>)}
+                    {variableMenuOpen && <VariableMenu
+                      sections={variableSections}
+                      selectedDataPoints={selectedDataPoints}
+                      variableSearch={variableSearch}
+                      setVariableSearch={setVariableSearch}
+                      toggleVariableField={toggleVariableField}
+                      yearRange={yearRange}
+                      msrpRange={msrpRange}
+                      setRangeValue={setRangeValue}
+                      selectedColorValues={selectedColorValues}
+                      variableValueColors={variableValueColors}
+                      setVariableValueColors={setVariableValueColors}
+                      variableValueExcluded={variableValueExcluded}
+                      setVariableValueExcluded={setVariableValueExcluded}
+                      resetVariableColors={resetVariableColorScheme}
+                    />}
+                  </div>
+                  <DatabaseTable rows={sortedResults} fields={tableFields} sort={tableSort} setSort={setTableSort} />
+                </>
                   : <p className="workspace-empty">No vehicle records match these filters.</p>
             ) : (
               <div className="graph-view">
@@ -558,8 +709,43 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                     {(['bar', 'line', 'pie'] as const).map(kind => <button key={kind} type="button" aria-pressed={chartKind === kind} onClick={() => setChartKind(kind)}>{kind}</button>)}
                   </div>
                   <div className="chart-tools">
-                    <button type="button" className="chart-sort-toggle" aria-expanded={sortOpen} onClick={() => setSortOpen(open => !open)}>Sort</button>
-                    {sortOpen && <section className="chart-sort-popover" aria-label="Chart sort options">
+                    <GraphAxes
+                      effectiveXAxis={effectiveXAxis}
+                      effectiveYAxis={effectiveYAxis}
+                      effectiveColorBy={effectiveColorBy}
+                      graphAxisSections={graphAxisSections}
+                      graphYAxisSections={graphYAxisSections}
+                      variableLabel={variableLabel}
+                      setGroupBy={setGroupBy}
+                      setYAxis={setYAxis}
+                      setColorBy={setColorBy}
+                      selectedDataPoints={selectedDataPoints}
+                      setSelectedDataPoints={setSelectedDataPoints}
+                      setCategoryOrder={setCategoryOrder}
+                      selectedOptions={selectedDataPoints}
+                      allOptions={dataKeys.filter(key => key !== '__count')}
+                      variableColors={variableColors}
+                      setVariableColors={setVariableColors}
+                      variableSections={variableSections}
+                      yearRange={yearRange}
+                      msrpRange={msrpRange}
+                      setRangeValue={setRangeValue}
+                      selectedColorValues={selectedColorValues}
+                      variableValueColors={variableValueColors}
+                      setVariableValueColors={setVariableValueColors}
+                      variableValueExcluded={variableValueExcluded}
+                      setVariableValueExcluded={setVariableValueExcluded}
+                      resetVariableColors={resetVariableColorScheme}
+                      axisRanges={axisRanges}
+                      setAxisRanges={setAxisRanges}
+                      axisExcluded={axisExcluded}
+                      setAxisExcluded={setAxisExcluded}
+                      axisValues={axisValues}
+                    />
+                    {chartKind === 'line' && <button type="button" className="trend-line-toggle" aria-pressed={trendLine} onClick={() => setTrendLine(value => !value)}>{trendLine ? 'Remove trend line' : 'Add trend line'}</button>}
+                    <div className="chart-sort-boundary" ref={sortBoundaryRef}>
+                      <button type="button" className="chart-sort-toggle" aria-expanded={sortOpen} onClick={() => setSortOpen(open => !open)}>Sort</button>
+                      {sortOpen && <section className="chart-sort-popover" aria-label="Chart sort options">
                       <label>Order
                         <select value={chartSort} onChange={event => {
                           const nextSort = event.target.value as typeof chartSort
@@ -573,7 +759,13 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                           <option value="manual">Manual order</option>
                         </select>
                       </label>
-                      <p>Drag to reorder. Use the swatch to change color or hide an item.</p>
+                      <label>Position
+                        <select value={chartPosition} onChange={event => setChartPosition(event.target.value as ChartPosition)}>
+                          <option value="default">Standard labels</option>
+                          <option value="slanted">Slanted labels</option>
+                        </select>
+                      </label>
+                      <p>Drag to reorder or hide an item.</p>
                       <ol className="category-order-list">
                         {sortedChartData.map((point, index) => {
                           const category = String(point.category)
@@ -581,13 +773,12 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                           return <li key={category} draggable onDragStart={event => { setDraggedCategory(category); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', category) }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); reorderCategory(category) }} onDragEnd={() => setDraggedCategory('')}>
                             <span className="category-drag-handle" aria-hidden="true">::</span>
                             <span className={isHidden ? 'is-hidden' : ''}>{category}</span>
-                            <input type="color" value={categoryColors[category] ?? chartColors[index % chartColors.length]} aria-label={`Change ${category} color`} onDragStart={event => event.stopPropagation()} onChange={event => setCategoryColors(current => ({ ...current, [category]: event.target.value }))} />
                             <button type="button" onClick={() => toggleCategory(category)}>{isHidden ? 'Show' : 'Hide'}</button>
                           </li>
                         })}
                       </ol>
-                    </section>}
-                    {chartKind === 'line' && <button type="button" className="trend-line-toggle" aria-pressed={trendLine} onClick={() => setTrendLine(value => !value)}>{trendLine ? 'Remove trend line' : 'Add trend line'}</button>}
+                      </section>}
+                    </div>
                   </div>
                 </div>
                 {loading ? <p className="workspace-empty">Loading graph data…</p>
@@ -595,131 +786,12 @@ export default function GraphsPage({ onHome }: { onHome?: () => void } = {}) {
                     : !selectedMeasures.length ? <p className="workspace-empty">Select a measurable data point in the panel to build a graph.</p>
                       : chartKind === 'pie' && selectedMeasures.length !== 1 ? <p className="workspace-empty">Choose one data point for a pie chart.</p>
                         : !visibleChartData.length ? <p className="workspace-empty">All graph categories are hidden. Show one in Sort.</p>
-                          : <div className="graph-canvas"><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={variableLabel(effectiveXAxis)} yAxisLabel={selectedMeasures.map(variableLabel).join(', ')} showTrendLine={chartKind === 'line' && trendLine} /></Suspense></div>}
-                <p className="graph-note">Feature values show availability; vehicle measurements are averaged by group.</p>
+                          : <div className="graph-canvas"><Suspense fallback={<p className="workspace-empty">Preparing graph…</p>}><ChartView kind={chartKind} data={chartKind === 'pie' ? visiblePieData : visibleChartData} metrics={visibleMeasures} colors={metricColorMap} categoryColors={categoryColorMap} xAxisLabel={chartKind === 'pie' ? 'Variable 1' : variableLabel(effectiveXAxis)} yAxisLabel={chartKind === 'pie' ? 'Variable 2' : selectedMeasures.map(variableLabel).join(', ')} xAxisTickAngle={chartPosition === 'slanted' ? -35 : 0} showTrendLine={chartKind === 'line' && trendLine} stackKeys={stackKeys} stackColors={stackColors} /></Suspense></div>}
               </div>
             )}
           </section>
 
-          {!selectionCollapsed && <aside className="workspace-selection" aria-label="Search and data selection">
-            <div className="selection-panel-heading">
-              <div><p className="workspace-eyebrow">Controls</p><h2>Data selection</h2></div>
-              <button type="button" aria-label="Collapse data selection" title="Collapse panel" onClick={() => setSelectionCollapsed(true)}>Collapse</button>
-            </div>
-            <form className="request-form" onSubmit={event => { event.preventDefault(); applyChartRequest() }}>
-              <label htmlFor="workspace-request">Describe what you want to see</label>
-              <div className="request-input-row">
-                <input id="workspace-request" value={chartRequest} onChange={event => setChartRequest(event.target.value)} placeholder="MSRP by model as a bar chart" />
-                <button type="submit" disabled={!chartRequest.trim() || loading} aria-label="Apply request">Go</button>
-              </div>
-              {requestMessage && <p role="status" className="request-message">{requestMessage}</p>}
-            </form>
-
-            <section className="variables-section" aria-label="Variables">
-              <div className="selector-section-heading"><h2>Variables</h2><span>{selectedDataPoints.length} selected</span></div>
-              <div className="variables-list">
-                {variableSections.map(section => {
-                  const groupKeys = section.groups.map(group => group.key)
-                  const hasRange = section.range === 'year' ? Boolean(yearRange.min || yearRange.max)
-                    : section.range === 'msrp' ? Boolean(msrpRange.min || msrpRange.max) : false
-                  const selectedCount = new Set([
-                    ...section.fieldKeys.filter(key => !groupKeys.includes(key) && selectedDataPoints.includes(key)),
-                    ...section.groups.flatMap(group => (includeAllUnits[section.id] ? group.values : unitSelections[group.key] ?? []).map(value => `${group.key}:${value}`)),
-                    ...(hasRange ? [`range:${section.id}`] : []),
-                  ]).size
-                  const isExpanded = section.fieldKeys.some(key => selectedDataPoints.includes(key)) || (includeAllUnits[section.id] ?? false) || section.groups.some(group => (unitSelections[group.key] ?? []).length > 0)
-                  return <details key={section.id} className="variable-category" open={isExpanded}>
-                    <summary><span>{section.title}</span><span>{selectedCount} selected</span></summary>
-                    <div className="variable-category-content">
-                      <label className="include-all-option">
-                        <input type="checkbox" checked={includeAllUnits[section.id] ?? false} onChange={event => toggleAllUnits(section.id, section.fieldKeys, groupKeys, event.target.checked)} />
-                        Include all units
-                      </label>
-                      {section.range && <div className="variable-range">
-                        <label>{section.range === 'year' ? 'From year' : 'Minimum MSRP'}
-                          <input type="number" value={section.range === 'year' ? yearRange.min : msrpRange.min} onChange={event => setRangeValue(section.range as 'year' | 'msrp', 'min', event.target.value)} />
-                        </label>
-                        <label>{section.range === 'year' ? 'To year' : 'Maximum MSRP'}
-                          <input type="number" value={section.range === 'year' ? yearRange.max : msrpRange.max} onChange={event => setRangeValue(section.range as 'year' | 'msrp', 'max', event.target.value)} />
-                        </label>
-                      </div>}
-                      {section.id === 'search' && <>
-                        <label className="variable-search-label">Search matching records
-                          <input className="variable-search" aria-label="Search matching records" placeholder="Search all row values…" value={params.other} onChange={event => setParams(current => ({ ...current, other: event.target.value }))} />
-                        </label>
-                        <input className="variable-search" aria-label="Search variables" placeholder="Find a variable…" value={variableSearch} onChange={event => setVariableSearch(event.target.value)} />
-                      </>}
-                      {section.groups.map(group => <div className="variable-option-group" key={group.key}>
-                        {section.groups.length > 1 && <h3>{group.label}</h3>}
-                        {group.values.map(value => <label className="variable-option" key={value}>
-                          <input type="checkbox" disabled={includeAllUnits[section.id]} checked={includeAllUnits[section.id] || (unitSelections[group.key] ?? []).includes(value)} onChange={() => toggleUnitValue(section.id, group.key, value)} />
-                          <span>{value}</span>
-                        </label>)}
-                      </div>)}
-                      {(section.id === 'search' ? variableSearchKeys : section.fieldKeys.filter(key => !groupKeys.includes(key))).map(key => <label className="variable-option" key={key}>
-                        <input type="checkbox" checked={selectedDataPoints.includes(key)} onChange={() => toggleVariableField(section.id, key)} />
-                        <span>{variableLabel(key)}</span>
-                      </label>)}
-                    </div>
-                  </details>
-                })}
-              </div>
-            </section>
-
-            <section className="graph-builder" aria-label="Graph setup">
-              <div className="selector-section-heading"><h2>Graph setup</h2></div>
-              <label>X axis
-                <select value={effectiveXAxis} onChange={event => {
-                  const val = event.target.value
-                  setGroupBy(val)
-                  setCategoryOrder([])
-                  if (val && !selectedDataPoints.includes(val)) {
-                    setSelectedDataPoints(cur => [...cur, val])
-                  }
-                }}>
-                  <option value="">Select an X variable</option>
-                  {graphAxisSections.map(section => (
-                    <optgroup key={section.title} label={section.title}>
-                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
-              <label>Y axis
-                <select value={effectiveYAxis} onChange={event => {
-                  const val = event.target.value
-                  setYAxis(val)
-                  if (val && val !== '__count' && !selectedDataPoints.includes(val)) {
-                    setSelectedDataPoints(cur => [...cur, val])
-                  }
-                }}>
-                  <option value="">Select a Y variable</option>
-                  <option value="__count">Record count (Number of vehicles / trims)</option>
-                  {graphYAxisSections.map(section => (
-                    <optgroup key={section.title} label={section.title}>
-                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
-              <label>Variable color <span>(optional)</span>
-                <select value={effectiveColorBy} onChange={event => {
-                  const val = event.target.value
-                  setColorBy(val)
-                  if (val && !selectedDataPoints.includes(val)) {
-                    setSelectedDataPoints(cur => [...cur, val])
-                  }
-                }}>
-                  <option value="">No color variable</option>
-                  {graphAxisSections.map(section => (
-                    <optgroup key={section.title} label={section.title}>
-                      {section.keys.map(key => <option key={key} value={key}>{variableLabel(key)}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
-            </section>
-          </aside>}
+          {requestMessage && <p role="status" className="request-message workspace-request-message">{requestMessage}</p>}
         </div>
 
       </main>
@@ -743,16 +815,225 @@ function chartValue(row: FeatureRow, key: string): number | null {
   return isAvailable(row, key) ? 100 : 0
 }
 
-function DatabaseTable({ rows, fields }: { rows: FeatureRow[], fields: string[] }) {
+function DatabaseTable({ rows, fields, sort, setSort }: { rows: FeatureRow[], fields: string[], sort: { key: string, direction: 'asc' | 'desc' } | null, setSort: (value: { key: string, direction: 'asc' | 'desc' } | null) => void }) {
   const columns = fields.filter((field, index) => fields.indexOf(field) === index)
+  const toggleSort = (field: string) => setSort(sort?.key === field ? (sort.direction === 'asc' ? { key: field, direction: 'desc' } : null) : { key: field, direction: 'asc' })
   return <div className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
     <table className="database-table">
-      <thead><tr>{columns.map(field => <th scope="col" key={field}>{identityLabels[field] ?? featureLabel(field)}</th>)}</tr></thead>
+      <thead><tr>{columns.map(field => <th scope="col" key={field}><button type="button" className="database-sort-button" onClick={() => toggleSort(field)}><span>{identityLabels[field] ?? featureLabel(field)}</span><span className="database-sort-arrows" aria-hidden="true"><span className={sort?.key === field && sort.direction === 'asc' ? 'active' : ''}>▲</span><span className={sort?.key === field && sort.direction === 'desc' ? 'active' : ''}>▼</span></span></button></th>)}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={String(row.id ?? `${row.maker}-${row.model}-${row.my}-${row.trim}-${row.pt}-${index}`)}>
         {columns.map(field => <td key={field}>{isFeatureKey(field) ? <Badge row={row} field={field} /> : display(row[field])}</td>)}
       </tr>)}</tbody>
     </table>
     {!columns.length && <p className="workspace-empty">Select data points to show columns.</p>}
+  </div>
+}
+
+type VariableSection = {
+  id: string
+  title: string
+  fieldKeys: string[]
+  groups: { key: string, label: string, values: string[] }[]
+  range?: 'year' | 'msrp'
+}
+
+function VariableMenu({
+  sections,
+  selectedDataPoints,
+  variableSearch,
+  setVariableSearch,
+  toggleVariableField,
+  setSelectedDataPoints,
+  yearRange,
+  msrpRange,
+  setRangeValue,
+  colorBy,
+  setColorBy,
+  variableColors,
+  setVariableColors,
+  selectedColorValues,
+  variableValueColors,
+  setVariableValueColors,
+  variableValueExcluded,
+  setVariableValueExcluded,
+  resetVariableColors,
+}: {
+  sections: VariableSection[]
+  selectedDataPoints: string[]
+  variableSearch: string
+  setVariableSearch: (value: string) => void
+  toggleVariableField: (sectionId: string, key: string) => void
+  setSelectedDataPoints?: (value: string[] | ((current: string[]) => string[])) => void
+  yearRange: { min: string, max: string }
+  msrpRange: { min: string, max: string }
+  setRangeValue: (section: 'year' | 'msrp', edge: 'min' | 'max', value: string) => void
+  colorBy?: string[]
+  setColorBy?: (value: string[] | ((current: string[]) => string[])) => void
+  variableColors?: Record<string, string>
+  setVariableColors?: (value: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => void
+  selectedColorValues?: Record<string, string[]>
+  variableValueColors?: Record<string, Record<string, string>>
+  setVariableValueColors?: (value: Record<string, Record<string, string>> | ((current: Record<string, Record<string, string>>) => Record<string, Record<string, string>>)) => void
+  variableValueExcluded?: Record<string, string[]>
+  setVariableValueExcluded?: (value: Record<string, string[]> | ((current: Record<string, string[]>) => Record<string, string[]>)) => void
+  resetVariableColors?: () => void
+}) {
+  const colorMenu = Boolean(colorBy)
+  return <div className={`variable-menu${colorMenu ? ' variable-color-menu' : ''}`} role="dialog" aria-label={colorMenu ? 'Variable colors' : 'Add data table section'} onClick={event => event.stopPropagation()}>
+    {colorMenu && <div className="variable-menu-sticky-header"><button type="button" onClick={resetVariableColors}>Reset colors</button></div>}
+    <input className="variable-search" aria-label="Find a variable" placeholder="Find a variable" value={variableSearch} onChange={event => setVariableSearch(event.target.value)} />
+    {sections.map(section => <div className="variable-menu-section" key={section.id}>
+      <strong>{section.title}</strong>
+      {section.range && <div className="variable-menu-range">
+        <input type="number" aria-label={`${section.title} minimum`} placeholder="Min" value={(section.range === 'year' ? yearRange : msrpRange).min} onChange={event => setRangeValue(section.range!, 'min', event.target.value)} />
+        <input type="number" aria-label={`${section.title} maximum`} placeholder="Max" value={(section.range === 'year' ? yearRange : msrpRange).max} onChange={event => setRangeValue(section.range!, 'max', event.target.value)} />
+      </div>}
+      {section.fieldKeys.filter(key => !variableSearch || `${key} ${section.title}`.toLowerCase().includes(variableSearch.toLowerCase())).map(key =>
+        <div key={key}>
+          <label onClick={event => event.stopPropagation()}><input type="checkbox" checked={colorBy ? colorBy.includes(key) : selectedDataPoints.includes(key)} onChange={() => {
+            if (colorBy && setColorBy) {
+              const adding = !colorBy.includes(key)
+              setColorBy(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key])
+              if (adding) setSelectedDataPoints?.(current => current.includes(key) ? current : [...current, key])
+            } else toggleVariableField(section.id, key)
+          }} /><span>{identityLabels[key] ?? featureLabel(key)}</span>{colorBy?.includes(key) && variableColors && setVariableColors && <input type="color" value={variableColors[key] ?? '#c0392b'} aria-label={`Change ${identityLabels[key] ?? featureLabel(key)} color`} onClick={event => event.stopPropagation()} onChange={event => setVariableColors(current => ({ ...current, [key]: event.target.value }))} />}</label>
+          {colorBy?.includes(key) && selectedColorValues?.[key]?.length && <details className="variable-value-options" open>
+            <summary>Choose {identityLabels[key] ?? featureLabel(key)} values</summary>
+            {selectedColorValues[key].map(value => <label key={value}><input type="checkbox" checked={!(variableValueExcluded?.[key] ?? []).includes(value)} onChange={() => setVariableValueExcluded?.(current => ({ ...current, [key]: (current[key] ?? []).includes(value) ? current[key].filter(item => item !== value) : [...(current[key] ?? []), value] }))} /><span>{value}</span><input type="color" value={variableValueColors?.[key]?.[value] ?? variableColors?.[key] ?? '#c0392b'} aria-label={`Change ${value} color`} onChange={event => setVariableValueColors?.(current => ({ ...current, [key]: { ...(current[key] ?? {}), [value]: event.target.value } }))} /></label>)}
+          </details>}
+        </div>
+      )}
+    </div>)}
+  </div>
+}
+
+function GraphAxes({
+  effectiveXAxis,
+  effectiveYAxis,
+  effectiveColorBy,
+  graphAxisSections,
+  graphYAxisSections,
+  variableLabel,
+  setGroupBy,
+  setYAxis,
+  setColorBy,
+  selectedDataPoints,
+  setSelectedDataPoints,
+  setCategoryOrder,
+  selectedOptions,
+  allOptions,
+  variableColors,
+  setVariableColors,
+  variableSections,
+  yearRange,
+  msrpRange,
+  setRangeValue,
+  selectedColorValues,
+  variableValueColors,
+  setVariableValueColors,
+  variableValueExcluded,
+  setVariableValueExcluded,
+  resetVariableColors,
+  axisRanges,
+  setAxisRanges,
+  axisExcluded,
+  axisValues,
+}: {
+  effectiveXAxis: string
+  effectiveYAxis: string
+  effectiveColorBy: string[]
+  graphAxisSections: { title: string, keys: string[] }[]
+  graphYAxisSections: { title: string, keys: string[] }[]
+  variableLabel: (key: string) => string
+  setGroupBy: (value: string) => void
+  setYAxis: (value: string) => void
+  setColorBy: (value: string[] | ((current: string[]) => string[])) => void
+  selectedDataPoints: string[]
+  setSelectedDataPoints: (value: string[] | ((current: string[]) => string[])) => void
+  setCategoryOrder: (value: string[]) => void
+  selectedOptions: string[]
+  allOptions: string[]
+  variableColors: Record<string, string>
+  setVariableColors: (value: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => void
+  variableSections: VariableSection[]
+  yearRange: { min: string, max: string }
+  msrpRange: { min: string, max: string }
+  setRangeValue: (section: 'year' | 'msrp', edge: 'min' | 'max', value: string) => void
+  selectedColorValues?: Record<string, string[]>
+  variableValueColors?: Record<string, Record<string, string>>
+  setVariableValueColors?: (value: Record<string, Record<string, string>> | ((current: Record<string, Record<string, string>>) => Record<string, Record<string, string>>)) => void
+  variableValueExcluded?: Record<string, string[]>
+  setVariableValueExcluded?: (value: Record<string, string[]> | ((current: Record<string, string[]>) => Record<string, string[]>)) => void
+  resetVariableColors?: () => void
+  axisRanges: ComparisonWorkspace['axisRanges']
+  setAxisRanges: (value: ComparisonWorkspace['axisRanges'] | ((current: ComparisonWorkspace['axisRanges']) => ComparisonWorkspace['axisRanges'])) => void
+  axisExcluded: ComparisonWorkspace['axisExcluded']
+  axisValues: Record<string, string[]>
+}) {
+  const [openMenu, setOpenMenu] = useState<'x' | 'y' | 'color' | null>(null)
+  const axisRowRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!openMenu) return
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (axisRowRef.current && !axisRowRef.current.contains(event.target as Node)) setOpenMenu(null)
+    }
+    document.addEventListener('mousedown', closeOnOutsideClick)
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
+  }, [openMenu])
+  const addSelected = (value: string) => {
+    if (value && !selectedDataPoints.includes(value)) setSelectedDataPoints(current => [...current, value])
+  }
+  const options = selectedOptions.filter(key => key !== '__count')
+  const menu = (kind: 'x' | 'y' | 'color', items: string[]) => kind === 'color' ? <VariableMenu
+    sections={variableSections.map(section => ({ ...section, fieldKeys: section.fieldKeys.filter(key => selectedDataPoints.includes(key)) })).filter(section => section.fieldKeys.length)}
+    variableSearch=""
+    setVariableSearch={() => undefined}
+    toggleVariableField={() => undefined}
+    selectedDataPoints={selectedDataPoints}
+    setSelectedDataPoints={setSelectedDataPoints}
+    yearRange={yearRange}
+    msrpRange={msrpRange}
+    setRangeValue={setRangeValue}
+    colorBy={effectiveColorBy}
+    setColorBy={setColorBy}
+    variableColors={variableColors}
+    setVariableColors={setVariableColors}
+    selectedColorValues={selectedColorValues}
+    variableValueColors={variableValueColors}
+    setVariableValueColors={setVariableValueColors}
+    variableValueExcluded={variableValueExcluded}
+    setVariableValueExcluded={setVariableValueExcluded}
+    resetVariableColors={resetVariableColors}
+  /> : <div className="graph-variable-menu" role="dialog" aria-label={`${kind} axis variables`}>
+    {items.map(key => <label className="graph-variable-option" key={key}>
+      <input type="checkbox" checked={kind === 'x' ? effectiveXAxis === key : kind === 'y' ? effectiveYAxis === key : effectiveColorBy.includes(key)} onChange={() => {
+        if (kind === 'x') { setGroupBy(effectiveXAxis === key ? '' : key); setCategoryOrder([]); addSelected(key); setOpenMenu(null) }
+        else if (kind === 'y') { setYAxis(effectiveYAxis === key ? '' : key); addSelected(key); setOpenMenu(null) }
+        else setColorBy(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key])
+      }} />
+      <span>{variableLabel(key)}</span>
+      {kind === 'color' && effectiveColorBy.includes(key) && <input type="color" value={variableColors[key] ?? '#c0392b'} aria-label={`Change ${variableLabel(key)} color`} onClick={event => event.stopPropagation()} onChange={event => setVariableColors(current => ({ ...current, [key]: event.target.value }))} />}
+    </label>)}
+    {kind !== 'color' && ((kind === 'x' && effectiveXAxis) || (kind === 'y' && effectiveYAxis && effectiveYAxis !== '__count')) && (() => {
+      const key = kind === 'x' ? effectiveXAxis : effectiveYAxis
+      const values = axisValues[key] ?? []
+      const numeric = values.length > 0 && values.every(value => Number.isFinite(Number(value.replace(/[$,]/g, ''))))
+      return <div className="axis-filter-footer">
+        <strong>{numeric ? 'Set range' : 'Include values'}</strong>
+        {numeric ? <div className="axis-range-inputs"><input type="number" placeholder="Min" value={axisRanges[kind].min} onChange={event => setAxisRanges(current => ({ ...current, [kind]: { ...current[kind], min: event.target.value } }))} /><input type="number" placeholder="Max" value={axisRanges[kind].max} onChange={event => setAxisRanges(current => ({ ...current, [kind]: { ...current[kind], max: event.target.value } }))} /></div>
+          : <div className="axis-value-checks">{values.map(value => <label key={value}><input type="checkbox" checked={!axisExcluded[kind].includes(value)} onChange={() => setAxisExcluded(current => ({ ...current, [kind]: current[kind].includes(value) ? current[kind].filter(item => item !== value) : [...current[kind], value] }))} />{value}</label>)}</div>}
+      </div>
+    })()}
+  </div>
+  const toggleMenu = (event: MouseEvent<HTMLButtonElement>, kind: 'x' | 'y' | 'color') => {
+    event.preventDefault()
+    event.stopPropagation()
+    setOpenMenu(openMenu === kind ? null : kind)
+  }
+  return <div className="graph-axis-row" ref={axisRowRef} onClick={event => event.stopPropagation()}>
+    <div className="graph-axis-picker"><span>X axis</span><button type="button" onClick={event => toggleMenu(event, 'x')}>{effectiveXAxis ? variableLabel(effectiveXAxis) : 'Select variable'} ▾</button>{openMenu === 'x' && menu('x', options)}</div>
+    <div className="graph-axis-picker"><span>Y axis</span><button type="button" onClick={event => toggleMenu(event, 'y')}>{effectiveYAxis ? variableLabel(effectiveYAxis) : 'Select variable'} ▾</button>{openMenu === 'y' && menu('y', ['__count', ...options])}</div>
+    <div className="graph-axis-picker graph-color-picker" onClick={event => event.stopPropagation()}><span>Variable color <small>(optional)</small></span><button type="button" aria-haspopup="dialog" aria-expanded={openMenu === 'color'} onClick={event => toggleMenu(event, 'color')}>{effectiveColorBy.length ? `${effectiveColorBy.length} selected` : 'Select variables'} ▾</button>{openMenu === 'color' && <div className="graph-local-popup" onClick={event => event.stopPropagation()}>{menu('color', allOptions)}</div>}</div>
   </div>
 }
 
