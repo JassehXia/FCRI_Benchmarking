@@ -166,8 +166,16 @@ export default function GraphsPage({
     if (initialChartKind) base.chartKind = initialChartKind
     if (initialChartSort) base.chartSort = initialChartSort
     if (initialCars?.length) {
-      base.unitSelections = { model: initialCars }
-      base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
+      const isMakers = initialCars.some(c =>
+        (initialRows ?? []).some(r => String(r.maker).toUpperCase() === c.toUpperCase())
+      )
+      if (isMakers) {
+        base.unitSelections = { make: initialCars.map(c => c.toUpperCase()) }
+        base.includeAllUnits = { model: true, year: true, trim: true, msrp: true }
+      } else {
+        base.unitSelections = { model: initialCars }
+        base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
+      }
     }
     return [base]
   })

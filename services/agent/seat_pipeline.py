@@ -573,10 +573,8 @@ class Collector:
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
             elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
-            elif field in NOT_LISTED_MEANS_NA and (self.inventory_complete or len(self.configs) >= 3) and has_official:
-                # The official spec page for this exact trim was captured and lists equipment it has; this is not on it.
-                values[field], provenance[field] = NA, {'status': 'not_listed', 'source_url': self.table_url(key),
-                                                        'na_reason': 'not listed on the official spec page'}
+            # If an attribute is simply unmentioned, do NOT assume NA (which falsely implies the feature does not exist on the car).
+            # Instead, let it fall through to ERR so it is honestly flagged as unverified.
             else:
                 reason = 'not_found_after_web_search' if searched and field not in NOT_RESEARCHED else 'not_published_or_not_searched'
                 values[field], provenance[field] = ERR, {'status': 'not_found', 'na_reason': reason}
