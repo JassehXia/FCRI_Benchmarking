@@ -35,6 +35,10 @@ ORDER_GUIDE_REGEX = re.compile(r'order[-_]?guide|ordering[-_]?guide|fleet[-_]?gu
 MANUAL_REGEX = re.compile(r'manual|handbook|guide-owner', re.I)
 PRESS_PATH_REGEX = re.compile(r'press|media|release|news|technical[-_]?specs?', re.I)
 DEALER_SUBSTRING_REGEX = re.compile(r'ford|toyota|honda|chevrolet|chevy|nissan|hyundai|kia|jeep|chrysler|dodge|ram|subaru|bmw|audi|lexus', re.I)
+SPEC_KEYWORDS_REGEX = re.compile(
+    r'specifications?|features[-_]?specs?|technical[-_]?specs?|dimensions|trim[-_]?walk|ordering[-_]?guide|features-and-specs|features-specs',
+    re.I
+)
 
 
 class SourceCategory(str, Enum):
@@ -74,6 +78,14 @@ def classify_source(url: str, brand: str, official_domains: List[str]) -> Tuple[
     domain = parsed.netloc.lower()
     path = parsed.path.lower()
 
+    # Detect Wayback Machine archive of official manufacturer pages
+    if 'web.archive.org' in domain and '/http' in url:
+        archived_target = url[url.find('/http') + 1:]
+        target_parsed = urlparse(archived_target)
+        target_domain = target_parsed.netloc.lower()
+        if any(target_domain == d.lower() or target_domain.endswith('.' + d.lower()) for d in official_domains):
+            return SourceCategory.CONSUMER_SPEC, True
+
     # Determine if official
     is_official = any(domain == d.lower() or domain.endswith('.' + d.lower()) for d in official_domains)
     if not is_official and brand.lower() in domain and NEWSROOM_REGEX.search(domain):
@@ -106,8 +118,8 @@ async def resolve_url(client: httpx.AsyncClient, url: str) -> Optional[Tuple[str
     try:
         r = await client.get(url, headers=headers)
         final_url = str(r.url)
-        # Discard clear dead links
-        if r.status_code in (404, 410, 500, 502, 503):
+        # Discard clear dead links and anti-bot blocks (401, 403 like Edmunds Cloudflare)
+        if r.status_code in (401, 403, 404, 410, 500, 502, 503):
             return None
         content_type = r.headers.get('content-type', '').lower()
         is_pdf = 'application/pdf' in content_type or final_url.lower().endswith('.pdf')
@@ -146,9 +158,9 @@ async def build_multi_source_plan(
         f"2. Official media newsroom ({primary_domain} newsroom, {brand.lower()}news.com, press.{brand.lower()}.com) technical specifications or press kit guide, "
         f"3. Official order guide or ordering guide PDF. "
         f"Do NOT cite regional or local auto dealerships. Only return official manufacturer sources ({primary_domain}) and national media.",
-        # Pillar 4: Benchmark editorial databases
+        # Pillar 4: Benchmark editorial databases (focus on bot-friendly databases)
         f"Find detailed trim-by-trim specifications, standard features, and seating dimensions for {year} {brand} {model} "
-        f"on caranddriver.com or motortrend.com or kbb.com or edmunds.com."
+        f"on caranddriver.com or motortrend.com or kbb.com."
     ]
 
     # Gather search results via Gemini search grounding
@@ -160,6 +172,21 @@ async def build_multi_source_plan(
     candidate_urls: List[str] = []
     if consumer_url:
         candidate_urls.append(consumer_url)
+
+    # For retired model years, probe Wayback Machine for official manufacturer snapshot
+    current_year = datetime.now(timezone.utc).year
+    if consumer_url and year <= current_year:
+        try:
+            wayback_api = f"https://archive.org/wayback/available?url={consumer_url}&timestamp={year}1001"
+            async with httpx.AsyncClient(timeout=4) as wb_client:
+                wb_res = await wb_client.get(wayback_api)
+                if wb_res.status_code == 200:
+                    data = wb_res.json()
+                    closest = data.get('archived_snapshots', {}).get('closest')
+                    if closest and closest.get('available') and closest.get('url'):
+                        candidate_urls.append(closest['url'])
+        except Exception as exc:
+            logger.debug('Wayback lookup skipped: %s', exc)
 
     for res in gathered:
         if isinstance(res, list):
@@ -186,14 +213,22 @@ async def build_multi_source_plan(
             parsed = urlparse(final_url)
             domain = parsed.netloc.lower()
 
-            priority_map = {
-                SourceCategory.ORDER_GUIDE: 100 if is_official else 70,
-                SourceCategory.MEDIA_PRESS_KIT: 90 if is_official else 60,
-                SourceCategory.CONSUMER_SPEC: 80 if is_official else 50,
-                SourceCategory.BENCHMARK_EDITORIAL: 70,
-                SourceCategory.TECHNICAL_MANUAL: 60,
+            # Official sources strictly dominate third-party editorial
+            base_priority = {
+                SourceCategory.ORDER_GUIDE: 130 if is_official else 50,
+                SourceCategory.MEDIA_PRESS_KIT: 110 if is_official else 50,
+                SourceCategory.CONSUMER_SPEC: 100 if is_official else 40,
+                SourceCategory.TECHNICAL_MANUAL: 90 if is_official else 40,
+                SourceCategory.BENCHMARK_EDITORIAL: 55,
                 SourceCategory.OTHER: 0
-            }
+            }.get(cat, 0)
+
+            # High priority boost (+35) for engineering specifications & features tables
+            spec_boost = 0
+            if SPEC_KEYWORDS_REGEX.search(final_url) or SPEC_KEYWORDS_REGEX.search(raw_url):
+                spec_boost = 35 if is_official else 15
+
+            priority = base_priority + spec_boost
 
             discovered.append(DiscoveredSource(
                 url=raw_url,
@@ -203,7 +238,7 @@ async def build_multi_source_plan(
                 is_official=is_official,
                 is_pdf=is_pdf,
                 status_code=status_code,
-                priority=priority_map.get(cat, 0)
+                priority=priority
             ))
 
     # Deduplicate by final URL
@@ -219,16 +254,16 @@ async def build_multi_source_plan(
     for d in unique_discovered:
         by_category.setdefault(d.category.value, []).append(d)
 
-    # Select top 1-2 from each available pillar
+    # Select top sources with official dominance
     selected: List[DiscoveredSource] = []
-    for cat_name in [SourceCategory.CONSUMER_SPEC.value, SourceCategory.MEDIA_PRESS_KIT.value,
-                     SourceCategory.ORDER_GUIDE.value, SourceCategory.BENCHMARK_EDITORIAL.value,
-                     SourceCategory.TECHNICAL_MANUAL.value]:
+    for cat_name in [SourceCategory.ORDER_GUIDE.value, SourceCategory.MEDIA_PRESS_KIT.value,
+                     SourceCategory.CONSUMER_SPEC.value, SourceCategory.TECHNICAL_MANUAL.value,
+                     SourceCategory.BENCHMARK_EDITORIAL.value]:
         items = by_category.get(cat_name, [])
-        # Sort by priority, official first, then PDFs
-        items.sort(key=lambda x: (x.is_official, x.is_pdf, x.priority), reverse=True)
-        # Take up to 1 (or 2 for editorial)
-        limit = 2 if cat_name == SourceCategory.BENCHMARK_EDITORIAL.value else 1
+        # Sort by: official first, then priority (including spec matrix boost), then PDFs
+        items.sort(key=lambda x: (x.is_official, x.priority, x.is_pdf), reverse=True)
+        # Take up to 2 for official engineering releases & order guides; max 1 for editorial fallback
+        limit = 2 if cat_name in (SourceCategory.MEDIA_PRESS_KIT.value, SourceCategory.ORDER_GUIDE.value) else 1
         selected.extend(items[:limit])
 
     plan.sources = unique_discovered

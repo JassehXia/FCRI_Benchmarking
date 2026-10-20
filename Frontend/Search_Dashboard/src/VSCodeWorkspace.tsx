@@ -74,26 +74,38 @@ export default function VSCodeWorkspace() {
   const [globalMaker, setGlobalMaker] = useState('')
   const [globalYear, setGlobalYear] = useState('')
 
-  // Fetch 710 rows from 2025_data
+  // Fetch dataset rows from /api/features with automated retry
   useEffect(() => {
     const controller = new AbortController()
     ;(async () => {
-      try {
-        setLoading(true)
-        const all: Row[] = []
-        for (;;) {
-          const res = await fetch(`/api/features?offset=${all.length}&limit=500`, { signal: controller.signal })
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          const page = (await res.json()).rows as Row[]
-          if (!Array.isArray(page) || !page.length) break
-          all.push(...page)
+      setLoading(true)
+      setError('')
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const all: Row[] = []
+          for (;;) {
+            const res = await fetch(`/api/features?offset=${all.length}&limit=500`, { signal: controller.signal })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            const page = (await res.json()).rows as Row[]
+            if (!Array.isArray(page) || !page.length) break
+            all.push(...page)
+          }
+          if (!controller.signal.aborted) {
+            setRows(all)
+            setError('')
+            setLoading(false)
+            return
+          }
+        } catch (e: any) {
+          if (controller.signal.aborted) return
+          if (attempt === 2) {
+            setError(String(e?.message || e))
+          } else {
+            await new Promise(r => setTimeout(r, 1000 * (attempt + 1)))
+          }
         }
-        setRows(all)
-      } catch (e) {
-        if (!controller.signal.aborted) setError(String(e))
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
       }
+      if (!controller.signal.aborted) setLoading(false)
     })()
     return () => controller.abort()
   }, [refreshCount])
@@ -398,6 +410,25 @@ export default function VSCodeWorkspace() {
                   openWindow('table', 1)
                 }}
                 onClose={() => setSidebarOpen(false)}
+                workspaceContext={{
+                  active_window: activeWindowPane1,
+                  split_mode: splitMode,
+                  focused_vehicle:
+                    activeWindowPane1 && windowConfigs[activeWindowPane1]
+                      ? {
+                          maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
+                          model: windowConfigs[activeWindowPane1]?.model || undefined,
+                          my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
+                        }
+                      : globalMaker || globalYear
+                      ? {
+                          maker: globalMaker || undefined,
+                          my: globalYear || undefined,
+                        }
+                      : null,
+                  global_filters: { maker: globalMaker, year: globalYear },
+                }}
+                onRefreshData={handleRefreshDb}
               />
             )}
 
@@ -439,6 +470,20 @@ export default function VSCodeWorkspace() {
 
         {/* 3. Main Workbench (Editor Area + Split Panes) */}
         <main className="flex-1 flex flex-col overflow-hidden bg-slate-900">
+          {error && (
+            <div className="bg-rose-950/90 border-b border-rose-800 text-rose-200 px-3 py-1.5 flex items-center justify-between text-xs font-mono shrink-0">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-rose-400 inline-block animate-pulse" />
+                <span>Backend connection warning: {error}</span>
+              </span>
+              <button
+                onClick={handleRefreshDb}
+                className="px-2 py-0.5 bg-rose-700 hover:bg-rose-600 text-white rounded text-[11px] cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {/* Main Editor Panes Container */}
           <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
             {/* Pane 1 (Primary Editor) */}

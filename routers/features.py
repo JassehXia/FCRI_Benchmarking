@@ -7,6 +7,7 @@ FEATURES_CLASSES (comma-separated, e.g. MPV) limits every page of the dashboard 
 import os
 import logging
 import time
+from typing import Dict, List, Tuple
 from postgrest.exceptions import APIError
 
 from fastapi import APIRouter, HTTPException, Query
@@ -17,10 +18,19 @@ logger = logging.getLogger(__name__)
 SOURCES = {"2025_data": "excel", "fcri_features": "scraped"}
 PAGE = 1000
 
+# In-memory cache to prevent concurrent UI requests from hammering Supabase PostgREST
+_CACHE: Dict[str, Tuple[float, List[dict]]] = {}
+CACHE_TTL = 45  # seconds
+
 
 def tables():
     names = os.getenv("FEATURES_TABLES") or os.getenv("FEATURES_TABLE") or "2025_data,fcri_features"
     return [name.strip() for name in names.split(",") if name.strip()]
+
+
+def invalidate_features_cache():
+    """Clear memory cache when new data is collected."""
+    _CACHE.clear()
 
 
 def read_page(table_name, start):
@@ -37,6 +47,12 @@ def read_page(table_name, start):
 
 
 def read_table(table_name):
+    now = time.time()
+    if table_name in _CACHE:
+        cached_time, cached_rows = _CACHE[table_name]
+        if now - cached_time < CACHE_TTL:
+            return [dict(r) for r in cached_rows]
+
     rows, start = [], 0
     while True:
         page = read_page(table_name, start)
@@ -48,7 +64,9 @@ def read_table(table_name):
     for row in rows:
         row["data_source"] = source
         row["id"] = f"{source}-{row.get('id')}"
-    return rows
+
+    _CACHE[table_name] = (now, rows)
+    return [dict(r) for r in rows]
 
 
 @router.get("")

@@ -115,18 +115,25 @@ export default function WinLossBenchmark({
     }))
   }, [rows])
 
-  // Select target vehicle & competitor vehicle
+  // Select target vehicle & competitor vehicle (matches model, make, or full trim label)
   const defaultTarget = useMemo(() => {
-    const pattern = targetModelPattern ? new RegExp(targetModelPattern, 'i') : /cr-v/i
-    const target = candidateTrims.find(c => pattern.test(c.model) && (/sport touring|touring|ex-l|limited/i.test(c.label) || true))
+    const pattern = targetModelPattern ? new RegExp(targetModelPattern, 'i') : /accord|pilot|odyssey|cr-v|honda/i
+    const target = candidateTrims.find(c =>
+      (pattern.test(c.model) || pattern.test(c.make) || pattern.test(c.label)) &&
+      (/touring|elite|sport-l|limited|xle/i.test(c.label) || true)
+    )
     return target?.index ?? 0
   }, [candidateTrims, targetModelPattern])
 
   const defaultCompetitor = useMemo(() => {
-    const pattern = compModelPattern ? new RegExp(compModelPattern, 'i') : /rav4/i
-    const comp = candidateTrims.find(c => pattern.test(c.model) && (/limited|xle|touring/i.test(c.label) || true))
+    const pattern = compModelPattern ? new RegExp(compModelPattern, 'i') : /camry|sienna|rav4|toyota/i
+    const comp = candidateTrims.find(c =>
+      (pattern.test(c.model) || pattern.test(c.make) || pattern.test(c.label)) &&
+      c.index !== defaultTarget &&
+      (/limited|xse|xle|platinum|touring/i.test(c.label) || true)
+    )
     return comp?.index ?? (candidateTrims.length > 1 ? 1 : 0)
-  }, [candidateTrims, compModelPattern])
+  }, [candidateTrims, compModelPattern, defaultTarget])
 
   const [targetIdx, setTargetIdx] = useState<number>(defaultTarget)
   const [compIdx, setCompIdx] = useState<number>(defaultCompetitor)
@@ -372,10 +379,10 @@ export default function WinLossBenchmark({
         <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-slate-400 font-mono">Quick Pairs:</span>
           {[
-            { label: 'CR-V Sport Touring vs RAV4 Limited', target: /cr-v/i, targetSub: /sport touring/i, comp: /rav4/i, compSub: /limited/i },
-            { label: 'CR-V EX-L vs RAV4 XLE', target: /cr-v/i, targetSub: /ex-l/i, comp: /rav4/i, compSub: /xle/i },
-            { label: 'CR-V vs Forester Touring', target: /cr-v/i, targetSub: /sport touring|touring/i, comp: /forester/i, compSub: /touring/i },
-            { label: 'CR-V vs Tucson Limited', target: /cr-v/i, targetSub: /sport touring/i, comp: /tucson/i, compSub: /limited/i },
+            { label: 'Accord Touring vs Camry XLE', target: /accord/i, targetSub: /touring/i, comp: /camry/i, compSub: /xle/i },
+            { label: 'Accord Sport-L vs Camry SE', target: /accord/i, targetSub: /sport-l/i, comp: /camry/i, compSub: /se/i },
+            { label: 'Odyssey Elite vs Sienna Platinum', target: /odyssey/i, targetSub: /elite|sport-l/i, comp: /sienna/i, compSub: /platinum|xle/i },
+            { label: 'Pilot Elite vs Highlander Limited', target: /pilot/i, targetSub: /elite|touring/i, comp: /highlander|grand|sienna/i, compSub: /limited|platinum/i },
           ].map((preset, i) => (
             <button
               key={i}

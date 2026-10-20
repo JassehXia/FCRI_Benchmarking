@@ -2,18 +2,30 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+
 from routers.features import router as features_router
-from routers.vision import router as vision_router
+from routers.chat import router as chat_router
 from routers.agent import router as agent_router
+from routers.vision import router as vision_router
 
 app = FastAPI(title="Honda FCRI Benchmarking API")
 
+# Enable CORS for local development and dashboard ports
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Decoupled routers: features, chat copilot, autonomous agent, and vision
 app.include_router(features_router)
-# Data collection (scraping) and vision endpoints are off unless explicitly enabled, so the public site is read-only.
-if os.getenv("ENABLE_COLLECTION", "").lower() in ("1", "true", "yes"):
-    app.include_router(vision_router)
-    app.include_router(agent_router)
+app.include_router(chat_router)
+app.include_router(agent_router)
+app.include_router(vision_router)
 
 
 @app.get("/health")
