@@ -5,6 +5,7 @@ import { chartImage, exportCsv, exportPng, exportSvg, type LegendItem } from './
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import GraphDashboard from './GraphDashboard'
 
 const ChartView = lazy(() => import('./ChartView'))
 
@@ -72,7 +73,7 @@ type ComparisonWorkspace = {
   title: string
   params: SearchParams
   modes: FieldModes
-  activeTab: 'data' | 'graphs'
+  activeTab: 'data' | 'graphs' | 'gallery'
   selectedDataPoints: string[]
   unitSelections: Record<string, string[]>
   includeAllUnits: Record<string, boolean>
@@ -749,6 +750,18 @@ export default function GraphsPage({
             >
               Graphs
             </button>
+            <button
+              type="button"
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+                activeTab === 'gallery'
+                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+              aria-pressed={activeTab === 'gallery'}
+              onClick={() => setActiveTab('gallery')}
+            >
+              Saved Gallery
+            </button>
           </div>
           <nav className="comparison-tabs flex items-center gap-1.5 overflow-x-auto max-w-sm" role="tablist" aria-label="Database comparisons">
             {comparisons.map(item => (
@@ -902,7 +915,29 @@ export default function GraphsPage({
       <main className="workspace-content">
         {error && <div role="alert" className="workspace-error">{error} <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button></div>}
 
-        <div className={`workspace-layout${selectionCollapsed ? ' is-selection-collapsed' : ''}`}>
+        {activeTab === 'gallery' ? (
+          <div className="p-6 bg-slate-50 min-h-full overflow-y-auto">
+            <GraphDashboard
+              onOpen={(sessionId) => {
+                try {
+                  const saved = JSON.parse(localStorage.getItem(`fcri.graph.session.${sessionId}`) ?? 'null')
+                  if (saved?.workspace) {
+                    updateWorkspace('title', saved.workspace.title || `Graph ${sessionId}`)
+                    if (saved.workspace.chartKind) updateWorkspace('chartKind', saved.workspace.chartKind)
+                    if (saved.workspace.groupBy) updateWorkspace('groupBy', saved.workspace.groupBy)
+                    if (saved.workspace.yAxis) updateWorkspace('yAxis', saved.workspace.yAxis)
+                    if (saved.workspace.selectedDataPoints) updateWorkspace('selectedDataPoints', saved.workspace.selectedDataPoints)
+                    if (saved.workspace.unitSelections) updateWorkspace('unitSelections', saved.workspace.unitSelections)
+                  }
+                } catch {
+                  // ignore
+                }
+                setActiveTab('graphs')
+              }}
+            />
+          </div>
+        ) : (
+          <div className={`workspace-layout${selectionCollapsed ? ' is-selection-collapsed' : ''}`}>
           <section className="workspace-main" role="tabpanel" aria-label={activeTab === 'data' ? 'Vehicle database' : 'Vehicle graphs'}>
             <div className="workspace-main-heading">
               <div>
@@ -1127,6 +1162,7 @@ export default function GraphsPage({
             </section>}
           </aside>}
         </div>
+        )}
 
       </main>
     </div>
