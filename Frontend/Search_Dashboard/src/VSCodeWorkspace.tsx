@@ -5,6 +5,8 @@ import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistr
 // Windows
 import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
+import GraphDashboard from './GraphDashboard'
+import GraphBuilderPage from './GraphBuilderPage'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
 import PriceTierAnalysis from './PriceTierAnalysis'
@@ -75,6 +77,7 @@ export default function VSCodeWorkspace() {
   // Global Filter State
   const [globalMaker, setGlobalMaker] = useState('')
   const [globalYear, setGlobalYear] = useState('')
+  const [graphView, setGraphView] = useState<{ type: 'dashboard' } | { type: 'builder'; id: number } | null>(null)
 
   // Fetch dataset rows from /api/features with automated retry
   useEffect(() => {
@@ -252,12 +255,18 @@ export default function VSCodeWorkspace() {
       setOpenTabsPane1([])
       setActiveWindowPane1(null)
     }
+
     if (!pane || pane === 2) {
       setOpenTabsPane2([])
       setActiveWindowPane2(null)
       if (splitMode !== 'none') setSplitMode('none')
     }
     setSidebarOpen(false)
+  }
+
+  function goHome() {
+    setGraphView(null)
+    closeAllWindows()
   }
 
   function openAllWindows(pane: 1 | 2 = 1) {
@@ -400,6 +409,7 @@ export default function VSCodeWorkspace() {
         setActiveActivity={setActiveActivity}
         setCommandPaletteOpen={setCommandPaletteOpen}
         totalRows={rows.length}
+        onHome={goHome}
       />
 
       {/* Main Workspace Body */}
@@ -500,76 +510,84 @@ export default function VSCodeWorkspace() {
               </button>
             </div>
           )}
-          {/* Main Editor Panes Container */}
-          <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
-            {/* Pane 1 (Primary Editor) */}
-            <EditorPane
-              paneNumber={1}
-              openTabs={openTabsPane1}
-              activeWindow={activeWindowPane1}
-              setActiveWindow={setActiveWindowPane1}
-              onCloseTab={closeTab}
-              onCloseAll={closeAllWindows}
-              onOpenWindow={openWindow}
-              addDropdownOpen={addDropdownPane1}
-              setAddDropdownOpen={setAddDropdownPane1}
-              splitMode={splitMode}
-              setSplitMode={setSplitMode}
-              renderContent={renderWindowComponent}
-              renderLanding={
-                !hasOpenTabs
-                  ? () => (
-                      <ChatbotSidebar
-                        rows={rows}
-                        onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
-                        onApplyFilter={mk => {
-                          if (mk) setGlobalMaker(mk)
-                          openWindow('table', 1)
-                        }}
-                        workspaceContext={{
-                          active_window: activeWindowPane1,
-                          split_mode: splitMode,
-                          focused_vehicle:
-                            activeWindowPane1 && windowConfigs[activeWindowPane1]
-                              ? {
-                                  maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                                  model: windowConfigs[activeWindowPane1]?.model || undefined,
-                                  my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                                }
-                              : globalMaker || globalYear
-                              ? {
-                                  maker: globalMaker || undefined,
-                                  my: globalYear || undefined,
-                                }
-                              : null,
-                          global_filters: { maker: globalMaker, year: globalYear },
-                        }}
-                        onRefreshData={handleRefreshDb}
-                        isLanding={true}
-                      />
-                    )
-                  : undefined
-              }
-            />
-
-            {/* Pane 2 (Secondary Split Editor) */}
-            {splitMode !== 'none' && (
+          {graphView?.type === 'dashboard' ? (
+            <GraphDashboard onOpen={id => setGraphView({ type: 'builder', id })} />
+          ) : graphView?.type === 'builder' ? (
+            <GraphBuilderPage sessionId={graphView.id} onDashboard={() => setGraphView({ type: 'dashboard' })} />
+          ) : (
+            /* Main Editor Panes Container */
+            <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
+              {/* Pane 1 (Primary Editor) */}
               <EditorPane
-                paneNumber={2}
-                openTabs={openTabsPane2}
-                activeWindow={activeWindowPane2}
-                setActiveWindow={setActiveWindowPane2}
+                paneNumber={1}
+                openTabs={openTabsPane1}
+                activeWindow={activeWindowPane1}
+                setActiveWindow={setActiveWindowPane1}
                 onCloseTab={closeTab}
                 onCloseAll={closeAllWindows}
                 onOpenWindow={openWindow}
-                addDropdownOpen={addDropdownPane2}
-                setAddDropdownOpen={setAddDropdownPane2}
+                addDropdownOpen={addDropdownPane1}
+                setAddDropdownOpen={setAddDropdownPane1}
                 splitMode={splitMode}
                 setSplitMode={setSplitMode}
                 renderContent={renderWindowComponent}
+                renderLanding={
+                  !hasOpenTabs
+                    ? () => (
+                        <ChatbotSidebar
+                          rows={rows}
+                          onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
+                          onApplyFilter={mk => {
+                            if (mk) setGlobalMaker(mk)
+                            openWindow('table', 1)
+                          }}
+                          workspaceContext={{
+                            active_window: activeWindowPane1,
+                            split_mode: splitMode,
+                            focused_vehicle:
+                              activeWindowPane1 && windowConfigs[activeWindowPane1]
+                                ? {
+                                    maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
+                                    model: windowConfigs[activeWindowPane1]?.model || undefined,
+                                    my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
+                                  }
+                                : globalMaker || globalYear
+                                ? {
+                                    maker: globalMaker || undefined,
+                                    my: globalYear || undefined,
+                                  }
+                                : null,
+                            global_filters: { maker: globalMaker, year: globalYear },
+                          }}
+                          onRefreshData={handleRefreshDb}
+                          isLanding={true}
+                        />
+                      )
+                    : undefined
+                }
+                onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
               />
-            )}
-          </div>
+
+              {/* Pane 2 (Secondary Split Editor) */}
+              {splitMode !== 'none' && (
+                <EditorPane
+                  paneNumber={2}
+                  openTabs={openTabsPane2}
+                  activeWindow={activeWindowPane2}
+                  setActiveWindow={setActiveWindowPane2}
+                  onCloseTab={closeTab}
+                  onCloseAll={closeAllWindows}
+                  onOpenWindow={openWindow}
+                  addDropdownOpen={addDropdownPane2}
+                  setAddDropdownOpen={setAddDropdownPane2}
+                  splitMode={splitMode}
+                  setSplitMode={setSplitMode}
+                  renderContent={renderWindowComponent}
+                  onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
+                />
+              )}
+            </div>
+          )}
 
           {/* 4. Bottom Panel Drawer (VS Code Terminal / Evidence Dock) */}
           <BottomPanel
