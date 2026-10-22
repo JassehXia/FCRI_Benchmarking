@@ -64,7 +64,7 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'Side-by-side vehicle comparison: CR-V vs RAV4 vs Forester vs Tucson',
     badge: '4-Car Shootout',
     presetConfig: {
-      graphX: 'specific_car',
+      graphX: 'model',
       graphY: 'msrp',
       graphKind: 'bar',
       graphSort: 'value-desc',
@@ -110,7 +110,7 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
     tagColor: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
     Icon: LineChart,
     preset: {
-      graphX: 'specific_car',
+      graphX: 'model',
       graphY: 'msrp',
       graphKind: 'bar',
       graphSort: 'value-desc',

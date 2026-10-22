@@ -109,6 +109,81 @@ function storeSavedViews(views: SavedView[]) {
   try { localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(views)) } catch { /* storage blocked; views last this session only */ }
 }
 
+
+const KNOWN_MAKERS = new Set([
+  'honda', 'toyota', 'subaru', 'hyundai', 'ford', 'chevrolet', 'nissan',
+  'kia', 'mazda', 'acura', 'lexus', 'bmw', 'audi', 'mercedes-benz', 'volkswagen', 'volvo'
+])
+
+function applyInitialCarsToWorkspace(
+  base: ComparisonWorkspace,
+  cars: string[] | undefined,
+  availableRows: FeatureRow[],
+  preferredX?: string,
+  preferredY?: string,
+  preferredKind?: 'bar' | 'line' | 'pie',
+  preferredSort?: ChartSort
+) {
+  if (preferredKind) base.chartKind = preferredKind
+  if (preferredSort) base.chartSort = preferredSort
+  if (preferredY && preferredY !== 'msrp') base.yAxis = preferredY
+
+  if (!cars || cars.length === 0) {
+    base.includeAllUnits = { make: true, model: true, year: true, trim: true, msrp: true }
+    base.unitSelections = {}
+    base.groupBy = preferredX && preferredX !== 'specific_car' ? preferredX : 'model'
+    return
+  }
+
+  const cleanCars = cars.map(c => c.trim().toLowerCase()).filter(Boolean)
+
+  if (availableRows.length > 0) {
+    const matchedMakers = [
+      ...new Set(
+        availableRows
+          .filter(r => cleanCars.some(c => String(r.maker ?? '').toLowerCase() === c))
+          .map(r => String(r.maker))
+      ),
+    ]
+
+    const matchedModels = [
+      ...new Set(
+        availableRows
+          .filter(r => cleanCars.some(c => {
+            const m = String(r.model ?? '').toLowerCase()
+            return m === c || m.includes(c) || c.includes(m)
+          }))
+          .map(r => String(r.model))
+      ),
+    ]
+
+    if (matchedMakers.length > 0 && matchedModels.length === 0) {
+      base.unitSelections = { maker: matchedMakers }
+      base.includeAllUnits = { model: true, year: true, trim: true, msrp: true }
+      base.groupBy = preferredX && preferredX !== 'specific_car' ? preferredX : 'maker'
+    } else if (matchedModels.length > 0) {
+      base.unitSelections = { model: matchedModels }
+      base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
+      base.groupBy = preferredX && preferredX !== 'specific_car' ? preferredX : 'model'
+    } else {
+      base.unitSelections = { model: cars }
+      base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
+      base.groupBy = preferredX && preferredX !== 'specific_car' ? preferredX : 'model'
+    }
+  } else {
+    const isBrandList = cleanCars.some(c => KNOWN_MAKERS.has(c))
+    if (isBrandList) {
+      base.unitSelections = { maker: cars }
+      base.includeAllUnits = { model: true, year: true, trim: true, msrp: true }
+      base.groupBy = preferredX && preferredX !== 'specific_car' ? preferredX : 'maker'
+    } else {
+      base.unitSelections = { model: cars }
+      base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
+      base.groupBy = preferredX && preferredX !== 'specific_car' ? preferredX : 'model'
+    }
+  }
+}
+
 function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'] = 'data'): ComparisonWorkspace {
   return {
     id,
@@ -118,12 +193,12 @@ function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'
     activeTab,
     selectedDataPoints: BASIC_COLUMNS,
     unitSelections: {},
-    includeAllUnits: { year: true, msrp: true },
+    includeAllUnits: { make: true, model: true, year: true, trim: true, msrp: true },
     yearRange: { min: '', max: '' },
     msrpRange: { min: '', max: '' },
     variableSearch: '',
     chartKind: 'bar',
-    groupBy: 'my',
+    groupBy: 'model',
     yAxis: 'msrp',
     colorBy: '',
     chartSort: 'alphabetical-asc',
@@ -161,23 +236,8 @@ export default function GraphsPage({
   initialCars?: string[]
 } = {}) {
   const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => {
-    const base = createComparison(1, initialChartKind || initialXAxis ? 'graphs' : 'data')
-    if (initialXAxis) base.groupBy = initialXAxis
-    if (initialYAxis) base.yAxis = initialYAxis
-    if (initialChartKind) base.chartKind = initialChartKind
-    if (initialChartSort) base.chartSort = initialChartSort
-    if (initialCars?.length) {
-      const isMakers = initialCars.some(c =>
-        (initialRows ?? []).some(r => String(r.maker).toUpperCase() === c.toUpperCase())
-      )
-      if (isMakers) {
-        base.unitSelections = { make: initialCars.map(c => c.toUpperCase()) }
-        base.includeAllUnits = { model: true, year: true, trim: true, msrp: true }
-      } else {
-        base.unitSelections = { model: initialCars }
-        base.includeAllUnits = { make: true, year: true, trim: true, msrp: true }
-      }
-    }
+    const base = createComparison(1, initialChartKind || initialXAxis || initialCars?.length ? 'graphs' : 'data')
+    applyInitialCarsToWorkspace(base, initialCars, initialRows ?? [], initialXAxis, initialYAxis, initialChartKind, initialChartSort)
     return [base]
   })
   const [activeComparisonId, setActiveComparisonId] = useState(1)
@@ -199,8 +259,18 @@ export default function GraphsPage({
     if (initialRows && initialRows.length > 0) {
       setRows(initialRows)
       setLoading(false)
+      if (initialCars?.length) {
+        setComparisons(current => current.map(item => {
+          if (item.id === 1) {
+            const updated = { ...item }
+            applyInitialCarsToWorkspace(updated, initialCars, initialRows, initialXAxis, initialYAxis, initialChartKind, initialChartSort)
+            return updated
+          }
+          return item
+        }))
+      }
     }
-  }, [initialRows])
+  }, [initialRows, initialCars, initialXAxis, initialYAxis, initialChartKind, initialChartSort])
 
   const workspace = comparisons.find(item => item.id === activeComparisonId) ?? comparisons[0]
   function updateWorkspace<Key extends keyof ComparisonWorkspace>(key: Key, value: ComparisonWorkspace[Key] | ((current: ComparisonWorkspace[Key]) => ComparisonWorkspace[Key])) {
@@ -360,26 +430,51 @@ export default function GraphsPage({
     : [msrpRange.min, msrpRange.max].some(value => value !== '' && Number(value) < 0) ? 'MSRP cannot be below $0.'
       : msrpRange.min !== '' && msrpRange.max !== '' && Number(msrpRange.max) <= Number(msrpRange.min) ? 'Max MSRP must be greater than min.' : ''
   const msrpApplies = !includeAllUnits.msrp && !msrpError
-  const results = useMemo(() => rows.filter(row =>
-    (includeAllUnits.make || !unitSelections.maker?.length || unitSelections.maker.includes(String(row.maker ?? ''))) &&
-    (includeAllUnits.model || !unitSelections.model?.length || unitSelections.model.includes(String(row.model ?? ''))) &&
-    (includeAllUnits.model || !unitSelections.class?.length || unitSelections.class.includes(filterValue(row, 'class'))) &&
-    (includeAllUnits.year || !unitSelections.my?.length || unitSelections.my.includes(String(row.my ?? ''))) &&
-    (includeAllUnits.trim || !unitSelections.trim?.length || unitSelections.trim.includes(String(row.trim ?? ''))) &&
-    (includeAllUnits.trim || !unitSelections.pt?.length || unitSelections.pt.includes(String(row.pt ?? ''))) &&
-    (!unitSelections.data_source?.length || unitSelections.data_source.includes(String(row.data_source ?? ''))) &&
-    (includeAllUnits.year || !yearRange.min || Number(row.my) >= Number(yearRange.min)) && (includeAllUnits.year || !yearRange.max || Number(row.my) <= Number(yearRange.max)) &&
-    (!msrpApplies || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) && (!msrpApplies || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max))
-  ), [rows, unitSelections, includeAllUnits, yearRange, msrpRange, msrpApplies])
+  const results = useMemo(() => rows.filter(row => {
+    const rowMaker = String(row.maker ?? '').toLowerCase()
+    const rowModel = String(row.model ?? '').toLowerCase()
+
+    const makeMatches = includeAllUnits.make || !unitSelections.maker?.length ||
+      unitSelections.maker.some(m => m.toLowerCase() === rowMaker)
+
+    const modelMatches = includeAllUnits.model || !unitSelections.model?.length ||
+      unitSelections.model.some(m => {
+        const ml = m.toLowerCase()
+        return ml === rowModel || rowModel.includes(ml) || ml.includes(rowModel)
+      })
+
+    const classMatches = includeAllUnits.model || !unitSelections.class?.length ||
+      unitSelections.class.includes(filterValue(row, 'class'))
+
+    const yearMatches = includeAllUnits.year || !unitSelections.my?.length ||
+      unitSelections.my.includes(String(row.my ?? ''))
+
+    const trimMatches = includeAllUnits.trim || !unitSelections.trim?.length ||
+      unitSelections.trim.includes(String(row.trim ?? ''))
+
+    const ptMatches = includeAllUnits.trim || !unitSelections.pt?.length ||
+      unitSelections.pt.includes(String(row.pt ?? ''))
+
+    const sourceMatches = !unitSelections.data_source?.length ||
+      unitSelections.data_source.includes(String(row.data_source ?? ''))
+
+    const yearRangeMatches = (includeAllUnits.year || !yearRange.min || Number(row.my) >= Number(yearRange.min)) &&
+      (includeAllUnits.year || !yearRange.max || Number(row.my) <= Number(yearRange.max))
+
+    const msrpRangeMatches = (!msrpApplies || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) &&
+      (!msrpApplies || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max))
+
+    return makeMatches && modelMatches && classMatches && yearMatches && trimMatches && ptMatches && sourceMatches && yearRangeMatches && msrpRangeMatches
+  }), [rows, unitSelections, includeAllUnits, yearRange, msrpRange, msrpApplies])
 
   function handleReset() {
     setParams({ manufacturer: '', model: '', year: '', grade: '' })
     setUnitSelections({})
-    setIncludeAllUnits({ year: true, msrp: true })
+    setIncludeAllUnits({ make: true, model: true, year: true, trim: true, msrp: true })
     setYearRange({ min: '', max: '' })
     setMsrpRange({ min: '', max: '' })
     setSelectedDataPoints(BASIC_COLUMNS)
-    setGroupBy('my')
+    setGroupBy('model')
     setYAxis('msrp')
     setColorBy('')
     setChartKind('bar')
@@ -728,10 +823,10 @@ export default function GraphsPage({
           <div className="workspace-view-switch flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200" role="group" aria-label="Comparison view">
             <button
               type="button"
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
                 activeTab === 'data'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
               aria-pressed={activeTab === 'data'}
               onClick={() => setActiveTab('data')}
@@ -740,10 +835,10 @@ export default function GraphsPage({
             </button>
             <button
               type="button"
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
                 activeTab === 'graphs'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
               aria-pressed={activeTab === 'graphs'}
               onClick={() => setActiveTab('graphs')}
@@ -752,10 +847,10 @@ export default function GraphsPage({
             </button>
             <button
               type="button"
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
                 activeTab === 'gallery'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
               aria-pressed={activeTab === 'gallery'}
               onClick={() => setActiveTab('gallery')}
@@ -1005,7 +1100,18 @@ export default function GraphsPage({
                   </div>
                 </div>
                 {loading ? <p className="workspace-empty">Loading graph data…</p>
-                  : !results.length ? <p className="workspace-empty">No vehicle records match these filters.</p>
+                  : !results.length ? (
+                  <div className="flex flex-col items-center justify-center p-12 text-center text-slate-500 space-y-3">
+                    <p className="text-sm font-medium text-slate-700">No vehicle records match the current filters.</p>
+                    <button
+                      type="button"
+                      onClick={clearRowFilters}
+                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer transition-colors shadow-xs"
+                    >
+                      Reset Filters & Show All {rows.length} Vehicles
+                    </button>
+                  </div>
+                )
                     : !selectedMeasures.length ? <p className="workspace-empty">Select a measurable data point in the panel to build a graph.</p>
                       : chartKind === 'pie' && selectedMeasures.length !== 1 ? <p className="workspace-empty">Choose one data point for a pie chart.</p>
                         : !visibleChartData.length ? <p className="workspace-empty">All graph categories are hidden. Show one in Sort.</p>
@@ -1031,23 +1137,85 @@ export default function GraphsPage({
             </form>
 
             {/* Vehicle filters apply to both the table and the graph, so they show in both views. */}
-              <details className="table-step">
-                <summary className="table-step-heading"><h2>{activeTab === 'data' && <b>1</b>}Which vehicles?</h2><span className="table-step-summary">{results.length} of {rows.length} trims</span>{rowFiltersOn && <button type="button" onClick={event => { event.preventDefault(); event.stopPropagation(); clearRowFilters() }}>Clear</button>}</summary>
-                <div className="table-step-body">
-                <div className="row-filter-grid">
-                  {ROW_FILTERS.map((filter, index) => {
-                    const values = filterOptions(index)
-                    return values.length > 1 || filter.always || picked(filter.key).length ? <FilterSelect key={filter.key} label={filter.label} options={values} value={picked(filter.key)} onChange={next => setRowFilter(index, next)} /> : null
-                  })}
-                  <label className="row-filter-range">MSRP
-                    <span>{(['min', 'max'] as const).map((edge, index) => <span key={edge} className="row-filter-range-edge">{index > 0 && '–'}
-                      <input type="number" inputMode="numeric" min={0} step={1000} placeholder={edge} aria-invalid={Boolean(msrpError)} aria-describedby={msrpError ? 'msrp-error' : undefined}
-                        value={includeAllUnits.msrp ? '' : msrpRange[edge]} onKeyDown={event => { if (event.key === '-' || event.key === 'e') event.preventDefault() }}
-                        onChange={event => setMsrpEdge(edge, event.target.value)} />
-                    </span>)}</span>
-                  </label>
-                  {msrpError && <p id="msrp-error" role="alert" className="row-filter-error">{msrpError} The price filter is off until this is fixed.</p>}
-                </div>
+              <details className="table-step group" open>
+                <summary className="table-step-heading flex items-center justify-between cursor-pointer py-2 px-1 border-b border-slate-200 select-none">
+                  <div className="flex items-center gap-2">
+                    <svg className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                    <h2 className="text-sm font-semibold text-slate-800">{activeTab === 'data' && <b>1 </b>}Which vehicles?</h2>
+                    <span className="text-xs text-slate-600 font-mono bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                      {results.length} of {rows.length} trims
+                    </span>
+                  </div>
+                  {rowFiltersOn && (
+                    <button
+                      type="button"
+                      onClick={event => { event.preventDefault(); event.stopPropagation(); clearRowFilters() }}
+                      className="text-xs font-mono text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded border border-rose-200 cursor-pointer transition-colors"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </summary>
+                <div className="table-step-body pt-3">
+                  <div className="row-filter-grid grid grid-cols-2 gap-2.5">
+                    {ROW_FILTERS.map((filter, index) => {
+                      const values = filterOptions(index)
+                      return values.length > 1 || filter.always || picked(filter.key).length ? (
+                        <FilterSelect
+                          key={filter.key}
+                          label={filter.label}
+                          options={values}
+                          value={picked(filter.key)}
+                          onChange={next => setRowFilter(index, next)}
+                        />
+                      ) : null
+                    })}
+                    <div className="col-span-2 flex flex-col gap-1 mt-1">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 font-semibold">MSRP (USD)</span>
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">$</span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            step={1000}
+                            placeholder="Min price"
+                            aria-invalid={Boolean(msrpError)}
+                            aria-describedby={msrpError ? 'msrp-error' : undefined}
+                            value={includeAllUnits.msrp ? '' : msrpRange.min}
+                            onKeyDown={event => { if (event.key === '-' || event.key === 'e') event.preventDefault() }}
+                            onChange={event => setMsrpEdge('min', event.target.value)}
+                            className={`w-full h-8 pl-6 pr-2.5 rounded border text-xs font-mono bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-rose-500 ${
+                              msrpError ? 'border-rose-400 bg-rose-50' : 'border-slate-200 focus:border-rose-500'
+                            }`}
+                          />
+                        </div>
+                        <span className="text-slate-400 text-xs font-mono">–</span>
+                        <div className="relative flex-1">
+                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">$</span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            step={1000}
+                            placeholder="Max price"
+                            aria-invalid={Boolean(msrpError)}
+                            aria-describedby={msrpError ? 'msrp-error' : undefined}
+                            value={includeAllUnits.msrp ? '' : msrpRange.max}
+                            onKeyDown={event => { if (event.key === '-' || event.key === 'e') event.preventDefault() }}
+                            onChange={event => setMsrpEdge('max', event.target.value)}
+                            className={`w-full h-8 pl-6 pr-2.5 rounded border text-xs font-mono bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-rose-500 ${
+                              msrpError ? 'border-rose-400 bg-rose-50' : 'border-slate-200 focus:border-rose-500'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      {msrpError && <p id="msrp-error" role="alert" className="text-xs text-rose-600 font-mono mt-0.5">{msrpError} Price filter is off until valid.</p>}
+                    </div>
+                  </div>
                 </div>
               </details>
 
@@ -1196,17 +1364,61 @@ function FilterSelect({ label, options, value, onChange }: { label: string, opti
     return () => document.removeEventListener('mousedown', close)
   }, [open])
   const summary = !value.length ? 'All' : value.length === 1 ? value[0] : `${value.length} selected`
-  return <div className="filter-select" ref={ref}>
-    <span>{label}</span>
-    <button type="button" className={value.length ? 'is-active' : ''} aria-expanded={open} onClick={() => setOpen(current => !current)}>{summary}</button>
-    {open && <div className="filter-select-menu">
-      <button type="button" className="filter-select-all" onClick={() => onChange([])}>All</button>
-      {options.map(option => <label key={option} className="variable-option">
-        <input type="checkbox" checked={value.includes(option)} onChange={() => onChange(value.includes(option) ? value.filter(item => item !== option) : [...value, option])} />
-        <span>{option}</span>
-      </label>)}
-    </div>}
-  </div>
+  const isActive = value.length > 0
+
+  return (
+    <div className="filter-select relative flex flex-col gap-1 min-w-0" ref={ref}>
+      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 font-semibold">{label}</span>
+      <button
+        type="button"
+        className={`w-full h-8 px-2.5 rounded border text-xs font-mono flex items-center justify-between gap-1.5 transition-colors cursor-pointer text-left ${
+          isActive
+            ? 'border-rose-400 bg-rose-50 text-rose-900 font-semibold shadow-xs'
+            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 shadow-xs'
+        }`}
+        aria-expanded={open}
+        onClick={() => setOpen(current => !current)}
+      >
+        <span className="truncate flex-1">{summary}</span>
+        <svg className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+      {open && (
+        <div className="filter-select-menu absolute top-full left-0 mt-1 z-30 w-56 max-h-60 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-xl p-2 flex flex-col gap-1 text-slate-800">
+          <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-100">
+            <span className="text-[10px] font-mono text-slate-400 uppercase font-semibold">{label} options</span>
+            <button
+              type="button"
+              className="text-xs font-mono text-rose-600 hover:text-rose-700 hover:underline cursor-pointer font-medium"
+              onClick={() => { onChange([]) }}
+            >
+              Reset (All)
+            </button>
+          </div>
+          <div className="flex flex-col gap-0.5 max-h-48 overflow-y-auto pt-1">
+            {options.map(option => {
+              const isChecked = value.includes(option)
+              return (
+                <label
+                  key={option}
+                  className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-xs text-slate-700 select-none transition-colors"
+                >
+                  <input
+                    type="checkbox"
+                    className="w-3.5 h-3.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 accent-[#c0392b]"
+                    checked={isChecked}
+                    onChange={() => onChange(isChecked ? value.filter(item => item !== option) : [...value, option])}
+                  />
+                  <span className="truncate">{option}</span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 // A cell has a source only when its evidence carries a quote or a link.

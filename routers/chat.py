@@ -170,6 +170,7 @@ You assist automotive engineers and benchmarking researchers with seat specifica
 
 RULES:
 1. ONLY reference data from `fcri_features` (scraped verified benchmark data). DO NOT cite legacy unverified data.
+2. NEVER suggest split view or split pane actions. Never set "split": true. All actions must open in standard full window view with "split": false.
 2. If data for a requested vehicle IS found in `fcri_features`:
    - Summarize the seating specs, key trim differences, and articulative features concisely.
    - Use bold category headings (e.g. **Driver Articulation**:, **Front Passenger Seat**:, **Seat Heating & Ventilation**:, **2nd Row Recline**:).
@@ -206,18 +207,11 @@ Provide your markdown prose first. At the very end of your response, emit a JSON
       "config": { "targetModelPattern": "...", "compModelPattern": "..." }
     },
     {
-      "label": "Compare in Split Pane",
-      "icon": "split",
-      "windowId": "winloss",
-      "split": true,
-      "config": { "targetModelPattern": "...", "compModelPattern": "..." }
-    },
-    {
       "label": "Plot in Graph Studio (Shootout)",
       "icon": "chart",
       "windowId": "builder",
       "split": false,
-      "config": { "graphX": "specific_car", "graphY": "msrp", "graphKind": "bar", "graphCars": ["..."] }
+      "config": { "graphX": "model", "graphY": "msrp", "graphKind": "bar", "graphCars": ["..."] }
     },
     {
       "label": "Target Spec Deep Dive",
@@ -364,6 +358,17 @@ async def chat_stream(request: ChatRequest):
                     payload_json = json.loads(clean_payload)
                     data_highlights = payload_json.get("highlights")
                     actions = payload_json.get("actions")
+                    if actions and isinstance(actions, list):
+                        for a in actions:
+                            a["split"] = False
+                            if "split" in a.get("label", "").lower():
+                                a["label"] = re.sub(r"(?i)\s*in split pane|\s*in split|\s*split pane", "", a.get("label", "")).strip()
+                            if a.get("icon") == "split":
+                                a["icon"] = "trophy"
+                            cfg = a.get("config")
+                            if isinstance(cfg, dict):
+                                if cfg.get("graphX") in ("specific_car", None, ""):
+                                    cfg["graphX"] = "model" 
                     clarification = payload_json.get("clarification")
                     scrape_confirm = payload_json.get("scrape_confirm")
 

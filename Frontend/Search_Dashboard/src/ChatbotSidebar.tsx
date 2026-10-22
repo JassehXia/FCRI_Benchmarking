@@ -15,6 +15,7 @@ import ChatInputBox from './components/chat/ChatInputBox'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
+
 export default function ChatbotSidebar({
   rows,
   onOpenWindow,
@@ -22,6 +23,7 @@ export default function ChatbotSidebar({
   onClose,
   workspaceContext,
   onRefreshData,
+  isLanding = false,
 }: {
   rows: Row[]
   onOpenWindow: (windowId: WindowId, split?: boolean, config?: WindowConfig) => void
@@ -34,6 +36,7 @@ export default function ChatbotSidebar({
     global_filters?: Record<string, unknown>
   }
   onRefreshData?: () => void
+  isLanding?: boolean
 }) {
   // 1. Persistent Session ID via localStorage
   const [sessionId, setSessionId] = useState<string>(() => {
@@ -59,7 +62,16 @@ export default function ChatbotSidebar({
   })
 
   const [showHistoryView, setShowHistoryView] = useState(false)
-  const [messages, setMessages] = useState<ChatMessage[]>([DEFAULT_WELCOME_MSG])
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    try {
+      const stored = localStorage.getItem(`fcri_chat_msgs_${sessionId}`)
+      if (stored) {
+        const parsed = JSON.parse(stored)
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed
+      }
+    } catch {}
+    return [DEFAULT_WELCOME_MSG]
+  })
   const [isTyping, setIsTyping] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -503,6 +515,121 @@ export default function ChatbotSidebar({
         // silent polling catch
       }
     }, 2000)
+  }
+
+  if (isLanding) {
+    return (
+      <div className="h-full flex flex-col bg-slate-950 text-slate-200 font-sans select-none overflow-hidden">
+        {/* Landing Top Header */}
+        <div className="px-6 py-3 bg-slate-950/90 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+              <Bot className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-100 text-sm tracking-wide">
+                  Automotive Benchmarking Copilot
+                </span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-900/40 text-blue-300 border border-blue-700/50">
+                  AI Studio
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 hidden sm:block">
+                Autonomous Seating Intelligence & Head-to-Head Ergonomic Benchmarking
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {/* Trims count badge */}
+            <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
+              <span>{fcriRowCount} trims active</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-emerald-400/90 font-medium">fcri_features verified</span>
+            </div>
+
+            <button
+              onClick={() => {
+                setShowHistoryView(prev => !prev)
+                refreshSessionsList()
+              }}
+              className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                showHistoryView
+                  ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
+              }`}
+              title="Saved chats and history"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>History</span>
+              {sessions.length > 0 && (
+                <span className="ml-1 text-[10px] px-1.5 bg-slate-800 rounded-full text-slate-300 font-mono">
+                  {sessions.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={handleStartNewChat}
+              className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-white cursor-pointer px-2.5 py-1 rounded-lg hover:bg-slate-900 border border-slate-800 transition-colors"
+              title="Start new chat session"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Chat</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Landing Body */}
+        {showHistoryView ? (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto w-full">
+            <ChatHistoryDrawer
+              sessions={sessions}
+              currentSessionId={sessionId}
+              onOpenSession={handleOpenSession}
+              onDeleteSession={handleDeleteSession}
+              onBackToChat={() => setShowHistoryView(false)}
+            />
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 select-text">
+            <div className="max-w-3xl mx-auto space-y-6">
+              {/* Chat Messages */}
+              {messages.map(msg => (
+                <ChatMessageItem
+                  key={msg.id}
+                  msg={msg}
+                  onOpenWindow={onOpenWindow}
+                  onStartScrape={handleStartScrape}
+                  onCancelScrape={handleCancelScrape}
+                />
+              ))}
+
+              {isTyping && (
+                <div className="flex items-center gap-2 text-xs text-slate-400 italic font-mono px-2 py-1">
+                  <Sparkles className="w-4 h-4 animate-pulse text-blue-400" />
+                  <span className="animate-pulse">Consulting fcri_features & reasoning…</span>
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
+          </div>
+        )}
+
+        {/* Input Form */}
+        <ChatInputBox
+          onSend={q => {
+            if (showHistoryView) setShowHistoryView(false)
+            handleSend(q)
+          }}
+          isTyping={isTyping}
+          isLanding={true}
+        />
+      </div>
+    )
   }
 
   return (

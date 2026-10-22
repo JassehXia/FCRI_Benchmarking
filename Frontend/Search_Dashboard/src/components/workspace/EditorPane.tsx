@@ -16,6 +16,7 @@ interface EditorPaneProps {
   splitMode: SplitMode
   setSplitMode: (mode: SplitMode) => void
   renderContent: (windowId: WindowId | null) => ReactNode
+  renderLanding?: () => ReactNode
 }
 
 export default function EditorPane({
@@ -31,6 +32,7 @@ export default function EditorPane({
   splitMode,
   setSplitMode,
   renderContent,
+  renderLanding,
 }: EditorPaneProps) {
   return (
     <div
@@ -154,13 +156,14 @@ export default function EditorPane({
       <div className={`flex-1 overflow-y-auto ${activeWindow ? 'bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
         {activeWindow ? (
           renderContent(activeWindow)
+        ) : renderLanding ? (
+          renderLanding()
         ) : (
           /* Guided Story & Steps Workflow Canvas */
           <div className="h-full bg-slate-950 flex flex-col items-center justify-start overflow-y-auto p-6 sm:p-10 select-none text-slate-200">
             <div className="max-w-3xl w-full my-auto space-y-8 py-4">
               {/* Header / Intro */}
               <div className="text-center space-y-2">
-                
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                   Welcome! Follow the 3-Step Analysis Journey
                 </h1>

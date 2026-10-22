@@ -42,7 +42,7 @@ export default function VSCodeWorkspace() {
 
   // Layout & Windows State - Start with sidebar open and zero tabs
   const [activeActivity, setActiveActivity] = useState<ActivityId>('chat')
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
   // Editor Tabs & Split Panes - Zero windows open on startup / reload
   const [openTabsPane1, setOpenTabsPane1] = useState<WindowId[]>([])
@@ -51,6 +51,8 @@ export default function VSCodeWorkspace() {
   const [splitMode, setSplitMode] = useState<SplitMode>('none')
   const [openTabsPane2, setOpenTabsPane2] = useState<WindowId[]>([])
   const [activeWindowPane2, setActiveWindowPane2] = useState<WindowId | null>(null)
+
+  const hasOpenTabs = openTabsPane1.length > 0 || openTabsPane2.length > 0
 
   // Preset Configurations for Windows
   const [windowConfigs, setWindowConfigs] = useState<Partial<Record<WindowId, WindowConfig>>>({})
@@ -184,6 +186,12 @@ export default function VSCodeWorkspace() {
       setConfigVersions(prev => ({ ...prev, [windowId]: (prev[windowId] || 0) + 1 }))
     }
 
+    const hadNoTabs = openTabsPane1.length === 0 && openTabsPane2.length === 0
+    if (hadNoTabs) {
+      setSidebarOpen(true)
+      setActiveActivity('chat')
+    }
+
     if (split) {
       if (splitMode === 'none') setSplitMode('horizontal')
       if (!openTabsPane2.includes(windowId)) setOpenTabsPane2(prev => [...prev, windowId])
@@ -211,6 +219,9 @@ export default function VSCodeWorkspace() {
       if (activeWindowPane1 === windowId) {
         setActiveWindowPane1(remaining.length > 0 ? remaining[remaining.length - 1] : null)
       }
+      if (remaining.length === 0 && openTabsPane2.length === 0) {
+        setSidebarOpen(false)
+      }
     } else {
       const remaining = openTabsPane2.filter(id => id !== windowId)
       setOpenTabsPane2(remaining)
@@ -219,6 +230,9 @@ export default function VSCodeWorkspace() {
       }
       if (remaining.length === 0) {
         setSplitMode('none')
+      }
+      if (remaining.length === 0 && openTabsPane1.length === 0) {
+        setSidebarOpen(false)
       }
     }
   }
@@ -243,6 +257,7 @@ export default function VSCodeWorkspace() {
       setActiveWindowPane2(null)
       if (splitMode !== 'none') setSplitMode('none')
     }
+    setSidebarOpen(false)
   }
 
   function openAllWindows(pane: 1 | 2 = 1) {
@@ -331,7 +346,7 @@ export default function VSCodeWorkspace() {
           <GraphsPage
             key={compKey}
             rows={rows}
-            initialXAxis={cfg.graphX ?? (cfg.graphCars?.length ? 'specific_car' : 'maker')}
+            initialXAxis={cfg.graphX ?? (cfg.graphCars?.length ? 'model' : 'maker')}
             initialYAxis={cfg.graphY ?? 'msrp'}
             initialChartKind={cfg.graphKind ?? 'bar'}
             initialChartSort={cfg.graphSort ?? 'value-desc'}
@@ -396,10 +411,11 @@ export default function VSCodeWorkspace() {
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
           totalRows={rows.length}
+          hasOpenTabs={hasOpenTabs}
         />
 
         {/* Primary Side Bar (Collapsible, 340px) */}
-        {sidebarOpen && (
+        {sidebarOpen && (hasOpenTabs || activeActivity !== 'chat') && (
           <aside className="w-80 sm:w-88 bg-slate-950 border-r border-slate-800 flex flex-col shrink-0 overflow-hidden z-10 animate-in fade-in duration-100">
             {activeActivity === 'chat' && (
               <ChatbotSidebar
@@ -500,6 +516,40 @@ export default function VSCodeWorkspace() {
               splitMode={splitMode}
               setSplitMode={setSplitMode}
               renderContent={renderWindowComponent}
+              renderLanding={
+                !hasOpenTabs
+                  ? () => (
+                      <ChatbotSidebar
+                        rows={rows}
+                        onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
+                        onApplyFilter={mk => {
+                          if (mk) setGlobalMaker(mk)
+                          openWindow('table', 1)
+                        }}
+                        workspaceContext={{
+                          active_window: activeWindowPane1,
+                          split_mode: splitMode,
+                          focused_vehicle:
+                            activeWindowPane1 && windowConfigs[activeWindowPane1]
+                              ? {
+                                  maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
+                                  model: windowConfigs[activeWindowPane1]?.model || undefined,
+                                  my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
+                                }
+                              : globalMaker || globalYear
+                              ? {
+                                  maker: globalMaker || undefined,
+                                  my: globalYear || undefined,
+                                }
+                              : null,
+                          global_filters: { maker: globalMaker, year: globalYear },
+                        }}
+                        onRefreshData={handleRefreshDb}
+                        isLanding={true}
+                      />
+                    )
+                  : undefined
+              }
             />
 
             {/* Pane 2 (Secondary Split Editor) */}

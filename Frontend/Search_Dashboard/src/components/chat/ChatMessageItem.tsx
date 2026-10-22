@@ -12,7 +12,6 @@ import {
   Table2,
   Trophy,
   LineChart,
-  Columns2,
   DollarSign,
   MessageSquareQuote,
 } from 'lucide-react'
@@ -22,6 +21,7 @@ import MarkdownText from './MarkdownText'
 
 export function renderActionIcon(icon?: string): ReactNode {
   switch (icon) {
+    case 'split':
     case 'trophy':
       return <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
     case 'chart':
@@ -30,8 +30,6 @@ export function renderActionIcon(icon?: string): ReactNode {
       return <FileText className="w-3.5 h-3.5 text-purple-400 shrink-0" />
     case 'table':
       return <Table2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-    case 'split':
-      return <Columns2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
     case 'dollar':
       return <DollarSign className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
     case 'quote':
@@ -108,21 +106,24 @@ export default function ChatMessageItem({
         {/* Action Pills */}
         {msg.actions && msg.actions.length > 0 && (
           <div className="mt-3 pt-2.5 border-t border-slate-800 flex flex-col gap-1.5">
-            {msg.actions.map((act, idx) => (
-              <button
-                key={idx}
-                onClick={() => onOpenWindow(act.windowId, act.split, act.config)}
-                className="px-3 py-2 bg-slate-950/80 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-800 hover:border-slate-700 text-xs font-medium rounded-lg cursor-pointer transition-all shadow-xs flex items-center gap-2 justify-start text-left"
-              >
-                {renderActionIcon(act.icon)}
-                <span className="flex-1 truncate">{act.label}</span>
-                {act.split && (
-                  <span className="text-[10px] text-cyan-400 font-mono border border-cyan-800/60 bg-cyan-950/40 px-1.5 py-0.5 rounded">
-                    Split
-                  </span>
-                )}
-              </button>
-            ))}
+            {msg.actions.map((act, idx) => {
+              const displayLabel = act.label
+                .replace(/\s*in split pane/gi, '')
+                .replace(/\s*in split/gi, '')
+                .replace(/\s*split pane/gi, '')
+                .trim()
+
+              return (
+                <button
+                  key={idx}
+                  onClick={() => onOpenWindow(act.windowId, false, act.config)}
+                  className="px-3 py-2 bg-slate-950/80 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-800 hover:border-slate-700 text-xs font-medium rounded-lg cursor-pointer transition-all shadow-xs flex items-center gap-2 justify-start text-left"
+                >
+                  {renderActionIcon(act.icon)}
+                  <span className="flex-1 truncate">{displayLabel || act.label}</span>
+                </button>
+              )
+            })}
           </div>
         )}
 

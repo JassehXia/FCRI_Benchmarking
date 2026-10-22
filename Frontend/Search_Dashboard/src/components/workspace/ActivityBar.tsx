@@ -7,6 +7,7 @@ interface ActivityBarProps {
   sidebarOpen: boolean
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void
   totalRows?: number
+  hasOpenTabs?: boolean
 }
 
 export default function ActivityBar({
@@ -15,8 +16,14 @@ export default function ActivityBar({
   sidebarOpen,
   setSidebarOpen,
   totalRows,
+  hasOpenTabs,
 }: ActivityBarProps) {
   function handleSelect(id: ActivityId) {
+    if (!hasOpenTabs && id === 'chat') {
+      setActiveActivity('chat')
+      setSidebarOpen(false)
+      return
+    }
     if (activeActivity === id && sidebarOpen) {
       setSidebarOpen(false)
     } else {
@@ -45,7 +52,9 @@ export default function ActivityBar({
         <button
           onClick={() => handleSelect('chat')}
           className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
-            activeActivity === 'chat' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
+            (!hasOpenTabs && activeActivity === 'chat') || (activeActivity === 'chat' && sidebarOpen)
+              ? 'text-blue-400 bg-blue-500/15'
+              : 'text-slate-400'
           }`}
           title="Automotive Benchmark AI Copilot"
         >
@@ -95,4 +104,3 @@ export default function ActivityBar({
     </nav>
   )
 }
-
