@@ -149,4 +149,3 @@ function GraphPreview({ session }: { session: GraphSession }) {
       : <><span className="preview-axis" /><span className="preview-mark mark-one" /><span className="preview-mark mark-two" /><span className="preview-mark mark-three" /></>}
   </span>
 }
-

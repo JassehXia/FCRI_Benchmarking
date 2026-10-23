@@ -52,7 +52,7 @@ export const ALL_WINDOWS: TabItem[] = [
     title: 'Raw Data Explorer',
     Icon: Database,
     shortcut: 'Ctrl+8',
-    description: 'Inspect live Supabase 2025_data records, JSON, and CSV export',
+    description: 'Inspect live Supabase fcri_features records, JSON, and CSV export',
     badge: 'Supabase Live',
     presetConfig: { searchTerm: '' },
   },
@@ -164,7 +164,7 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   },
   {
     id: 'raw',
-    title: 'Supabase 2025_data Records Explorer',
+    title: 'Supabase fcri_features Records Explorer',
     subtitle: 'Direct tabular query interface to all 710+ extracted vehicle records with JSON inspection.',
     badge: 'Live Data',
     tagColor: 'bg-teal-500/10 text-teal-400 border-teal-500/30',

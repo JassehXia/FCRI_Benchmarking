@@ -109,7 +109,7 @@ export default function ExplorerSidebar({
           Active Database Matrix
         </p>
         <p className="text-xs text-slate-200 font-semibold font-mono">
-          Supabase: <span className="text-emerald-400">2025_data</span>
+          Supabase: <span className="text-emerald-400">fcri_features</span>
         </p>
         <p className="text-[11px] text-slate-400 mt-0.5">{totalRows ?? 710} vehicle trims across {totalMakes ?? 22} OEM makes</p>
       </div>

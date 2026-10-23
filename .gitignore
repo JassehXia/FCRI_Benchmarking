@@ -72,3 +72,6 @@ Thumbs.db
 *.pt
 # Built dashboard copied in by the Dockerfile
 /static/
+
+# Node dependencies (rebuilt by npm install)
+node_modules/

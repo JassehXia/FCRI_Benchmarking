@@ -5,6 +5,8 @@ import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistr
 // Windows
 import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
+import GraphDashboard from './GraphDashboard'
+import GraphBuilderPage from './GraphBuilderPage'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
 import PriceTierAnalysis from './PriceTierAnalysis'
@@ -23,6 +25,7 @@ import IngestModal from './components/workspace/IngestModal'
 
 // Sidebars
 import ChatbotSidebar from './ChatbotSidebar'
+import { EditHost, ROW_SAVED, type RowSaved } from './editing'
 import ExplorerSidebar from './components/sidebar/ExplorerSidebar'
 import FiltersSidebar from './components/sidebar/FiltersSidebar'
 import EvidenceSidebar from './components/sidebar/EvidenceSidebar'
@@ -75,6 +78,7 @@ export default function VSCodeWorkspace() {
   // Global Filter State
   const [globalMaker, setGlobalMaker] = useState('')
   const [globalYear, setGlobalYear] = useState('')
+  const [graphView, setGraphView] = useState<{ type: 'dashboard' } | { type: 'builder'; id: number } | null>(null)
 
   // Fetch dataset rows from /api/features with automated retry
   useEffect(() => {
@@ -111,6 +115,16 @@ export default function VSCodeWorkspace() {
     })()
     return () => controller.abort()
   }, [refreshCount])
+
+  // A manual edit or new trim replaces / joins the shared rows in place, so open windows keep their state.
+  useEffect(() => {
+    const onSaved = (e: Event) => {
+      const { row } = (e as CustomEvent<RowSaved>).detail
+      setRows(prev => prev.some(r => r.id === row.id) ? prev.map(r => (r.id === row.id ? row : r)) : [...prev, row])
+    }
+    window.addEventListener(ROW_SAVED, onSaved)
+    return () => window.removeEventListener(ROW_SAVED, onSaved)
+  }, [])
 
   // Click outside to close menus and dropdowns
   useEffect(() => {
@@ -252,12 +266,18 @@ export default function VSCodeWorkspace() {
       setOpenTabsPane1([])
       setActiveWindowPane1(null)
     }
+
     if (!pane || pane === 2) {
       setOpenTabsPane2([])
       setActiveWindowPane2(null)
       if (splitMode !== 'none') setSplitMode('none')
     }
     setSidebarOpen(false)
+  }
+
+  function goHome() {
+    setGraphView(null)
+    closeAllWindows()
   }
 
   function openAllWindows(pane: 1 | 2 = 1) {
@@ -276,6 +296,38 @@ export default function VSCodeWorkspace() {
       setOpenTabsPane2(allIds)
       setActiveWindowPane2('insights')
     }
+  }
+
+  // The landing page is the chat alone; any open window (or the graph gallery) switches to the workspace.
+  const landing = !hasOpenTabs && !graphView
+  const chatShown = landing || (sidebarOpen && activeActivity === 'chat')
+  const workspaceContext = {
+    active_window: activeWindowPane1,
+    split_mode: splitMode,
+    focused_vehicle:
+      activeWindowPane1 && windowConfigs[activeWindowPane1]
+        ? {
+            maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
+            model: windowConfigs[activeWindowPane1]?.model || undefined,
+            my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
+          }
+        : globalMaker || globalYear
+        ? { maker: globalMaker || undefined, my: globalYear || undefined }
+        : null,
+    global_filters: { maker: globalMaker, year: globalYear },
+  }
+
+  /** "Continue in workspace": every window an answer suggests, as tabs; the first suggestion ends up in front. */
+  function openSuggestions(actions: { windowId: WindowId; config?: WindowConfig }[]) {
+    const seen = new Set<WindowId>()
+    const unique = actions.filter(a => !seen.has(a.windowId) && seen.add(a.windowId))
+    setWindowConfigs(prev => ({ ...prev, ...Object.fromEntries(unique.filter(a => a.config).map(a => [a.windowId, a.config!])) }))
+    setConfigVersions(prev => ({ ...prev, ...Object.fromEntries(unique.map(a => [a.windowId, (prev[a.windowId] || 0) + 1])) }))
+    setOpenTabsPane1(prev => [...prev, ...unique.map(a => a.windowId).filter(id => !prev.includes(id))])
+    setActiveWindowPane1(unique[0]?.windowId ?? null)
+    setGraphView(null)
+    setSidebarOpen(true)
+    setActiveActivity('chat')
   }
 
   function handleOpenEvidence(r: Row, f: string) {
@@ -400,6 +452,7 @@ export default function VSCodeWorkspace() {
         setActiveActivity={setActiveActivity}
         setCommandPaletteOpen={setCommandPaletteOpen}
         totalRows={rows.length}
+        onHome={goHome}
       />
 
       {/* Main Workspace Body */}
@@ -414,40 +467,9 @@ export default function VSCodeWorkspace() {
           hasOpenTabs={hasOpenTabs}
         />
 
-        {/* Primary Side Bar (Collapsible, 340px) */}
-        {sidebarOpen && (hasOpenTabs || activeActivity !== 'chat') && (
+        {/* Primary Side Bar (Collapsible, 340px): explorer, filters, evidence. The chat has its own panel below. */}
+        {sidebarOpen && activeActivity !== 'chat' && (
           <aside className="w-80 sm:w-88 bg-slate-950 border-r border-slate-800 flex flex-col shrink-0 overflow-hidden z-10 animate-in fade-in duration-100">
-            {activeActivity === 'chat' && (
-              <ChatbotSidebar
-                rows={rows}
-                onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
-                onApplyFilter={mk => {
-                  if (mk) setGlobalMaker(mk)
-                  openWindow('table', 1)
-                }}
-                onClose={() => setSidebarOpen(false)}
-                workspaceContext={{
-                  active_window: activeWindowPane1,
-                  split_mode: splitMode,
-                  focused_vehicle:
-                    activeWindowPane1 && windowConfigs[activeWindowPane1]
-                      ? {
-                          maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                          model: windowConfigs[activeWindowPane1]?.model || undefined,
-                          my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                        }
-                      : globalMaker || globalYear
-                      ? {
-                          maker: globalMaker || undefined,
-                          my: globalYear || undefined,
-                        }
-                      : null,
-                  global_filters: { maker: globalMaker, year: globalYear },
-                }}
-                onRefreshData={handleRefreshDb}
-              />
-            )}
-
             {activeActivity === 'explorer' && (
               <ExplorerSidebar
                 openTabsPane1={openTabsPane1}
@@ -484,6 +506,28 @@ export default function VSCodeWorkspace() {
           </aside>
         )}
 
+        {/* One chat for the whole flow: full screen on the landing page, then the left panel once windows open.
+            It stays mounted (only hidden), so the conversation and an answer still streaming carry over. */}
+        <aside className={landing
+          ? 'flex-1 min-w-0 flex flex-col overflow-hidden'
+          : `w-80 sm:w-88 bg-slate-950 border-r border-slate-800 flex-col shrink-0 overflow-hidden z-10 ${chatShown ? 'flex' : 'hidden'}`}>
+          <ChatbotSidebar
+            rows={rows}
+            isLanding={landing}
+            onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
+            onOpenSuggestions={openSuggestions}
+            onApplyFilter={mk => {
+              if (mk) setGlobalMaker(mk)
+              openWindow('table', 1)
+            }}
+            onClose={landing ? undefined : () => setSidebarOpen(false)}
+            workspaceContext={workspaceContext}
+            onRefreshData={handleRefreshDb}
+          />
+        </aside>
+
+
+        {!landing && <>
         {/* 3. Main Workbench (Editor Area + Split Panes) */}
         <main className="flex-1 flex flex-col overflow-hidden bg-slate-900">
           {error && (
@@ -500,76 +544,50 @@ export default function VSCodeWorkspace() {
               </button>
             </div>
           )}
-          {/* Main Editor Panes Container */}
-          <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
-            {/* Pane 1 (Primary Editor) */}
-            <EditorPane
-              paneNumber={1}
-              openTabs={openTabsPane1}
-              activeWindow={activeWindowPane1}
-              setActiveWindow={setActiveWindowPane1}
-              onCloseTab={closeTab}
-              onCloseAll={closeAllWindows}
-              onOpenWindow={openWindow}
-              addDropdownOpen={addDropdownPane1}
-              setAddDropdownOpen={setAddDropdownPane1}
-              splitMode={splitMode}
-              setSplitMode={setSplitMode}
-              renderContent={renderWindowComponent}
-              renderLanding={
-                !hasOpenTabs
-                  ? () => (
-                      <ChatbotSidebar
-                        rows={rows}
-                        onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
-                        onApplyFilter={mk => {
-                          if (mk) setGlobalMaker(mk)
-                          openWindow('table', 1)
-                        }}
-                        workspaceContext={{
-                          active_window: activeWindowPane1,
-                          split_mode: splitMode,
-                          focused_vehicle:
-                            activeWindowPane1 && windowConfigs[activeWindowPane1]
-                              ? {
-                                  maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                                  model: windowConfigs[activeWindowPane1]?.model || undefined,
-                                  my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                                }
-                              : globalMaker || globalYear
-                              ? {
-                                  maker: globalMaker || undefined,
-                                  my: globalYear || undefined,
-                                }
-                              : null,
-                          global_filters: { maker: globalMaker, year: globalYear },
-                        }}
-                        onRefreshData={handleRefreshDb}
-                        isLanding={true}
-                      />
-                    )
-                  : undefined
-              }
-            />
-
-            {/* Pane 2 (Secondary Split Editor) */}
-            {splitMode !== 'none' && (
+          {graphView?.type === 'dashboard' ? (
+            <GraphDashboard onOpen={id => setGraphView({ type: 'builder', id })} />
+          ) : graphView?.type === 'builder' ? (
+            <GraphBuilderPage sessionId={graphView.id} onDashboard={() => setGraphView({ type: 'dashboard' })} />
+          ) : (
+            /* Main Editor Panes Container */
+            <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
+              {/* Pane 1 (Primary Editor) */}
               <EditorPane
-                paneNumber={2}
-                openTabs={openTabsPane2}
-                activeWindow={activeWindowPane2}
-                setActiveWindow={setActiveWindowPane2}
+                paneNumber={1}
+                openTabs={openTabsPane1}
+                activeWindow={activeWindowPane1}
+                setActiveWindow={setActiveWindowPane1}
                 onCloseTab={closeTab}
                 onCloseAll={closeAllWindows}
                 onOpenWindow={openWindow}
-                addDropdownOpen={addDropdownPane2}
-                setAddDropdownOpen={setAddDropdownPane2}
+                addDropdownOpen={addDropdownPane1}
+                setAddDropdownOpen={setAddDropdownPane1}
                 splitMode={splitMode}
                 setSplitMode={setSplitMode}
                 renderContent={renderWindowComponent}
+                onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
               />
-            )}
-          </div>
+
+              {/* Pane 2 (Secondary Split Editor) */}
+              {splitMode !== 'none' && (
+                <EditorPane
+                  paneNumber={2}
+                  openTabs={openTabsPane2}
+                  activeWindow={activeWindowPane2}
+                  setActiveWindow={setActiveWindowPane2}
+                  onCloseTab={closeTab}
+                  onCloseAll={closeAllWindows}
+                  onOpenWindow={openWindow}
+                  addDropdownOpen={addDropdownPane2}
+                  setAddDropdownOpen={setAddDropdownPane2}
+                  splitMode={splitMode}
+                  setSplitMode={setSplitMode}
+                  renderContent={renderWindowComponent}
+                  onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
+                />
+              )}
+            </div>
+          )}
 
           {/* 4. Bottom Panel Drawer (VS Code Terminal / Evidence Dock) */}
           <BottomPanel
@@ -584,7 +602,10 @@ export default function VSCodeWorkspace() {
             totalMakes={makes.length}
           />
         </main>
+        </>}
       </div>
+
+      <EditHost />
 
       {/* 5. VS Code Bottom Status Bar (24px) */}
       <StatusBar

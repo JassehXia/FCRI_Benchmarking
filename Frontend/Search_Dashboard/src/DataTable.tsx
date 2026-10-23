@@ -1,6 +1,7 @@
 import { CompareGrid, FeatureTable, Legend } from './Results'
 import { GROUPS, fullLabel, isAvailable, isFeatureKey, type Row } from './features'
 import { exportCsv } from './exportChart'
+import { editableColumns, openRowEditor } from './editing'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Bookmark } from 'lucide-react'
 
@@ -259,9 +260,22 @@ export default function DataTable({
               <div>
                 <p className="text-sm font-bold text-slate-900">{results.length} of {rows.length} trims match
                   {params.feature && params.feature !== AVAILABLE && <> · showing <span className="font-bold text-[#c0392b]">{fullLabel(params.feature)}</span></>}</p>
-                <p className="text-xs text-slate-500 mt-0.5">Connected to Supabase (2025_data) · Click any cell to view audit proof</p>
+                <p className="text-xs text-slate-500 mt-0.5">Click any cell to see its proof, or to correct the value (✎ Edit value)</p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={() => {
+                    // Pre-fill what the filters already say: the matching make's spelling, model and year.
+                    const like = results[0] ?? rows[0]
+                    openRowEditor(null, {
+                      maker: params.manufacturer ? like?.maker ?? params.manufacturer : '',
+                      model: params.model || '', my: params.year || '', class: params.model && like ? like.class : '',
+                    }, like ? editableColumns(like) : [])
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 border border-blue-600 rounded-lg text-white shadow-2xs cursor-pointer"
+                >
+                  + Add trim
+                </button>
                 <button
                   onClick={exportResults}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"

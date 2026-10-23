@@ -25,6 +25,7 @@ import {
 } from './features'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
+import { EditButton, ManualTag, ROW_SAVED, editableColumns, isManual, openRowEditor, openValueEditor, type RowSaved } from './editing'
 
 export default function TrimSpecDeepDive({
   rows,
@@ -62,6 +63,19 @@ export default function TrimSpecDeepDive({
     if (initialMake) setSelectedMake(initialMake)
   }, [initialMake])
 
+  // A trim added from here is selected once it arrives in the rows.
+  const [pendingId, setPendingId] = useState<unknown>(null)
+  useEffect(() => {
+    const onSaved = (e: Event) => { const { row, created } = (e as CustomEvent<RowSaved>).detail; if (created) setPendingId(row.id) }
+    window.addEventListener(ROW_SAVED, onSaved)
+    return () => window.removeEventListener(ROW_SAVED, onSaved)
+  }, [])
+  useEffect(() => {
+    if (pendingId == null) return
+    const idx = rows.findIndex(r => r.id === pendingId)
+    if (idx !== -1) { setSelectedMake(''); setSearchFilter(''); setSelectedIdx(idx); setPendingId(null) }
+  }, [rows, pendingId])
+
   useEffect(() => {
     if (initialSearch !== undefined) setSearchFilter(initialSearch)
   }, [initialSearch])
@@ -96,6 +110,18 @@ export default function TrimSpecDeepDive({
       })
   }, [rows, selectedMake, searchFilter])
 
+  // The make filter uses the data's own spelling ("Honda" preset -> "HONDA"), so the dropdown shows what is filtered.
+  useEffect(() => {
+    if (!selectedMake) return
+    const match = makes.find(m => m.toLowerCase() === selectedMake.toLowerCase())
+    if (match && match !== selectedMake) setSelectedMake(match)
+  }, [makes, selectedMake])
+
+  // The trim shown (and edited) is always one in the dropdown: if the filters leave it out, show the first match.
+  useEffect(() => {
+    if (filteredVehicles.length && !filteredVehicles.some(v => v.index === selectedIdx)) setSelectedIdx(filteredVehicles[0].index)
+  }, [filteredVehicles, selectedIdx])
+
   const currentVehicle = rows[selectedIdx] ?? rows[0]
 
   // Helper to render spec row with clickable proof
@@ -117,9 +143,13 @@ export default function TrimSpecDeepDive({
         </div>
 
         <div className="text-right shrink-0">
+          <span className="opacity-0 group-hover:opacity-100 transition-opacity mr-1 align-middle">
+            <EditButton label={`Edit ${label ?? fullLabel(field)}`} onClick={() => openValueEditor(currentVehicle, field)} />
+          </span>
           <span className="font-bold text-xs text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200 group-hover:border-blue-400">
             {val}
           </span>
+          {isManual(currentVehicle, field) && <ManualTag />}
           {hasProof && (
             <div className="text-[9px] text-blue-600 font-medium mt-0.5 flex items-center justify-end gap-0.5">
               <span>Proof</span>
@@ -146,6 +176,22 @@ export default function TrimSpecDeepDive({
         </div>
 
         <div className="flex items-center gap-2">
+          {currentVehicle && (
+            <button
+              onClick={() => openRowEditor(currentVehicle)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
+            >
+              ✎ Edit trim
+            </button>
+          )}
+          <button
+            onClick={() => openRowEditor(null, currentVehicle
+              ? { maker: currentVehicle.maker, model: currentVehicle.model, my: currentVehicle.my, class: currentVehicle.class }
+              : {}, rows[0] ? editableColumns(rows[0]) : [])}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 border border-blue-600 rounded-lg text-white shadow-2xs cursor-pointer"
+          >
+            + Add trim
+          </button>
           {currentVehicle && (
             <SaveSlideButton
               onSave={async () => {

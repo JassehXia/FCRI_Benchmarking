@@ -20,7 +20,7 @@ export default function StatusBar({
       <div className="flex items-center gap-3">
         <span className="flex items-center gap-1.5 font-semibold text-slate-200">
           <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block shadow-xs" />
-          <span>2025_data ({totalRows} trims)</span>
+          <span>fcri_features ({totalRows} trims)</span>
         </span>
         <span className="opacity-40 hidden sm:inline">|</span>
         <span className="text-slate-400 hidden sm:inline">

@@ -17,6 +17,7 @@ interface EditorPaneProps {
   setSplitMode: (mode: SplitMode) => void
   renderContent: (windowId: WindowId | null) => ReactNode
   renderLanding?: () => ReactNode
+  onOpenGraphDashboard: () => void
 }
 
 export default function EditorPane({
@@ -33,6 +34,7 @@ export default function EditorPane({
   setSplitMode,
   renderContent,
   renderLanding,
+  onOpenGraphDashboard,
 }: EditorPaneProps) {
   return (
     <div
@@ -239,7 +241,7 @@ export default function EditorPane({
 
                 {/* Step 3 */}
                 <div
-                  onClick={() => onOpenWindow('builder', paneNumber)}
+                  onClick={onOpenGraphDashboard}
                   className="bg-slate-900/90 border border-slate-800 hover:border-rose-500/50 rounded-xl p-4.5 cursor-pointer transition-all hover:shadow-xl hover:shadow-rose-500/5 group flex flex-col justify-between"
                 >
                   <div className="space-y-3">

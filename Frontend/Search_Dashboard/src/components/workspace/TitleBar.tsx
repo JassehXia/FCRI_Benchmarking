@@ -46,6 +46,7 @@ interface TitleBarProps {
   setActiveActivity: (act: ActivityId) => void
   setCommandPaletteOpen: (open: boolean) => void
   totalRows?: number
+  onHome: () => void
 }
 
 export default function TitleBar({
@@ -70,17 +71,23 @@ export default function TitleBar({
   setActiveActivity,
   setCommandPaletteOpen,
   totalRows,
+  onHome,
 }: TitleBarProps) {
   return (
     <header className="h-9 bg-slate-950 text-slate-300 flex items-center justify-between px-3 text-xs select-none border-b border-slate-800 shrink-0 z-30">
       {/* App Branding & Menu Bar */}
       <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-slate-900 cursor-pointer">
+        <button
+          type="button"
+          onClick={onHome}
+          aria-label="Go to FCRI Benchmarking Studio home"
+          className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-slate-900 cursor-pointer"
+        >
           <div className="p-1 bg-blue-600/20 text-blue-400 rounded border border-blue-500/30">
             <BarChart3 className="w-3.5 h-3.5" />
           </div>
           <span className="font-bold text-white tracking-wide text-xs">FCRI Benchmarking Studio</span>
-        </div>
+        </button>
 
         {/* Studio Menu Bar */}
         <div ref={menuBarRef} className="flex items-center space-x-0.5 relative">
@@ -330,7 +337,7 @@ export default function TitleBar({
                           Documentation
                         </div>
                         <div className="px-3 py-1.5 text-slate-300">
-                          Supabase 2025_data Benchmarking Workspace
+                          Supabase fcri_features Benchmarking Workspace
                         </div>
                         <div className="px-3 py-1 text-[11px] text-[#858585]">
                           Automotive Seating Insights v2.0
@@ -379,4 +386,3 @@ export default function TitleBar({
     </header>
   )
 }
-

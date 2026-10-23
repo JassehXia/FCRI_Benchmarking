@@ -99,7 +99,7 @@ export default function BottomPanel({
               <span>Supabase Connection: HEALTHY (HTTP 200)</span>
             </p>
             <p>• Ingested Records: {totalRows ?? 710} trims across {totalMakes ?? 22} OEM manufacturers</p>
-            <p>• Table Reference: `2025_data`</p>
+            <p>• Table Reference: `fcri_features`</p>
             <p>• Features Schema: 75 seat adjustment, comfort, and safety columns verified</p>
             <p>• Last Sync: {lastRefreshed}</p>
           </div>
