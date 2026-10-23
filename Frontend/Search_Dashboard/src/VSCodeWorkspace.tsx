@@ -25,6 +25,7 @@ import IngestModal from './components/workspace/IngestModal'
 
 // Sidebars
 import ChatbotSidebar from './ChatbotSidebar'
+import { EditHost, ROW_SAVED, type RowSaved } from './editing'
 import ExplorerSidebar from './components/sidebar/ExplorerSidebar'
 import FiltersSidebar from './components/sidebar/FiltersSidebar'
 import EvidenceSidebar from './components/sidebar/EvidenceSidebar'
@@ -114,6 +115,16 @@ export default function VSCodeWorkspace() {
     })()
     return () => controller.abort()
   }, [refreshCount])
+
+  // A manual edit or new trim replaces / joins the shared rows in place, so open windows keep their state.
+  useEffect(() => {
+    const onSaved = (e: Event) => {
+      const { row } = (e as CustomEvent<RowSaved>).detail
+      setRows(prev => prev.some(r => r.id === row.id) ? prev.map(r => (r.id === row.id ? row : r)) : [...prev, row])
+    }
+    window.addEventListener(ROW_SAVED, onSaved)
+    return () => window.removeEventListener(ROW_SAVED, onSaved)
+  }, [])
 
   // Click outside to close menus and dropdowns
   useEffect(() => {
@@ -287,6 +298,38 @@ export default function VSCodeWorkspace() {
     }
   }
 
+  // The landing page is the chat alone; any open window (or the graph gallery) switches to the workspace.
+  const landing = !hasOpenTabs && !graphView
+  const chatShown = landing || (sidebarOpen && activeActivity === 'chat')
+  const workspaceContext = {
+    active_window: activeWindowPane1,
+    split_mode: splitMode,
+    focused_vehicle:
+      activeWindowPane1 && windowConfigs[activeWindowPane1]
+        ? {
+            maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
+            model: windowConfigs[activeWindowPane1]?.model || undefined,
+            my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
+          }
+        : globalMaker || globalYear
+        ? { maker: globalMaker || undefined, my: globalYear || undefined }
+        : null,
+    global_filters: { maker: globalMaker, year: globalYear },
+  }
+
+  /** "Continue in workspace": every window an answer suggests, as tabs; the first suggestion ends up in front. */
+  function openSuggestions(actions: { windowId: WindowId; config?: WindowConfig }[]) {
+    const seen = new Set<WindowId>()
+    const unique = actions.filter(a => !seen.has(a.windowId) && seen.add(a.windowId))
+    setWindowConfigs(prev => ({ ...prev, ...Object.fromEntries(unique.filter(a => a.config).map(a => [a.windowId, a.config!])) }))
+    setConfigVersions(prev => ({ ...prev, ...Object.fromEntries(unique.map(a => [a.windowId, (prev[a.windowId] || 0) + 1])) }))
+    setOpenTabsPane1(prev => [...prev, ...unique.map(a => a.windowId).filter(id => !prev.includes(id))])
+    setActiveWindowPane1(unique[0]?.windowId ?? null)
+    setGraphView(null)
+    setSidebarOpen(true)
+    setActiveActivity('chat')
+  }
+
   function handleOpenEvidence(r: Row, f: string) {
     setInspectedCell({ row: r, field: f })
     setBottomPanelOpen(true)
@@ -424,40 +467,9 @@ export default function VSCodeWorkspace() {
           hasOpenTabs={hasOpenTabs}
         />
 
-        {/* Primary Side Bar (Collapsible, 340px) */}
-        {sidebarOpen && (hasOpenTabs || activeActivity !== 'chat') && (
+        {/* Primary Side Bar (Collapsible, 340px): explorer, filters, evidence. The chat has its own panel below. */}
+        {sidebarOpen && activeActivity !== 'chat' && (
           <aside className="w-80 sm:w-88 bg-slate-950 border-r border-slate-800 flex flex-col shrink-0 overflow-hidden z-10 animate-in fade-in duration-100">
-            {activeActivity === 'chat' && (
-              <ChatbotSidebar
-                rows={rows}
-                onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
-                onApplyFilter={mk => {
-                  if (mk) setGlobalMaker(mk)
-                  openWindow('table', 1)
-                }}
-                onClose={() => setSidebarOpen(false)}
-                workspaceContext={{
-                  active_window: activeWindowPane1,
-                  split_mode: splitMode,
-                  focused_vehicle:
-                    activeWindowPane1 && windowConfigs[activeWindowPane1]
-                      ? {
-                          maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                          model: windowConfigs[activeWindowPane1]?.model || undefined,
-                          my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                        }
-                      : globalMaker || globalYear
-                      ? {
-                          maker: globalMaker || undefined,
-                          my: globalYear || undefined,
-                        }
-                      : null,
-                  global_filters: { maker: globalMaker, year: globalYear },
-                }}
-                onRefreshData={handleRefreshDb}
-              />
-            )}
-
             {activeActivity === 'explorer' && (
               <ExplorerSidebar
                 openTabsPane1={openTabsPane1}
@@ -494,6 +506,28 @@ export default function VSCodeWorkspace() {
           </aside>
         )}
 
+        {/* One chat for the whole flow: full screen on the landing page, then the left panel once windows open.
+            It stays mounted (only hidden), so the conversation and an answer still streaming carry over. */}
+        <aside className={landing
+          ? 'flex-1 min-w-0 flex flex-col overflow-hidden'
+          : `w-80 sm:w-88 bg-slate-950 border-r border-slate-800 flex-col shrink-0 overflow-hidden z-10 ${chatShown ? 'flex' : 'hidden'}`}>
+          <ChatbotSidebar
+            rows={rows}
+            isLanding={landing}
+            onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
+            onOpenSuggestions={openSuggestions}
+            onApplyFilter={mk => {
+              if (mk) setGlobalMaker(mk)
+              openWindow('table', 1)
+            }}
+            onClose={landing ? undefined : () => setSidebarOpen(false)}
+            workspaceContext={workspaceContext}
+            onRefreshData={handleRefreshDb}
+          />
+        </aside>
+
+
+        {!landing && <>
         {/* 3. Main Workbench (Editor Area + Split Panes) */}
         <main className="flex-1 flex flex-col overflow-hidden bg-slate-900">
           {error && (
@@ -531,40 +565,6 @@ export default function VSCodeWorkspace() {
                 splitMode={splitMode}
                 setSplitMode={setSplitMode}
                 renderContent={renderWindowComponent}
-                renderLanding={
-                  !hasOpenTabs
-                    ? () => (
-                        <ChatbotSidebar
-                          rows={rows}
-                          onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
-                          onApplyFilter={mk => {
-                            if (mk) setGlobalMaker(mk)
-                            openWindow('table', 1)
-                          }}
-                          workspaceContext={{
-                            active_window: activeWindowPane1,
-                            split_mode: splitMode,
-                            focused_vehicle:
-                              activeWindowPane1 && windowConfigs[activeWindowPane1]
-                                ? {
-                                    maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                                    model: windowConfigs[activeWindowPane1]?.model || undefined,
-                                    my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                                  }
-                                : globalMaker || globalYear
-                                ? {
-                                    maker: globalMaker || undefined,
-                                    my: globalYear || undefined,
-                                  }
-                                : null,
-                            global_filters: { maker: globalMaker, year: globalYear },
-                          }}
-                          onRefreshData={handleRefreshDb}
-                          isLanding={true}
-                        />
-                      )
-                    : undefined
-                }
                 onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
               />
 
@@ -602,7 +602,10 @@ export default function VSCodeWorkspace() {
             totalMakes={makes.length}
           />
         </main>
+        </>}
       </div>
+
+      <EditHost />
 
       {/* 5. VS Code Bottom Status Bar (24px) */}
       <StatusBar

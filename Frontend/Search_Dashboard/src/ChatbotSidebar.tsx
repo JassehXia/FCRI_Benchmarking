@@ -23,6 +23,7 @@ export default function ChatbotSidebar({
   onClose,
   workspaceContext,
   onRefreshData,
+  onOpenSuggestions,
   isLanding = false,
 }: {
   rows: Row[]
@@ -36,6 +37,8 @@ export default function ChatbotSidebar({
     global_filters?: Record<string, unknown>
   }
   onRefreshData?: () => void
+  /** Opens every window an answer suggests at once (the step from the landing chat into the workspace). */
+  onOpenSuggestions?: (actions: ChatAction[]) => void
   isLanding?: boolean
 }) {
   // 1. Persistent Session ID via localStorage
@@ -192,6 +195,11 @@ export default function ChatbotSidebar({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, isTyping])
+
+  // Moving between the landing page and the sidebar redraws the list; keep the latest answer in view.
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ block: 'end' })
+  }, [isLanding])
 
   function handleStartNewChat() {
     const newId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
@@ -517,6 +525,10 @@ export default function ChatbotSidebar({
     }, 2000)
   }
 
+  // The newest answer's suggested windows, offered as one step into the workspace.
+  const latestAnswer = [...messages].reverse().find(m => m.sender === 'assistant' && m.id !== 'welcome')
+  const suggestions = !isTyping && latestAnswer?.actions?.length ? latestAnswer.actions : []
+
   if (isLanding) {
     return (
       <div className="h-full flex flex-col bg-slate-950 text-slate-200 font-sans select-none overflow-hidden">
@@ -611,6 +623,23 @@ export default function ChatbotSidebar({
                 <div className="flex items-center gap-2 text-xs text-slate-400 italic font-mono px-2 py-1">
                   <Sparkles className="w-4 h-4 animate-pulse text-blue-400" />
                   <span className="animate-pulse">Consulting fcri_features & reasoning…</span>
+                </div>
+              )}
+
+              {suggestions.length > 0 && onOpenSuggestions && (
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-blue-950/40 border border-blue-800/60">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-blue-200">Continue in the workspace</p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Opens {suggestions.length} window{suggestions.length === 1 ? '' : 's'}: {suggestions.map(a => a.label).join(' · ')}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => onOpenSuggestions(suggestions)}
+                    className="shrink-0 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    Open workspace →
+                  </button>
                 </div>
               )}
 

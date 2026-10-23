@@ -16,6 +16,7 @@ import {
   Table as TableIcon,
 } from 'lucide-react'
 import { GROUPS, featureLabel, type Row } from '../../features'
+import { ManualTag, editableColumns, isManual, openRowEditor, openValueEditor } from '../../editing'
 
 interface RawDataViewProps {
   rows: Row[]
@@ -172,7 +173,7 @@ export default function RawDataView({
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `supabase_2025_data_raw_${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `supabase_fcri_features_raw_${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -183,7 +184,7 @@ export default function RawDataView({
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `supabase_2025_data_raw_${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `supabase_fcri_features_raw_${new Date().toISOString().slice(0, 10)}.json`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -205,7 +206,7 @@ export default function RawDataView({
             </div>
             <div>
               <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 font-mono">
-                <span>2025_data</span>
+                <span>fcri_features</span>
                 <span className="text-[10px] px-1.5 py-0.2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded font-normal">
                   RAW REPO
                 </span>
@@ -283,6 +284,19 @@ export default function RawDataView({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              const like = filteredRows[0] ?? rows[0]
+              openRowEditor(null, selectedMaker !== 'ALL' && like
+                ? { maker: like.maker, model: selectedModel !== 'ALL' ? like.model : '', my: like.my, class: like.class }
+                : {}, like ? editableColumns(like) : [])
+            }}
+            className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg border border-blue-600 text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
+            title="Add a trim by hand"
+          >
+            + Add trim
+          </button>
+
           {/* Column Visibility Selector Trigger */}
           <button
             onClick={() => setShowColumnPicker(!showColumnPicker)}
@@ -370,7 +384,7 @@ export default function RawDataView({
                 #
               </th>
               <th className="p-2.5 font-mono text-[11px] font-bold text-slate-600 bg-slate-100 sticky left-12 z-20 border-r border-slate-200 w-16 text-center">
-                JSON
+                JSON / edit
               </th>
               {visibleColumns.map(col => {
                 const isSorted = sortKey === col
@@ -400,13 +414,21 @@ export default function RawDataView({
                     <td className="p-2 text-center text-slate-400 bg-slate-50 group-hover:bg-slate-100 sticky left-0 z-10 border-r border-slate-200">
                       {globalIndex}
                     </td>
-                    <td className="p-2 text-center bg-slate-50 group-hover:bg-slate-100 sticky left-12 z-10 border-r border-slate-200">
+                    <td className="p-2 text-center bg-slate-50 group-hover:bg-slate-100 sticky left-12 z-10 border-r border-slate-200 whitespace-nowrap">
                       <button
                         onClick={() => setInspectedRow(row)}
                         className="px-1.5 py-0.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded border border-slate-200 cursor-pointer transition-colors"
                         title="View Full JSON Object"
                       >
                         <Code2 className="w-3 h-3 inline" />
+                      </button>
+                      <button
+                        onClick={() => openRowEditor(row)}
+                        className="ml-1 px-1.5 py-0.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded border border-slate-200 cursor-pointer transition-colors"
+                        title="Edit this trim"
+                        aria-label={`Edit ${String(row.model ?? '')} ${String(row.trim ?? '')}`}
+                      >
+                        ✎
                       </button>
                     </td>
                     {visibleColumns.map(col => {
@@ -431,6 +453,7 @@ export default function RawDataView({
                               onOpenEvidence?.(row, col)
                             }
                           }}
+                          onDoubleClick={() => { if (editableColumns(row).includes(col)) openValueEditor(row, col) }}
                           className={`p-2 border-r border-slate-100 whitespace-nowrap max-w-xs truncate ${
                             isNull ? 'text-slate-400' : 'text-slate-800'
                           } ${
@@ -440,11 +463,12 @@ export default function RawDataView({
                               ? 'text-emerald-700 font-bold'
                               : ''
                           }`}
-                          title={displayVal}
+                          title={`${displayVal} · double-click to edit`}
                         >
                           {col === 'msrp' && !Number.isNaN(Number(val))
                             ? `$${Number(val).toLocaleString()}`
                             : displayVal}
+                          {isManual(row, col) && <ManualTag />}
                         </td>
                       )
                     })}

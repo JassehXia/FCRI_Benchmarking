@@ -337,7 +337,7 @@ export default function TitleBar({
                           Documentation
                         </div>
                         <div className="px-3 py-1.5 text-slate-300">
-                          Supabase 2025_data Benchmarking Workspace
+                          Supabase fcri_features Benchmarking Workspace
                         </div>
                         <div className="px-3 py-1 text-[11px] text-[#858585]">
                           Automotive Seating Insights v2.0
