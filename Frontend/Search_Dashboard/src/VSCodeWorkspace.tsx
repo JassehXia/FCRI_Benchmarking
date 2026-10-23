@@ -4,9 +4,8 @@ import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistr
 
 // Windows
 import DataTable from './DataTable'
-import GraphsPage from './GraphsPage'
 import GraphDashboard from './GraphDashboard'
-import GraphBuilderPage from './GraphBuilderPage'
+import GraphWorkspace from './GraphWorkspace'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
 import PriceTierAnalysis from './PriceTierAnalysis'
@@ -352,14 +351,9 @@ export default function VSCodeWorkspace() {
         )
       case 'builder':
         return (
-          <GraphsPage
+          <GraphDashboard
             key={compKey}
-            rows={rows}
-            initialXAxis={cfg.graphX ?? (cfg.graphCars?.length ? 'model' : 'maker')}
-            initialYAxis={cfg.graphY ?? 'msrp'}
-            initialChartKind={cfg.graphKind ?? 'bar'}
-            initialChartSort={cfg.graphSort ?? 'value-desc'}
-            initialCars={cfg.graphCars}
+            onOpen={id => setGraphView({ type: 'builder', id })}
           />
         )
       case 'table':
@@ -513,7 +507,7 @@ export default function VSCodeWorkspace() {
           {graphView?.type === 'dashboard' ? (
             <GraphDashboard onOpen={id => setGraphView({ type: 'builder', id })} />
           ) : graphView?.type === 'builder' ? (
-            <GraphBuilderPage sessionId={graphView.id} onDashboard={() => setGraphView({ type: 'dashboard' })} />
+            <GraphWorkspace sessionId={graphView.id} onDashboard={() => setGraphView({ type: 'dashboard' })} />
           ) : (
             /* Main Editor Panes Container */
             <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
