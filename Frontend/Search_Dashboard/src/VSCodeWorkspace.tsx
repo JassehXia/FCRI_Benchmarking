@@ -77,7 +77,6 @@ export default function VSCodeWorkspace() {
   // Global Filter State
   const [globalMaker, setGlobalMaker] = useState('')
   const [globalYear, setGlobalYear] = useState('')
-  const [graphView, setGraphView] = useState<{ type: 'dashboard' } | { type: 'builder'; id: number } | null>(null)
 
   // Fetch dataset rows from /api/features with automated retry
   useEffect(() => {
@@ -265,7 +264,6 @@ export default function VSCodeWorkspace() {
   }
 
   function goHome() {
-    setGraphView(null)
     closeAllWindows()
   }
 
@@ -310,6 +308,8 @@ export default function VSCodeWorkspace() {
             initialSegment={cfg.segment}
           />
         )
+      case 'graphdashboard':
+        return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', 1, false, { graphSessionId: id })} />
       case 'winloss':
         return (
           <WinLossBenchmark
@@ -351,6 +351,15 @@ export default function VSCodeWorkspace() {
           />
         )
       case 'builder':
+        if (cfg.graphSessionId) {
+          return (
+            <GraphBuilderPage
+              key={compKey}
+              sessionId={cfg.graphSessionId}
+              onDashboard={() => openWindow('graphdashboard', 1, false)}
+            />
+          )
+        }
         return (
           <GraphsPage
             key={compKey}
@@ -510,13 +519,8 @@ export default function VSCodeWorkspace() {
               </button>
             </div>
           )}
-          {graphView?.type === 'dashboard' ? (
-            <GraphDashboard onOpen={id => setGraphView({ type: 'builder', id })} />
-          ) : graphView?.type === 'builder' ? (
-            <GraphBuilderPage sessionId={graphView.id} onDashboard={() => setGraphView({ type: 'dashboard' })} />
-          ) : (
-            /* Main Editor Panes Container */
-            <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
+          {/* Main Editor Panes Container */}
+          <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
               {/* Pane 1 (Primary Editor) */}
               <EditorPane
                 paneNumber={1}
@@ -565,7 +569,7 @@ export default function VSCodeWorkspace() {
                       )
                     : undefined
                 }
-                onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
+                onOpenGraphDashboard={() => openWindow('graphdashboard', 1, false)}
               />
 
               {/* Pane 2 (Secondary Split Editor) */}
@@ -583,11 +587,10 @@ export default function VSCodeWorkspace() {
                   splitMode={splitMode}
                   setSplitMode={setSplitMode}
                   renderContent={renderWindowComponent}
-                  onOpenGraphDashboard={() => setGraphView({ type: 'dashboard' })}
+                  onOpenGraphDashboard={() => openWindow('graphdashboard', 2, false)}
                 />
               )}
             </div>
-          )}
 
           {/* 4. Bottom Panel Drawer (VS Code Terminal / Evidence Dock) */}
           <BottomPanel

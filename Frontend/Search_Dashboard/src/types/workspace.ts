@@ -8,6 +8,7 @@ export type WindowId =
   | 'table'
   | 'raw'
   | 'builder'
+  | 'graphdashboard'
   | 'verbatims'
 
 export interface WindowConfig {
@@ -25,6 +26,7 @@ export interface WindowConfig {
   graphKind?: 'bar' | 'line' | 'pie'
   graphSort?: 'alphabetical-asc' | 'alphabetical-desc' | 'value-asc' | 'value-desc'
   graphCars?: string[]
+  graphSessionId?: number
   // Data Table & Raw Data presets
   manufacturer?: string
   feature?: string
@@ -49,4 +51,3 @@ export type SplitMode = 'none' | 'horizontal' | 'vertical'
 export type ActivityId = 'chat' | 'filters' | 'explorer' | 'evidence'
 
 export type BottomPanelTab = 'evidence' | 'health' | 'terminal'
-

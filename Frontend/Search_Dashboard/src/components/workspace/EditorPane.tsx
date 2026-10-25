@@ -1,4 +1,4 @@
-import { Columns2, Rows2, Plus, X, Check, FileText, ArrowRight, Sparkles } from 'lucide-react'
+import { Columns2, Rows2, Plus, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
 import type { WindowId, SplitMode, WindowConfig } from '../../types/workspace'
 import { ALL_WINDOWS, PRESET_LAUNCH_CARDS } from './windowRegistry'
 import type { ReactNode } from 'react'
@@ -7,7 +7,7 @@ interface EditorPaneProps {
   paneNumber: 1 | 2
   openTabs: WindowId[]
   activeWindow: WindowId | null
-  setActiveWindow: (id: WindowId) => void
+  setActiveWindow: (id: WindowId | null) => void
   onCloseTab: (pane: 1 | 2, id: WindowId) => void
   onCloseAll: (pane: 1 | 2) => void
   onOpenWindow: (id: WindowId, pane?: 1 | 2, split?: boolean, config?: WindowConfig) => void
@@ -80,39 +80,15 @@ export default function EditorPane({
             <button
               onClick={e => {
                 e.stopPropagation()
-                setAddDropdownOpen(!addDropdownOpen)
+                setActiveWindow(null)
+                setAddDropdownOpen(false)
               }}
               className="px-2.5 py-1 text-xs text-slate-400 hover:text-white hover:bg-slate-900 cursor-pointer transition-colors"
-              title={`Open a Window in Pane ${paneNumber}`}
+              title="Open the welcome screen"
+              aria-label="Open the welcome screen"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
-            {addDropdownOpen && (
-              <div
-                onClick={e => e.stopPropagation()}
-                className="absolute top-full left-0 mt-1 w-56 bg-slate-950 border border-slate-800 rounded-lg shadow-2xl py-1 text-xs text-slate-200 z-50 animate-in fade-in select-none"
-              >
-                <div className="px-3 py-1.5 text-[10px] uppercase font-mono font-bold text-slate-500">
-                  Open Window in Pane {paneNumber}
-                </div>
-                {ALL_WINDOWS.map(win => {
-                  const { Icon } = win
-                  return (
-                    <button
-                      key={win.id}
-                      onClick={() => onOpenWindow(win.id, paneNumber, false, win.presetConfig)}
-                      className="w-full text-left px-3 py-1.5 hover:bg-slate-800 hover:text-white flex items-center justify-between cursor-pointer transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Icon className="w-3.5 h-3.5 text-blue-400" />
-                        <span>{win.title}</span>
-                      </span>
-                      {openTabs.includes(win.id) && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
           </div>
         </div>
 
