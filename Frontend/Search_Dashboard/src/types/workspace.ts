@@ -9,6 +9,7 @@ export type WindowId =
   | 'raw'
   | 'builder'
   | 'graphdashboard'
+  | 'database'
   | 'verbatims'
 
 export interface WindowConfig {

@@ -7,6 +7,7 @@ import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
 import GraphDashboard from './GraphDashboard'
 import GraphBuilderPage from './GraphBuilderPage'
+import DatabaseView from './DatabaseView'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
 import PriceTierAnalysis from './PriceTierAnalysis'
@@ -310,6 +311,8 @@ export default function VSCodeWorkspace() {
         )
       case 'graphdashboard':
         return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', 1, false, { graphSessionId: id })} />
+      case 'database':
+        return <DatabaseView key={compKey} rows={rows} onCreateSections={() => openWindow('graphdashboard', 1, false)} />
       case 'winloss':
         return (
           <WinLossBenchmark

@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, FileText, LineChart, MessageSquareQuote, Rows2, Table2, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, DollarSign, FileText, LineChart, MessageSquareQuote, Rows2, Sheet, Table2, Trophy } from 'lucide-react'
 import type { TabItem } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -78,6 +78,13 @@ export const ALL_WINDOWS: TabItem[] = [
     shortcut: 'Ctrl+9',
     description: 'Open, search, and manage saved graph sessions',
     badge: 'Saved Graphs',
+  },
+  {
+    id: 'database',
+    title: 'Database',
+    Icon: Sheet,
+    description: 'Spreadsheet of every collected record; create sections to build graphs',
+    badge: 'All Records',
   },
   {
     id: 'verbatims',

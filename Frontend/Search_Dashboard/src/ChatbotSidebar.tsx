@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { BarChart3, Bot, History, LineChart, Trophy, X, Sparkles } from 'lucide-react'
+import { BarChart3, Bot, Database, History, Trophy, X, Sparkles } from 'lucide-react'
 import type { WindowId, WindowConfig } from './types/workspace'
 import type { Row } from './features'
 import {
@@ -594,11 +594,11 @@ export default function ChatbotSidebar({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenWindow('graphdashboard')}
+                    onClick={() => onOpenWindow('database')}
                     className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-600/10 px-3 py-2 text-left text-xs text-rose-200 transition-colors hover:border-rose-400/60 hover:bg-rose-600/20"
                   >
-                    <LineChart className="h-4 w-4 shrink-0 text-rose-400" />
-                    <span>Build Charts &amp; Export Slides</span>
+                    <Database className="h-4 w-4 shrink-0 text-rose-400" />
+                    <span>Database</span>
                   </button>
                 </div>
               </div>
