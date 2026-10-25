@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Bot, History, Plus, X, Sparkles } from 'lucide-react'
+import { BarChart3, Bot, History, LineChart, Trophy, X, Sparkles } from 'lucide-react'
 import type { WindowId, WindowConfig } from './types/workspace'
 import type { Row } from './features'
 import {
@@ -38,17 +38,9 @@ export default function ChatbotSidebar({
   onRefreshData?: () => void
   isLanding?: boolean
 }) {
-  // 1. Persistent Session ID via localStorage
+  // Start each page load with a fresh chat session; saved sessions remain in History.
   const [sessionId, setSessionId] = useState<string>(() => {
-    try {
-      const stored = localStorage.getItem('fcri_active_chat_session')
-      if (stored) return stored
-      const newId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-      localStorage.setItem('fcri_active_chat_session', newId)
-      return newId
-    } catch {
-      return `sess_${Date.now()}`
-    }
+    return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
   })
 
   // 2. Saved Sessions Index
@@ -62,30 +54,13 @@ export default function ChatbotSidebar({
   })
 
   const [showHistoryView, setShowHistoryView] = useState(false)
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const stored = localStorage.getItem(`fcri_chat_msgs_${sessionId}`)
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed
-      }
-    } catch {}
-    return [DEFAULT_WELCOME_MSG]
-  })
+  const [messages, setMessages] = useState<ChatMessage[]>([DEFAULT_WELCOME_MSG])
   const [isTyping, setIsTyping] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const fcriRowCount = rows.filter(r => r.data_source === 'scraped').length || rows.length
 
-  // Save active session ID & sessions list to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem('fcri_active_chat_session', sessionId)
-    } catch {
-      // ignore
-    }
-  }, [sessionId])
-
+  // Save the history index locally so it remains available during the session.
   useEffect(() => {
     try {
       localStorage.setItem('fcri_chat_sessions_index', JSON.stringify(sessions))
@@ -132,19 +107,6 @@ export default function ChatbotSidebar({
         }
       } catch {
         // fallback
-      }
-
-      try {
-        const local = localStorage.getItem(`fcri_chat_msgs_${sessionId}`)
-        if (local && !cancelled) {
-          const parsed = JSON.parse(local)
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setMessages(parsed)
-            return
-          }
-        }
-      } catch {
-        // ignore
       }
 
       if (!cancelled) {
@@ -571,14 +533,6 @@ export default function ChatbotSidebar({
               )}
             </button>
 
-            <button
-              onClick={handleStartNewChat}
-              className="flex items-center gap-1.5 text-xs text-slate-300 hover:text-white cursor-pointer px-2.5 py-1 rounded-lg hover:bg-slate-900 border border-slate-800 transition-colors"
-              title="Start new chat session"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Chat</span>
-            </button>
           </div>
         </div>
 
@@ -613,6 +567,41 @@ export default function ChatbotSidebar({
                   <span className="animate-pulse">Consulting fcri_features & reasoning…</span>
                 </div>
               )}
+
+              <div className="pt-2" aria-label="Quick actions">
+                <div className="mb-2 text-[10px] uppercase tracking-wider text-slate-500 font-mono">Quick actions</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenWindow('insights', false, { maker: '', year: '2025' })}
+                    className="flex items-center gap-2 rounded-lg border border-blue-500/30 bg-blue-600/10 px-3 py-2 text-left text-xs text-blue-200 transition-colors hover:border-blue-400/60 hover:bg-blue-600/20"
+                  >
+                    <BarChart3 className="h-4 w-4 shrink-0 text-blue-400" />
+                    <span>Explore Macro Adoption</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenWindow('winloss', false, {
+                        targetModelPattern: 'cr-v',
+                        compModelPattern: 'rav4',
+                      })
+                    }
+                    className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-600/10 px-3 py-2 text-left text-xs text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-600/20"
+                  >
+                    <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span>Head-to-Head Benchmark</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenWindow('graphdashboard')}
+                    className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-600/10 px-3 py-2 text-left text-xs text-rose-200 transition-colors hover:border-rose-400/60 hover:bg-rose-600/20"
+                  >
+                    <LineChart className="h-4 w-4 shrink-0 text-rose-400" />
+                    <span>Build Charts &amp; Export Slides</span>
+                  </button>
+                </div>
+              </div>
 
               <div ref={messagesEndRef} />
             </div>
@@ -662,15 +651,6 @@ export default function ChatbotSidebar({
                 {sessions.length}
               </span>
             )}
-          </button>
-
-          <button
-            onClick={handleStartNewChat}
-            className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white cursor-pointer px-1.5 py-0.5 rounded hover:bg-slate-800 transition-colors"
-            title="Start new chat session"
-          >
-            <Plus className="w-3 h-3" />
-            <span>New</span>
           </button>
 
           {onClose && (

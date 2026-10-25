@@ -72,6 +72,14 @@ export const ALL_WINDOWS: TabItem[] = [
     },
   },
   {
+    id: 'graphdashboard',
+    title: 'Graph Gallery',
+    Icon: LineChart,
+    shortcut: 'Ctrl+9',
+    description: 'Open, search, and manage saved graph sessions',
+    badge: 'Saved Graphs',
+  },
+  {
     id: 'verbatims',
     title: 'Voice of Customer',
     Icon: MessageSquareQuote,
@@ -175,4 +183,3 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
 
 export const MENUS = ['File', 'View', 'Terminal', 'Help'] as const
 export type MenuName = typeof MENUS[number]
-
