@@ -533,6 +533,16 @@ export default function ChatbotSidebar({
               )}
             </button>
 
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors"
+                title="Close chat"
+                aria-label="Close chat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -587,7 +597,7 @@ export default function ChatbotSidebar({
                         compModelPattern: 'rav4',
                       })
                     }
-                    className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-600/10 px-3 py-2 text-left text-xs text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-600/20"
+                    className="theme-red-action flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-600/10 px-3 py-2 text-left text-xs text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-600/20"
                   >
                     <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
                     <span>Head-to-Head Benchmark</span>

@@ -75,6 +75,17 @@ export default function VSCodeWorkspace() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandSearch, setCommandSearch] = useState('')
 
+  // Full-screen chat shown when no tabs are open; its X closes it to the home screen
+  const [chatLandingOpen, setChatLandingOpen] = useState(true)
+
+  // "Copilot is still here" popup next to the chat button, shown after the chat closes itself
+  const [chatHint, setChatHint] = useState(false)
+  useEffect(() => {
+    if (!chatHint) return
+    const timer = setTimeout(() => setChatHint(false), 8000)
+    return () => clearTimeout(timer)
+  }, [chatHint])
+
   // Global Filter State
   const [globalMaker, setGlobalMaker] = useState('')
   const [globalYear, setGlobalYear] = useState('')
@@ -189,10 +200,12 @@ export default function VSCodeWorkspace() {
       setConfigVersions(prev => ({ ...prev, [windowId]: (prev[windowId] || 0) + 1 }))
     }
 
+    // Leaving the full-screen chat (e.g. from a menu): it closes rather than docking, and a hint points
+    // to where it lives. Leaving the home screen needs no hint, since the chat was not open.
     const hadNoTabs = openTabsPane1.length === 0 && openTabsPane2.length === 0
     if (hadNoTabs) {
-      setSidebarOpen(true)
       setActiveActivity('chat')
+      if (chatLandingOpen) setChatHint(true)
     }
 
     if (split) {
@@ -266,6 +279,18 @@ export default function VSCodeWorkspace() {
 
   function goHome() {
     closeAllWindows()
+  }
+
+  function closeChatLanding() {
+    setChatLandingOpen(false)
+    setChatHint(true)
+  }
+
+  // Picking an option in the chat opens it and closes the chat; the hint shows how to get back.
+  function openFromChat(windowId: WindowId, split?: boolean, config?: WindowConfig) {
+    openWindow(windowId, 1, split, config)
+    setSidebarOpen(false)
+    setChatHint(true)
   }
 
   function openAllWindows(pane: 1 | 2 = 1) {
@@ -409,7 +434,6 @@ export default function VSCodeWorkspace() {
         closeAllWindows={closeAllWindows}
         splitMode={splitMode}
         setSplitMode={setSplitMode}
-        sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         bottomPanelOpen={bottomPanelOpen}
         setBottomPanelOpen={setBottomPanelOpen}
@@ -434,6 +458,10 @@ export default function VSCodeWorkspace() {
           setSidebarOpen={setSidebarOpen}
           totalRows={rows.length}
           hasOpenTabs={hasOpenTabs}
+          chatLandingOpen={!hasOpenTabs && chatLandingOpen}
+          onShowChatLanding={() => setChatLandingOpen(true)}
+          showChatHint={chatHint}
+          onDismissChatHint={() => setChatHint(false)}
         />
 
         {/* Primary Side Bar (Collapsible, 340px) */}
@@ -442,10 +470,10 @@ export default function VSCodeWorkspace() {
             {activeActivity === 'chat' && (
               <ChatbotSidebar
                 rows={rows}
-                onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
+                onOpenWindow={openFromChat}
                 onApplyFilter={mk => {
                   if (mk) setGlobalMaker(mk)
-                  openWindow('table', 1)
+                  openFromChat('table')
                 }}
                 onClose={() => setSidebarOpen(false)}
                 workspaceContext={{
@@ -539,14 +567,14 @@ export default function VSCodeWorkspace() {
                 setSplitMode={setSplitMode}
                 renderContent={renderWindowComponent}
                 renderLanding={
-                  !hasOpenTabs
+                  !hasOpenTabs && chatLandingOpen
                     ? () => (
                         <ChatbotSidebar
                           rows={rows}
-                          onOpenWindow={(winId, split, config) => openWindow(winId, 1, split, config)}
+                          onOpenWindow={openFromChat}
                           onApplyFilter={mk => {
                             if (mk) setGlobalMaker(mk)
-                            openWindow('table', 1)
+                            openFromChat('table')
                           }}
                           workspaceContext={{
                             active_window: activeWindowPane1,
@@ -568,11 +596,11 @@ export default function VSCodeWorkspace() {
                           }}
                           onRefreshData={handleRefreshDb}
                           isLanding={true}
+                          onClose={closeChatLanding}
                         />
                       )
                     : undefined
                 }
-                onOpenGraphDashboard={() => openWindow('graphdashboard', 1, false)}
               />
 
               {/* Pane 2 (Secondary Split Editor) */}
@@ -590,7 +618,6 @@ export default function VSCodeWorkspace() {
                   splitMode={splitMode}
                   setSplitMode={setSplitMode}
                   renderContent={renderWindowComponent}
-                  onOpenGraphDashboard={() => openWindow('graphdashboard', 2, false)}
                 />
               )}
             </div>
