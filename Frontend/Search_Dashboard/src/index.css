@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;900&family=JetBrains+Mono:wght@400;500&display=swap');
 @import 'tailwindcss';
 
 @theme {
@@ -753,3 +753,383 @@ input, select, textarea {
   .home-brand-mark h1 { font-size: 52px; }
   .home-actions button { min-height: 58px; font-size: 15px; }
 }
+
+/* ---- Light theme ----
+   The workspace chrome is styled with Tailwind's dark slate palette. In light mode those palette
+   variables are remapped (slate to white backgrounds with gray and black, blue and rose accents to Honda red,
+   other accent hues to neutral grays). Tab views (.theme-view) get the original values
+   back, so they render exactly as in dark mode. The remap sits on body, not :root, so the
+   --fcri-* copies taken on :root keep the original values. */
+:root {
+  --fcri-slate-50: var(--color-slate-50);
+  --fcri-slate-100: var(--color-slate-100);
+  --fcri-slate-200: var(--color-slate-200);
+  --fcri-slate-300: var(--color-slate-300);
+  --fcri-slate-400: var(--color-slate-400);
+  --fcri-slate-500: var(--color-slate-500);
+  --fcri-slate-600: var(--color-slate-600);
+  --fcri-slate-700: var(--color-slate-700);
+  --fcri-slate-800: var(--color-slate-800);
+  --fcri-slate-900: var(--color-slate-900);
+  --fcri-slate-950: var(--color-slate-950);
+  --fcri-blue-50: var(--color-blue-50);
+  --fcri-blue-100: var(--color-blue-100);
+  --fcri-blue-200: var(--color-blue-200);
+  --fcri-blue-300: var(--color-blue-300);
+  --fcri-blue-400: var(--color-blue-400);
+  --fcri-blue-500: var(--color-blue-500);
+  --fcri-blue-600: var(--color-blue-600);
+  --fcri-blue-700: var(--color-blue-700);
+  --fcri-blue-800: var(--color-blue-800);
+  --fcri-blue-900: var(--color-blue-900);
+  --fcri-blue-950: var(--color-blue-950);
+  --fcri-rose-50: var(--color-rose-50);
+  --fcri-rose-100: var(--color-rose-100);
+  --fcri-rose-200: var(--color-rose-200);
+  --fcri-rose-300: var(--color-rose-300);
+  --fcri-rose-400: var(--color-rose-400);
+  --fcri-rose-500: var(--color-rose-500);
+  --fcri-rose-600: var(--color-rose-600);
+  --fcri-rose-700: var(--color-rose-700);
+  --fcri-rose-800: var(--color-rose-800);
+  --fcri-rose-900: var(--color-rose-900);
+  --fcri-rose-950: var(--color-rose-950);
+  --fcri-amber-50: var(--color-amber-50);
+  --fcri-amber-100: var(--color-amber-100);
+  --fcri-amber-200: var(--color-amber-200);
+  --fcri-amber-300: var(--color-amber-300);
+  --fcri-amber-400: var(--color-amber-400);
+  --fcri-amber-500: var(--color-amber-500);
+  --fcri-amber-600: var(--color-amber-600);
+  --fcri-amber-700: var(--color-amber-700);
+  --fcri-amber-800: var(--color-amber-800);
+  --fcri-amber-900: var(--color-amber-900);
+  --fcri-amber-950: var(--color-amber-950);
+  --fcri-emerald-50: var(--color-emerald-50);
+  --fcri-emerald-100: var(--color-emerald-100);
+  --fcri-emerald-200: var(--color-emerald-200);
+  --fcri-emerald-300: var(--color-emerald-300);
+  --fcri-emerald-400: var(--color-emerald-400);
+  --fcri-emerald-500: var(--color-emerald-500);
+  --fcri-emerald-600: var(--color-emerald-600);
+  --fcri-emerald-700: var(--color-emerald-700);
+  --fcri-emerald-800: var(--color-emerald-800);
+  --fcri-emerald-900: var(--color-emerald-900);
+  --fcri-emerald-950: var(--color-emerald-950);
+  --fcri-teal-50: var(--color-teal-50);
+  --fcri-teal-100: var(--color-teal-100);
+  --fcri-teal-200: var(--color-teal-200);
+  --fcri-teal-300: var(--color-teal-300);
+  --fcri-teal-400: var(--color-teal-400);
+  --fcri-teal-500: var(--color-teal-500);
+  --fcri-teal-600: var(--color-teal-600);
+  --fcri-teal-700: var(--color-teal-700);
+  --fcri-teal-800: var(--color-teal-800);
+  --fcri-teal-900: var(--color-teal-900);
+  --fcri-teal-950: var(--color-teal-950);
+  --fcri-purple-50: var(--color-purple-50);
+  --fcri-purple-100: var(--color-purple-100);
+  --fcri-purple-200: var(--color-purple-200);
+  --fcri-purple-300: var(--color-purple-300);
+  --fcri-purple-400: var(--color-purple-400);
+  --fcri-purple-500: var(--color-purple-500);
+  --fcri-purple-600: var(--color-purple-600);
+  --fcri-purple-700: var(--color-purple-700);
+  --fcri-purple-800: var(--color-purple-800);
+  --fcri-purple-900: var(--color-purple-900);
+  --fcri-purple-950: var(--color-purple-950);
+  --fcri-indigo-50: var(--color-indigo-50);
+  --fcri-indigo-100: var(--color-indigo-100);
+  --fcri-indigo-200: var(--color-indigo-200);
+  --fcri-indigo-300: var(--color-indigo-300);
+  --fcri-indigo-400: var(--color-indigo-400);
+  --fcri-indigo-500: var(--color-indigo-500);
+  --fcri-indigo-600: var(--color-indigo-600);
+  --fcri-indigo-700: var(--color-indigo-700);
+  --fcri-indigo-800: var(--color-indigo-800);
+  --fcri-indigo-900: var(--color-indigo-900);
+  --fcri-indigo-950: var(--color-indigo-950);
+  --fcri-sky-50: var(--color-sky-50);
+  --fcri-sky-100: var(--color-sky-100);
+  --fcri-sky-200: var(--color-sky-200);
+  --fcri-sky-300: var(--color-sky-300);
+  --fcri-sky-400: var(--color-sky-400);
+  --fcri-sky-500: var(--color-sky-500);
+  --fcri-sky-600: var(--color-sky-600);
+  --fcri-sky-700: var(--color-sky-700);
+  --fcri-sky-800: var(--color-sky-800);
+  --fcri-sky-900: var(--color-sky-900);
+  --fcri-sky-950: var(--color-sky-950);
+  --fcri-white: var(--color-white);
+}
+
+:root[data-theme="light"] body {
+  /* White backgrounds (950 chrome, 900 workbench), neutral gray borders, black text. */
+  --color-slate-50: #0a0a0a;
+  --color-slate-100: #111111;
+  --color-slate-200: #1f1f1f;
+  --color-slate-300: #333333;
+  --color-slate-400: #555555;
+  --color-slate-500: #6b6b6b;
+  --color-slate-600: #9a9a9a;
+  --color-slate-700: #d4d4d4;
+  --color-slate-800: #e5e5e5;
+  --color-slate-900: #ffffff;
+  --color-slate-950: #ffffff;
+  --color-white: #111111;
+
+  --color-blue-50: #4a140e;
+  --color-blue-100: #5c1a13;
+  --color-blue-200: #7a2118;
+  --color-blue-300: #94291d;
+  --color-blue-400: #b8362a;
+  --color-blue-500: #a83225;
+  --color-blue-600: #c0392b;
+  --color-blue-700: #962c21;
+  --color-blue-800: #f2c4be;
+  --color-blue-900: #fbe9e7;
+  --color-blue-950: #fdf4f3;
+
+  --color-rose-50: #4a140e;
+  --color-rose-100: #5c1a13;
+  --color-rose-200: #7a2118;
+  --color-rose-300: #94291d;
+  --color-rose-400: #b8362a;
+  --color-rose-500: #a83225;
+  --color-rose-600: #c0392b;
+  --color-rose-700: #962c21;
+  --color-rose-800: #f2c4be;
+  --color-rose-900: #fbe9e7;
+  --color-rose-950: #fdf4f3;
+
+  /* Other accent hues go neutral: black text, gray tints. */
+  --color-amber-50: #0a0a0a;
+  --color-amber-100: #111111;
+  --color-amber-200: #1f1f1f;
+  --color-amber-300: #333333;
+  --color-amber-400: #444444;
+  --color-amber-500: #555555;
+  --color-amber-600: #444444;
+  --color-amber-700: #333333;
+  --color-amber-800: #e5e5e5;
+  --color-amber-900: #f2f2f2;
+  --color-amber-950: #fafafa;
+  --color-emerald-50: #0a0a0a;
+  --color-emerald-100: #111111;
+  --color-emerald-200: #1f1f1f;
+  --color-emerald-300: #333333;
+  --color-emerald-400: #444444;
+  --color-emerald-500: #555555;
+  --color-emerald-600: #444444;
+  --color-emerald-700: #333333;
+  --color-emerald-800: #e5e5e5;
+  --color-emerald-900: #f2f2f2;
+  --color-emerald-950: #fafafa;
+  --color-teal-50: #0a0a0a;
+  --color-teal-100: #111111;
+  --color-teal-200: #1f1f1f;
+  --color-teal-300: #333333;
+  --color-teal-400: #444444;
+  --color-teal-500: #555555;
+  --color-teal-600: #444444;
+  --color-teal-700: #333333;
+  --color-teal-800: #e5e5e5;
+  --color-teal-900: #f2f2f2;
+  --color-teal-950: #fafafa;
+  --color-purple-50: #0a0a0a;
+  --color-purple-100: #111111;
+  --color-purple-200: #1f1f1f;
+  --color-purple-300: #333333;
+  --color-purple-400: #444444;
+  --color-purple-500: #555555;
+  --color-purple-600: #444444;
+  --color-purple-700: #333333;
+  --color-purple-800: #e5e5e5;
+  --color-purple-900: #f2f2f2;
+  --color-purple-950: #fafafa;
+  --color-indigo-50: #0a0a0a;
+  --color-indigo-100: #111111;
+  --color-indigo-200: #1f1f1f;
+  --color-indigo-300: #333333;
+  --color-indigo-400: #444444;
+  --color-indigo-500: #555555;
+  --color-indigo-600: #444444;
+  --color-indigo-700: #333333;
+  --color-indigo-800: #e5e5e5;
+  --color-indigo-900: #f2f2f2;
+  --color-indigo-950: #fafafa;
+  --color-sky-50: #0a0a0a;
+  --color-sky-100: #111111;
+  --color-sky-200: #1f1f1f;
+  --color-sky-300: #333333;
+  --color-sky-400: #444444;
+  --color-sky-500: #555555;
+  --color-sky-600: #444444;
+  --color-sky-700: #333333;
+  --color-sky-800: #e5e5e5;
+  --color-sky-900: #f2f2f2;
+  --color-sky-950: #fafafa;
+}
+
+/* White text stays white on solid accent buttons. */
+:root[data-theme="light"] :is(
+  [class~="bg-blue-500"], [class~="bg-blue-600"], [class~="bg-rose-600"], [class~="bg-rose-700"],
+  [class~="bg-amber-600"], [class~="bg-emerald-700"],
+  [class~="hover:bg-blue-500"]:hover, [class~="hover:bg-blue-600"]:hover, [class~="hover:bg-blue-700"]:hover,
+  [class~="hover:bg-rose-600"]:hover, [class~="hover:bg-amber-600"]:hover, [class~="hover:bg-emerald-600"]:hover
+) {
+  --color-white: #ffffff;
+}
+
+/* VS Code-style hard-coded menu colors. */
+:root[data-theme="light"] [class~="hover:bg-[#04395e]"]:hover { background-color: #fbe9e7; color: #7a2118; }
+:root[data-theme="light"] [class~="text-[#858585]"] { color: #6b6b6b; }
+:root[data-theme="light"] [class~="text-[#007acc]"] { color: #c0392b; }
+:root[data-theme="light"] [class~="text-[#cccccc]"] { color: #1f1f1f; }
+:root[data-theme="light"] [class~="border-[#3c3c3c]"] { border-color: #e5e5e5; }
+:root[data-theme="light"] [class~="border-[#454545]"] { border-color: #d4d4d4; }
+:root[data-theme="light"] [class~="bg-[#252526]"] { background-color: #ffffff; }
+
+/* With chrome and workbench both white, hovers get a light gray so they still show. */
+:root[data-theme="light"] :is([class~="hover:bg-slate-900"], [class~="hover:bg-slate-850"]):not(.theme-view *):hover { background-color: #f2f2f2; }
+
+/* Chat quick actions all share the Honda red (the amber one is re-tinted to match blue and rose). */
+:root[data-theme="light"] .theme-red-action {
+  --color-amber-300: #94291d;
+  --color-amber-200: #7a2118;
+  --color-amber-400: #b8362a;
+  --color-amber-500: #a83225;
+  --color-amber-600: #c0392b;
+}
+
+/* Red highlights: a thin Honda red rule under the title bar and on the active tab. */
+:root[data-theme="light"] .theme-titlebar { box-shadow: inset 0 -2px 0 #c0392b; }
+:root[data-theme="light"] .theme-active-tab { box-shadow: inset 0 2px 0 #c0392b; color: #111111; background-color: #fbe9e7; }
+
+/* Brand accents: blue in dark mode, Honda red in light mode (rules above). Applies to the
+   wordmark, the rule under the title bar, and the selected tab, which is tinted so it
+   stands apart from the other open tabs. */
+.theme-brand { color: #60a5fa; -webkit-text-stroke: 0.6px currentColor; }
+:root[data-theme="light"] .theme-brand { color: #e40521; }
+.theme-titlebar { box-shadow: inset 0 -2px 0 #3b82f6; }
+.theme-active-tab { background-color: rgba(59, 130, 246, 0.2); box-shadow: inset 0 2px 0 #3b82f6; }
+
+/* Tab views and white cards keep their own colors. */
+:root[data-theme="light"] :is(.theme-view, [class~="bg-white"]) {
+  --color-slate-50: var(--fcri-slate-50);
+  --color-slate-100: var(--fcri-slate-100);
+  --color-slate-200: var(--fcri-slate-200);
+  --color-slate-300: var(--fcri-slate-300);
+  --color-slate-400: var(--fcri-slate-400);
+  --color-slate-500: var(--fcri-slate-500);
+  --color-slate-600: var(--fcri-slate-600);
+  --color-slate-700: var(--fcri-slate-700);
+  --color-slate-800: var(--fcri-slate-800);
+  --color-slate-900: var(--fcri-slate-900);
+  --color-slate-950: var(--fcri-slate-950);
+  --color-blue-50: var(--fcri-blue-50);
+  --color-blue-100: var(--fcri-blue-100);
+  --color-blue-200: var(--fcri-blue-200);
+  --color-blue-300: var(--fcri-blue-300);
+  --color-blue-400: var(--fcri-blue-400);
+  --color-blue-500: var(--fcri-blue-500);
+  --color-blue-600: var(--fcri-blue-600);
+  --color-blue-700: var(--fcri-blue-700);
+  --color-blue-800: var(--fcri-blue-800);
+  --color-blue-900: var(--fcri-blue-900);
+  --color-blue-950: var(--fcri-blue-950);
+  --color-rose-50: var(--fcri-rose-50);
+  --color-rose-100: var(--fcri-rose-100);
+  --color-rose-200: var(--fcri-rose-200);
+  --color-rose-300: var(--fcri-rose-300);
+  --color-rose-400: var(--fcri-rose-400);
+  --color-rose-500: var(--fcri-rose-500);
+  --color-rose-600: var(--fcri-rose-600);
+  --color-rose-700: var(--fcri-rose-700);
+  --color-rose-800: var(--fcri-rose-800);
+  --color-rose-900: var(--fcri-rose-900);
+  --color-rose-950: var(--fcri-rose-950);
+  --color-amber-50: var(--fcri-amber-50);
+  --color-amber-100: var(--fcri-amber-100);
+  --color-amber-200: var(--fcri-amber-200);
+  --color-amber-300: var(--fcri-amber-300);
+  --color-amber-400: var(--fcri-amber-400);
+  --color-amber-500: var(--fcri-amber-500);
+  --color-amber-600: var(--fcri-amber-600);
+  --color-amber-700: var(--fcri-amber-700);
+  --color-amber-800: var(--fcri-amber-800);
+  --color-amber-900: var(--fcri-amber-900);
+  --color-amber-950: var(--fcri-amber-950);
+  --color-emerald-50: var(--fcri-emerald-50);
+  --color-emerald-100: var(--fcri-emerald-100);
+  --color-emerald-200: var(--fcri-emerald-200);
+  --color-emerald-300: var(--fcri-emerald-300);
+  --color-emerald-400: var(--fcri-emerald-400);
+  --color-emerald-500: var(--fcri-emerald-500);
+  --color-emerald-600: var(--fcri-emerald-600);
+  --color-emerald-700: var(--fcri-emerald-700);
+  --color-emerald-800: var(--fcri-emerald-800);
+  --color-emerald-900: var(--fcri-emerald-900);
+  --color-emerald-950: var(--fcri-emerald-950);
+  --color-teal-50: var(--fcri-teal-50);
+  --color-teal-100: var(--fcri-teal-100);
+  --color-teal-200: var(--fcri-teal-200);
+  --color-teal-300: var(--fcri-teal-300);
+  --color-teal-400: var(--fcri-teal-400);
+  --color-teal-500: var(--fcri-teal-500);
+  --color-teal-600: var(--fcri-teal-600);
+  --color-teal-700: var(--fcri-teal-700);
+  --color-teal-800: var(--fcri-teal-800);
+  --color-teal-900: var(--fcri-teal-900);
+  --color-teal-950: var(--fcri-teal-950);
+  --color-purple-50: var(--fcri-purple-50);
+  --color-purple-100: var(--fcri-purple-100);
+  --color-purple-200: var(--fcri-purple-200);
+  --color-purple-300: var(--fcri-purple-300);
+  --color-purple-400: var(--fcri-purple-400);
+  --color-purple-500: var(--fcri-purple-500);
+  --color-purple-600: var(--fcri-purple-600);
+  --color-purple-700: var(--fcri-purple-700);
+  --color-purple-800: var(--fcri-purple-800);
+  --color-purple-900: var(--fcri-purple-900);
+  --color-purple-950: var(--fcri-purple-950);
+  --color-indigo-50: var(--fcri-indigo-50);
+  --color-indigo-100: var(--fcri-indigo-100);
+  --color-indigo-200: var(--fcri-indigo-200);
+  --color-indigo-300: var(--fcri-indigo-300);
+  --color-indigo-400: var(--fcri-indigo-400);
+  --color-indigo-500: var(--fcri-indigo-500);
+  --color-indigo-600: var(--fcri-indigo-600);
+  --color-indigo-700: var(--fcri-indigo-700);
+  --color-indigo-800: var(--fcri-indigo-800);
+  --color-indigo-900: var(--fcri-indigo-900);
+  --color-indigo-950: var(--fcri-indigo-950);
+  --color-sky-50: var(--fcri-sky-50);
+  --color-sky-100: var(--fcri-sky-100);
+  --color-sky-200: var(--fcri-sky-200);
+  --color-sky-300: var(--fcri-sky-300);
+  --color-sky-400: var(--fcri-sky-400);
+  --color-sky-500: var(--fcri-sky-500);
+  --color-sky-600: var(--fcri-sky-600);
+  --color-sky-700: var(--fcri-sky-700);
+  --color-sky-800: var(--fcri-sky-800);
+  --color-sky-900: var(--fcri-sky-900);
+  --color-sky-950: var(--fcri-sky-950);
+  --color-white: var(--fcri-white);
+}
+
+/* Home screen cards: filled gradients with white text. Blue family in dark mode, Honda red,
+   ember and charcoal in light mode. --color-white is pinned so text-white/bg-white/* stay white. */
+.home-card {
+  --color-white: #ffffff;
+  background: linear-gradient(135deg, var(--hc-from), var(--hc-to));
+  box-shadow: 0 10px 24px -12px var(--hc-glow);
+}
+.home-card:hover { box-shadow: 0 18px 36px -14px var(--hc-glow); }
+.home-card:focus-visible { outline: 2px solid var(--hc-from); outline-offset: 3px; }
+.home-card-insights { --hc-from: #2563eb; --hc-to: #1e3a8a; --hc-glow: rgba(37, 99, 235, 0.6); }
+.home-card-wins { --hc-from: #0ea5e9; --hc-to: #1d4ed8; --hc-glow: rgba(14, 165, 233, 0.55); }
+.home-card-database { --hc-from: #334155; --hc-to: #0f172a; --hc-glow: rgba(15, 23, 42, 0.8); }
+:root[data-theme="light"] .home-card-insights { --hc-from: #d6402f; --hc-to: #8e2a20; --hc-glow: rgba(192, 57, 43, 0.45); }
+:root[data-theme="light"] .home-card-wins { --hc-from: #ef6a3a; --hc-to: #c0392b; --hc-glow: rgba(239, 106, 58, 0.45); }
+:root[data-theme="light"] .home-card-database { --hc-from: #3a3a3a; --hc-to: #111111; --hc-glow: rgba(17, 17, 17, 0.4); }

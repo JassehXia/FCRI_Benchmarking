@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   FileCode,
   FolderCode,
   Search,
@@ -23,6 +22,7 @@ import type { RefObject } from 'react'
 import type { WindowId, SplitMode, ActivityId } from '../../types/workspace'
 import { ALL_WINDOWS, MENUS, type MenuName } from './windowRegistry'
 import SlidesPanel from '../../SlidesPanel'
+import ThemeToggle from '../../ThemeToggle'
 
 interface TitleBarProps {
   activeMenu: MenuName | null
@@ -34,7 +34,6 @@ interface TitleBarProps {
   closeAllWindows: (pane?: 1 | 2) => void
   splitMode: SplitMode
   setSplitMode: (mode: SplitMode) => void
-  sidebarOpen: boolean
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void
   bottomPanelOpen: boolean
   setBottomPanelOpen: (open: boolean | ((prev: boolean) => boolean)) => void
@@ -59,7 +58,6 @@ export default function TitleBar({
   closeAllWindows,
   splitMode,
   setSplitMode,
-  sidebarOpen,
   setSidebarOpen,
   bottomPanelOpen,
   setBottomPanelOpen,
@@ -74,7 +72,7 @@ export default function TitleBar({
   onHome,
 }: TitleBarProps) {
   return (
-    <header className="h-9 bg-slate-950 text-slate-300 flex items-center justify-between px-3 text-xs select-none border-b border-slate-800 shrink-0 z-30">
+    <header className="theme-titlebar h-9 bg-slate-950 text-slate-300 flex items-center justify-between px-3 text-xs select-none border-b border-slate-800 shrink-0 z-30">
       {/* App Branding & Menu Bar */}
       <div className="flex items-center gap-3">
         <button
@@ -83,9 +81,9 @@ export default function TitleBar({
           aria-label="Go to FCRI Benchmarking Studio home"
           className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-slate-900 cursor-pointer"
         >
-          <div className="p-1 bg-blue-600/20 text-blue-400 rounded border border-blue-500/30">
-            <BarChart3 className="w-3.5 h-3.5" />
-          </div>
+          {/* Typed Honda wordmark until the real logo asset is added */}
+          <span className="font-black italic tracking-[0.14em] text-[15px] theme-brand">HONDA</span>
+          <span className="h-4 w-px bg-slate-700" aria-hidden="true" />
           <span className="font-bold text-white tracking-wide text-xs">FCRI Benchmarking Studio</span>
         </button>
 
@@ -363,16 +361,8 @@ export default function TitleBar({
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 text-slate-400">
+        <ThemeToggle />
         <SlidesPanel />
-        <button
-          onClick={() => setSidebarOpen(prev => !prev)}
-          className={`p-1.5 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors ${
-            sidebarOpen ? 'text-blue-400 bg-blue-500/10' : ''
-          }`}
-          title="Toggle Side Bar (Ctrl+B)"
-        >
-          <PanelLeft className="w-4 h-4" />
-        </button>
         <button
           onClick={() => setBottomPanelOpen(prev => !prev)}
           className={`p-1.5 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors ${

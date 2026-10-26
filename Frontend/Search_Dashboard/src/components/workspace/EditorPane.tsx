@@ -1,4 +1,4 @@
-import { Columns2, Rows2, Plus, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
+import { BarChart3, Columns2, Database, Rows2, Plus, Trophy, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
 import type { WindowId, SplitMode, WindowConfig } from '../../types/workspace'
 import { ALL_WINDOWS, PRESET_LAUNCH_CARDS } from './windowRegistry'
 import type { ReactNode } from 'react'
@@ -17,7 +17,6 @@ interface EditorPaneProps {
   setSplitMode: (mode: SplitMode) => void
   renderContent: (windowId: WindowId | null) => ReactNode
   renderLanding?: () => ReactNode
-  onOpenGraphDashboard: () => void
 }
 
 export default function EditorPane({
@@ -34,7 +33,6 @@ export default function EditorPane({
   setSplitMode,
   renderContent,
   renderLanding,
-  onOpenGraphDashboard,
 }: EditorPaneProps) {
   return (
     <div
@@ -42,8 +40,8 @@ export default function EditorPane({
         paneNumber === 1 && splitMode !== 'none' ? 'border-r border-slate-800' : ''
       }`}
     >
-      {/* Tab Header Bar */}
-      <div className="h-9 bg-slate-950 flex items-center justify-between border-b border-slate-800 overflow-x-auto shrink-0 select-none">
+      {/* Tab Header Bar (hidden on the chat landing, which is its own screen, not a tab, and when no tabs are open) */}
+      {!renderLanding && openTabs.length > 0 && <div className="h-9 bg-slate-950 flex items-center justify-between border-b border-slate-800 overflow-x-auto shrink-0 select-none">
         <div className="flex items-center h-full">
           {openTabs.map(tabId => {
             const win = ALL_WINDOWS.find(w => w.id === tabId)
@@ -55,7 +53,7 @@ export default function EditorPane({
                 onClick={() => setActiveWindow(tabId)}
                 className={`h-full px-3 flex items-center gap-2 border-r border-slate-800 cursor-pointer text-xs relative group transition-colors ${
                   active
-                    ? 'bg-slate-900 text-white font-medium'
+                    ? 'theme-active-tab bg-slate-900 text-white font-medium'
                     : 'bg-slate-950 text-slate-400 hover:bg-slate-900 hover:text-slate-200'
                 }`}
               >
@@ -128,10 +126,10 @@ export default function EditorPane({
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Pane Content Viewport */}
-      <div className={`flex-1 overflow-y-auto ${activeWindow ? 'bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
+      <div className={`flex-1 overflow-y-auto ${activeWindow ? 'theme-view bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
         {activeWindow ? (
           renderContent(activeWindow)
         ) : renderLanding ? (
@@ -143,106 +141,49 @@ export default function EditorPane({
               {/* Header / Intro */}
               <div className="text-center space-y-2">
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                  Welcome! Follow the 3-Step Analysis Journey
+                  Explore the FCRI benchmark data
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
-                  New to the studio? The UI is structured into three continuous stages—from high-level macro adoption to head-to-head competitive engineering, right down to PowerPoint reporting.
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Pick a view below, or ask the Copilot anything.
                 </p>
               </div>
 
-              {/* 3 Step Interactive Workflow Cards */}
+              {/* Main Workflow Cards (the same three options as the chat's quick actions) */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Step 1 */}
-                <div
-                  onClick={() => onOpenWindow('insights', paneNumber)}
-                  className="bg-slate-900/90 border border-slate-800 hover:border-blue-500/50 rounded-xl p-4.5 cursor-pointer transition-all hover:shadow-xl hover:shadow-blue-500/5 group flex flex-col justify-between"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="w-7 h-7 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 flex items-center justify-center font-bold text-xs font-mono">
-                        01
+                {(
+                  [
+                    { id: 'insights', title: 'Insights', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
+                    { id: 'winloss', title: 'Wins and Losses', label: 'Comparisons', Icon: Trophy, tone: 'home-card-wins', config: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' } },
+                    { id: 'database', title: 'Database', label: 'All Records', Icon: Database, tone: 'home-card-database', config: undefined },
+                  ] satisfies { id: WindowId; title: string; label: string; Icon: typeof BarChart3; tone: string; config?: WindowConfig }[]
+                ).map(({ id, title, label, Icon, tone, config }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onOpenWindow(id, paneNumber, false, config)}
+                    className={`home-card ${tone} group relative overflow-hidden rounded-2xl p-5 min-h-40 text-left flex flex-col justify-between cursor-pointer transition-all duration-200 hover:-translate-y-1`}
+                  >
+                    {/* Oversized faint icon for texture */}
+                    <Icon
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white/10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
+                    />
+                    <div className="relative flex items-center justify-between">
+                      <span className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
+                        <Icon className="w-5 h-5 text-white" />
                       </span>
-                      <span className="text-[10px] uppercase font-mono tracking-wider text-slate-500 group-hover:text-blue-400 transition-colors">
-                        Step 1 · Macro View
-                      </span>
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-white group-hover:text-blue-300 transition-colors">
-                        Explore Macro Adoption
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        Identify market-wide penetration trends (e.g., lumbar, ventilation, 2nd-row ottoman) across 700+ trims.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-medium text-blue-400 group-hover:text-blue-300">
-                    <span>Open Executive Overview</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </div>
-
-                {/* Step 2 */}
-                <div
-                  onClick={() =>
-                    onOpenWindow('winloss', paneNumber, false, {
-                      targetModelPattern: 'cr-v',
-                      compModelPattern: 'rav4',
-                    })
-                  }
-                  className="bg-slate-900/90 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4.5 cursor-pointer transition-all hover:shadow-xl hover:shadow-amber-500/5 group flex flex-col justify-between"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="w-7 h-7 rounded-lg bg-amber-600/20 text-amber-400 border border-amber-500/30 flex items-center justify-center font-bold text-xs font-mono">
-                        02
-                      </span>
-                      <span className="text-[10px] uppercase font-mono tracking-wider text-slate-500 group-hover:text-amber-400 transition-colors">
-                        Step 2 · Compare Trims
+                      <span className="text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded-full bg-white/15 text-white/90">
+                        {label}
                       </span>
                     </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-white group-hover:text-amber-300 transition-colors">
-                        Head-to-Head Benchmark
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        Score CR-V Sport Touring directly against RAV4 Limited across 22 seating features and price tiers.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-medium text-amber-400 group-hover:text-amber-300">
-                    <span>Run CR-V vs RAV4 Audit</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </div>
-
-                {/* Step 3 */}
-                <div
-                  onClick={onOpenGraphDashboard}
-                  className="bg-slate-900/90 border border-slate-800 hover:border-rose-500/50 rounded-xl p-4.5 cursor-pointer transition-all hover:shadow-xl hover:shadow-rose-500/5 group flex flex-col justify-between"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="w-7 h-7 rounded-lg bg-rose-600/20 text-rose-400 border border-rose-500/30 flex items-center justify-center font-bold text-xs font-mono">
-                        03
-                      </span>
-                      <span className="text-[10px] uppercase font-mono tracking-wider text-slate-500 group-hover:text-rose-400 transition-colors">
-                        Step 3 · Export Deck
+                    <div className="relative flex items-end justify-between gap-2">
+                      <h3 className="text-lg font-bold tracking-tight text-white">{title}</h3>
+                      <span className="w-8 h-8 shrink-0 rounded-full bg-white/20 flex items-center justify-center transition-all group-hover:bg-white/30 group-hover:translate-x-0.5">
+                        <ArrowRight className="w-4 h-4 text-white" />
                       </span>
                     </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-white group-hover:text-rose-300 transition-colors">
-                        Build Charts & Export Slides
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        Build custom bar/line charts, click <span className="text-rose-400 font-semibold">+ Save to slides</span>, and export a native PowerPoint deck.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-medium text-rose-400 group-hover:text-rose-300">
-                    <span>Open Graph Studio</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </div>
+                  </button>
+                ))}
               </div>
 
               {/* Direct Window Jump Grid */}

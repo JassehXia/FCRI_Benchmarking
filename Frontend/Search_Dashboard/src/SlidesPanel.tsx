@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { clearSlides, exportDeck, moveSlide, removeSlide, useSlides, type Slide } from './slides'
+import { useTheme } from './theme'
 
 const RED = '#c0392b'
 const kind = (s: Slide) => s.chart ? `${s.chart.type} chart` : s.table ? 'table' : 'picture'
@@ -7,14 +9,31 @@ const kind = (s: Slide) => s.chart ? `${s.chart.type} chart` : s.table ? 'table'
 /** Nav button + drawer: the saved slides, in deck order, and the one PowerPoint export for all of them. */
 export default function SlidesPanel() {
   const slides = useSlides()
+  const light = useTheme() === 'light'
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('Seat benchmarking')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const ref = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLDivElement>(null)
+  // The drawer is rendered on <body>, anchored under the button, so no workspace pane can cover it.
+  const [anchor, setAnchor] = useState({ top: 0, right: 0 })
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (r) setAnchor({ top: r.bottom + 8, right: Math.max(16, window.innerWidth - r.right) })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !drawerRef.current?.contains(t)) setOpen(false)
+    }
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', escape)
@@ -32,7 +51,11 @@ export default function SlidesPanel() {
   return <div ref={ref} className="relative">
     <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
       className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer whitespace-nowrap transition-all border shadow-xs"
-      style={{
+      style={light ? {
+        background: '#ffffff',
+        borderColor: slides.length ? 'rgba(192, 57, 43, 0.45)' : '#d4d4d4',
+        color: slides.length ? RED : '#333333'
+      } : {
         background: 'rgba(15, 23, 42, 0.75)',
         backdropFilter: 'blur(12px)',
         borderColor: slides.length ? 'rgba(239, 68, 68, 0.4)' : 'rgba(255, 255, 255, 0.12)',
@@ -40,15 +63,27 @@ export default function SlidesPanel() {
       }}>
       <span className="tracking-wide">Slides</span>
       <span className="rounded-full px-1.5 text-[10px] font-mono font-bold"
-        style={{
+        style={light ? {
+          background: slides.length ? 'rgba(192, 57, 43, 0.12)' : '#f2f2f2',
+          color: slides.length ? RED : '#6b6b6b'
+        } : {
           background: slides.length ? 'rgba(239, 68, 68, 0.25)' : 'rgba(255, 255, 255, 0.1)',
           color: slides.length ? '#fca5a5' : '#94a3b8'
         }}>
         {slides.length}
       </span>
     </button>
-    {open && <div role="dialog" aria-label="Saved slides" className="absolute right-0 top-full mt-2 w-[min(420px,calc(100vw-32px))] max-h-[75vh] overflow-auto rounded-xl p-4 shadow-2xl z-50 animate-in fade-in"
-      style={{
+    {open && createPortal(<div ref={drawerRef} role="dialog" aria-label="Saved slides" className="fixed w-[min(420px,calc(100vw-32px))] max-h-[75vh] overflow-auto rounded-xl p-4 shadow-2xl z-[1000] animate-in fade-in"
+      style={light ? {
+        top: anchor.top,
+        right: anchor.right,
+        background: '#ffffff',
+        border: '1px solid #e5e5e5',
+        boxShadow: '0 20px 40px -15px rgba(0, 0, 0, 0.2)',
+        color: '#1f1f1f'
+      } : {
+        top: anchor.top,
+        right: anchor.right,
         background: 'rgba(10, 15, 29, 0.92)',
         backdropFilter: 'blur(16px)',
         border: '1px solid rgba(255, 255, 255, 0.12)',
@@ -77,13 +112,13 @@ export default function SlidesPanel() {
           <input value={name} onChange={e => setName(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500/50" />
         </label>
         <button type="button" disabled={busy} onClick={run} className="mt-3 w-full rounded-lg px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 transition-all shadow-md"
-          style={{ background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)' }}>
+          style={{ background: light ? RED : 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)', color: '#fff' }}>
           {busy ? 'Building PowerPoint…' : `Export PowerPoint (.pptx) — ${slides.length} slide${slides.length === 1 ? '' : 's'}`}
         </button>
         <p className="mt-2 text-[10px] text-slate-500 text-center font-mono">16:9 Widescreen · Native editable charts & tables</p>
       </>}
       {error && <p role="alert" className="mt-2 text-xs text-rose-400 font-mono">{error}</p>}
-    </div>}
+    </div>, document.body)}
   </div>
 }
 

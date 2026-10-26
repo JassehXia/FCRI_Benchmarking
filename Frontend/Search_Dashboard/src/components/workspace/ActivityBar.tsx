@@ -1,4 +1,5 @@
 import { Bot, FolderCode, SlidersHorizontal, FileSearch, PanelLeft } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import type { ActivityId } from '../../types/workspace'
 
 interface ActivityBarProps {
@@ -8,6 +9,10 @@ interface ActivityBarProps {
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void
   totalRows?: number
   hasOpenTabs?: boolean
+  chatLandingOpen?: boolean
+  onShowChatLanding?: () => void
+  showChatHint?: boolean
+  onDismissChatHint?: () => void
 }
 
 export default function ActivityBar({
@@ -17,11 +22,28 @@ export default function ActivityBar({
   setSidebarOpen,
   totalRows,
   hasOpenTabs,
+  chatLandingOpen,
+  onShowChatLanding,
+  showChatHint,
+  onDismissChatHint,
 }: ActivityBarProps) {
+  // The hint closes on its X or on any click elsewhere on the screen.
+  const hintRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!showChatHint) return
+    const dismiss = (e: MouseEvent) => {
+      if (!hintRef.current?.contains(e.target as Node)) onDismissChatHint?.()
+    }
+    document.addEventListener('mousedown', dismiss)
+    return () => document.removeEventListener('mousedown', dismiss)
+  }, [showChatHint, onDismissChatHint])
+
   function handleSelect(id: ActivityId) {
+    if (id === 'chat') onDismissChatHint?.()
     if (!hasOpenTabs && id === 'chat') {
       setActiveActivity('chat')
       setSidebarOpen(false)
+      onShowChatLanding?.()
       return
     }
     if (activeActivity === id && sidebarOpen) {
@@ -49,17 +71,42 @@ export default function ActivityBar({
         <div className="w-6 h-px bg-slate-800 my-1" />
 
         {/* AI Copilot Chat */}
-        <button
-          onClick={() => handleSelect('chat')}
-          className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
-            (!hasOpenTabs && activeActivity === 'chat') || (activeActivity === 'chat' && sidebarOpen)
-              ? 'text-blue-400 bg-blue-500/15'
-              : 'text-slate-400'
-          }`}
-          title="Automotive Benchmark AI Copilot"
-        >
-          <Bot className="w-4 h-4" />
-        </button>
+        <div ref={hintRef} className="relative">
+          <button
+            onClick={() => handleSelect('chat')}
+            className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
+              chatLandingOpen || (activeActivity === 'chat' && sidebarOpen)
+                ? 'text-blue-400 bg-blue-500/15'
+                : showChatHint
+                ? 'text-blue-400 ring-2 ring-blue-500/60'
+                : 'text-slate-400'
+            }`}
+            title="Automotive Benchmark AI Copilot"
+          >
+            <Bot className="w-4 h-4" />
+          </button>
+
+          {/* Reminder after the chat closes itself: it is still one click away */}
+          {showChatHint && (
+            <div
+              role="status"
+              className="absolute left-full top-1/2 -translate-y-1/2 ml-3 z-50 flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 pl-3 pr-1.5 py-1.5 text-xs text-white shadow-lg animate-in fade-in"
+            >
+              <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-3 w-3 rotate-45 bg-blue-600" aria-hidden="true" />
+              <button type="button" onClick={() => handleSelect('chat')} className="relative cursor-pointer font-medium">
+                Copilot is still here. Click to chat
+              </button>
+              <button
+                type="button"
+                onClick={onDismissChatHint}
+                aria-label="Dismiss"
+                className="relative rounded px-1 text-white/80 hover:text-white cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Workspace Windows Explorer */}
         <button
