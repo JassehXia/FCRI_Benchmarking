@@ -32,7 +32,7 @@ MEANINGS = {
 }
 
 
-async def fake_rows(lines, vehicle):
+async def fake_rows(lines, vehicle, currency='USD'):
     return {i: {'package': None, 'values': MEANINGS[text]} for i, text in lines.items()}
 
 

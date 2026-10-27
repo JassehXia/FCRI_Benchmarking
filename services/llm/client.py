@@ -4,9 +4,23 @@ import os
 import logging
 import time
 from dotenv import load_dotenv
-from openai import OpenAI, BadRequestError, InternalServerError
+from openai import OpenAI, APIConnectionError, BadRequestError, InternalServerError
 
 load_dotenv()
+
+
+def create(client, **request):
+    """One chat completion, retried once on a gateway 5xx or a dropped connection (both transient)
+    instead of losing the whole run. Each attempt counts against the call ceiling."""
+    from services.llm.tracker import reserve_call
+    reserve_call()
+    try:
+        return client.chat.completions.create(**request)
+    except (InternalServerError, APIConnectionError) as exc:
+        logging.getLogger(__name__).warning('Gateway call failed (%s); retrying once.', type(exc).__name__)
+        time.sleep(5)
+        reserve_call()
+        return client.chat.completions.create(**request)
 
 
 def settings():
@@ -41,15 +55,7 @@ def extract(prompt, schema, timeout=60):
         request.pop('response_format')
     from services.llm.tracker import reserve_call
     try:
-        reserve_call()
-        try:
-            response = client.chat.completions.create(**request)
-        except InternalServerError:
-            # A gateway 502/503 is transient; one retry instead of losing the whole run.
-            logging.getLogger(__name__).warning('Gateway server error; retrying once.')
-            time.sleep(5)
-            reserve_call()
-            response = client.chat.completions.create(**request)
+        response = create(client, **request)
     except BadRequestError as exc:
         message = str(exc).lower()
         if not ('tool_choice' in message and 'not supported' in message):

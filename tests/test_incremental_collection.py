@@ -47,11 +47,12 @@ class ReuseTests(unittest.IsolatedAsyncioTestCase):
         c.sources.clear()
         history = {'id': 2, 'raw_text_payload': {'request': REQUEST, 'sources': {},
                   'configurations': [{'trim': 'LE FWD', 'configuration': 'FWD', 'pt': 'FHEV'}]}}
-        row = {'trim': 'LE FWD', 'pt': 'FHEV', 'staging_id': 2, 'dr_slide': 'MAN',
+        row = {'model': 'Camry', 'trim': 'LE FWD', 'pt': 'FHEV', 'staging_id': 2, 'dr_slide': 'MAN',
                'provenance': {'dr_slide': {'quote': 'Manual seat'}}}
         client = MagicMock()
-        client.table.return_value.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = [history]
-        client.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value.execute.return_value.data = [row]
+        client.table.return_value.select.return_value.ilike.return_value.order.return_value.limit.return_value.execute.return_value.data = [history]
+        (client.table.return_value.select.return_value.eq.return_value.ilike.return_value.eq.return_value.eq.return_value
+         .execute.return_value.data) = [row]
         with patch('services.agent.seat_pipeline.supabase', client):
             await c.load_existing()
         self.assertEqual(c.previous[('LE FWD', 'FHEV')]['dr_slide'], 'MAN')
@@ -358,7 +359,7 @@ class PruneHistoryTests(unittest.TestCase):
         client = MagicMock()
         calls = []
         client.table.side_effect = lambda name: calls.append(name) or client
-        for method in ('update', 'delete', 'eq', 'in_'):
+        for method in ('update', 'delete', 'eq', 'ilike', 'in_'):
             getattr(client, method).return_value = client
         with patch('services.agent.seat_pipeline.supabase', client):
             c.prune_history()
@@ -437,7 +438,7 @@ class LineupFactTests(unittest.IsolatedAsyncioTestCase):
     async def apply(self, c, fact_trims, field, kind):
         from schemas.evidence import Facts
         c.sources['s1'] = {'url': 'https://example.com', 'kind': kind, 'title': '', 'text': f'2026 {fact_trims} {field}', 'grids': [], 'retrieved_at': ''}
-        fact = {'field': field, 'value': 'YES', 'availability': 'optional', 'package': '', 'quote': 'available heated rear seats',
+        fact = {'field': field, 'value': 'O', 'availability': 'optional', 'package': '', 'quote': 'available heated rear seats',
                 'trims': fact_trims, 'source_id': 's1'}
         with patch('services.agent.seat_pipeline.extract_facts', AsyncMock(return_value=Facts.model_validate({'facts': [fact]}).facts)):
             await c.apply_facts({'s1': {**c.sources['s1'], 'excerpt': ''}}, [field])

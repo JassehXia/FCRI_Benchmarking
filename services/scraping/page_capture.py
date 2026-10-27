@@ -8,6 +8,8 @@ import json
 import re
 from datetime import datetime, timezone
 
+from services.interpretation.locales import extend, words, words_by_code
+
 CAPTURE_JS = r'''() => {
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const CELL = 'th,td,[role="cell"],[role="gridcell"],[role="rowheader"],[role="columnheader"]';
@@ -69,16 +71,20 @@ CAPTURE_JS = r'''() => {
   return JSON.stringify({title: document.title, url: location.href, text: text.slice(0, 60000), grids, selects});
 }'''
 
-SEAT_TERMS = re.compile(
+# English patterns, plus the words of every language in config/locales.json.
+SEAT_TERMS = re.compile(extend(
     r'seat|lumbar|head ?rest|head restraint|upholster|leather|cloth|fabric|softex|suede|microfiber|vinyl|'
     r'massage|ventilat|heated|memory|reclin|fold|bench|captain|ottoman|cushion|bolster|\brows?\b|'
-    r'\d+-way|passenger capacity|seating|msrp|curb weight', re.I)
-SAFETY_ONLY = re.compile(r'seat ?belt|airbag|seat reminder|latch|child seat anchor', re.I)
+    r'\d+-way|passenger capacity|seating|msrp|curb weight', words('seat_terms')), re.I)
+SAFETY_ONLY = re.compile(extend(r'seat ?belt|airbag|seat reminder|latch|child seat anchor', words('safety_only')), re.I)
 # Other equipment that shares seat words ("leather-trimmed heated steering wheel", "rear-seat vents").
-NOT_SEAT = re.compile(
+NOT_SEAT = re.compile(extend(
     r'steering wheel|shift (knob|lever)|gear ?(knob|selector)|pedals?|climate control|'
-    r'\b(rear|front|2nd|3rd|second|third)[- ](row|seat)[- ](vents?|air|climate|usb|charging|ports?|entertainment|cup ?holders?)', re.I)
-SEAT_OBJECT = re.compile(r'seat|lumbar|head ?rest|head restraint|cushion|bolster|massage|reclin|bench|captain|ottoman|\d+-way', re.I)
+    r'\b(rear|front|2nd|3rd|second|third)[- ](row|seat)[- ](vents?|air|climate|usb|charging|ports?|entertainment|cup ?holders?)',
+    words('not_seat')), re.I)
+SEAT_OBJECT = re.compile(extend(r'seat|lumbar|head ?rest|head restraint|cushion|bolster|massage|reclin|bench|captain|ottoman|\d+-way',
+                                words('seat_objects')), re.I)
+CELL_WORDS = {status: '|'.join(map(re.escape, words(status))) for status in ('standard', 'optional', 'not_available')}
 
 
 def is_seat_row(label):
@@ -103,11 +109,13 @@ def cell_status(text):
     t = ' '.join(text.casefold().split())
     if not t:
         return 'unknown'
-    if re.search(r'\bnot (available|offered|equipped|applicable)\b|\bunavailable\b', t) or re.fullmatch(r'(n/?a|none|no|[-–—])', t):
+    if (re.search(r'\bnot (available|offered|equipped|applicable)\b|\bunavailable\b', t) or re.fullmatch(r'(n/?a|none|no|[-–—])', t)
+            or CELL_WORDS['not_available'] and re.fullmatch(CELL_WORDS['not_available'], t)):
         return 'not_available'
-    if re.search(r'\boption|\bpackage\b|\bpkg\b|\bavailable\b', t) or re.fullmatch(r'(o|○|opt)', t):
+    if (re.search(r'\boption|\bpackage\b|\bpkg\b|\bavailable\b', t) or re.fullmatch(r'(o|○|opt)', t)
+            or CELL_WORDS['optional'] and re.search(CELL_WORDS['optional'], t)):
         return 'optional'
-    if re.match(r'(standard|std\b|s$|yes\b|✓|✔|●|included)', t):
+    if re.match(r'(standard|std\b|s$|yes\b|✓|✔|●|included)', t) or CELL_WORDS['standard'] and re.match(CELL_WORDS['standard'], t):
         return 'standard'
     return 'value'
 
@@ -153,7 +161,8 @@ async def prepare(page):
         pass
 
 
-STATUS_LINE = re.compile(r'(standard|std|not available|unavailable|available|optional|opt|included|n/?a|[-–—✓✔●○])\*?', re.I)
+STATUS_LINE = re.compile(r'(' + extend(r'standard|std|not available|unavailable|available|optional|opt|included|n/?a|[-–—✓✔●○]',
+                                       [w for s in CELL_WORDS for w in words(s)]) + r')\*?', re.I)
 
 
 def text_grids(text):
@@ -201,11 +210,17 @@ async def capture(page, kind='official'):
     return data
 
 
+# Year, price and powertrain lines. The additions match only non-ASCII text ("2026款", "¥439,800", "纯电"), so English
+# excerpts, and the extraction cache keys built from them, stay unchanged.
+KEEP_LINE = re.compile(extend(r'\b20\d\d\b|msrp|\$\d|curb weight|hybrid|electric|plug-in|20\d\d(?=[^\x00-\x7f])|[¥￥€£]\s?\d',
+                              [w for ws in words_by_code('powertrain').values() for w in ws]), re.I)
+
+
 def seat_text(text, limit=12000):
     """Seat-related paragraphs of a page, with a line of context either side."""
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     keep = set()
     for i, line in enumerate(lines):
-        if SEAT_TERMS.search(line) or re.search(r'\b20\d\d\b|msrp|\$\d|curb weight|hybrid|electric|plug-in', line, re.I):
+        if SEAT_TERMS.search(line) or KEEP_LINE.search(line):
             keep.update((i - 1, i, i + 1))
     return '\n'.join(lines[i] for i in sorted(keep) if 0 <= i < len(lines))[:limit]

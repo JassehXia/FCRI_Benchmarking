@@ -37,7 +37,8 @@ async def start_collection(payload: CollectionRequest, background_tasks: Backgro
     if payload.reuse_run_id:
         previous = collection_status(payload.reuse_run_id)
         old = previous.get("request", {})
-        if any(old.get(k) != request[k] for k in ("brand", "model", "market", "years")):
+        if (any(str(old.get(k, "")).casefold() != request[k].casefold() for k in ("brand", "model"))
+                or any(old.get(k) != request[k] for k in ("market", "years"))):
             raise HTTPException(422, "Saved pages must be for the same manufacturer, model, market and year.")
         reuse_sources = previous.get("sources")
         if not reuse_sources:

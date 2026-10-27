@@ -4,10 +4,12 @@ import json
 import hashlib
 import logging
 import re
+from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright
 
 from services.browser.runtime import browser_profile
+from services.interpretation.locales import accept_language
 from services.llm.client import browser_llm
 from services.scraping.page_capture import capture, DISMISS_JS
 from services.validation.validator import official, public_url, contains_quote
@@ -30,12 +32,24 @@ def describe(source):
             f'Text above the table (names the trims shown): "{heading}"')
 
 
+LOCALE_PATH = re.compile(r'/([a-z]{2})[-_]([a-z]{2})(?=/|$)', re.I)
+
+
+def other_market(url, market):
+    """A locale segment for another region ("/en-au/" on a CN run): the same site's page for another market,
+    whose trims, prices and equipment differ. Addresses without such a segment are never excluded."""
+    match = LOCALE_PATH.search(urlparse(url).path)
+    return bool(match) and match.group(2).upper() != market
+
+
 class Pages:
     """Captured pages keyed s1, s2, ... Identical re-captures are skipped."""
 
-    def __init__(self, sources, official_domains):
+    def __init__(self, sources, official_domains, market='US'):
         self.sources = sources
         self.official_domains = official_domains
+        self.market = market
+        self.accept_language = accept_language(market)  # sites pick the market's language from this header
         self.reused_count = 0
         self.inventory = []
         self.inventory_complete = False
@@ -63,6 +77,8 @@ class Pages:
         return missing
 
     def add(self, source):
+        if other_market(source['url'], self.market):
+            return None, False
         for sid, existing in self.sources.items():
             if self.fingerprint(existing) == self.fingerprint(source):
                 return sid, False
@@ -82,7 +98,7 @@ async def open_pages(urls, pages, kind='official', require_tables=True, tries=No
     """Open addresses with plain Playwright (no LLM) and capture them. Returns how many pages were kept.
     Used to re-open a saved route (tables required) and to read web search results (text is enough).
     tries: how many 1.5 s waits for tables to render (default 10 when tables are required, else 2)."""
-    profile = await browser_profile()
+    profile = await browser_profile(pages.accept_language)
     kept = 0
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(
@@ -129,7 +145,7 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
     from browser_use.agent.views import ActionResult, MessageCompactionSettings
     from browser_use.browser import BrowserSession
 
-    profile = await browser_profile()
+    profile = await browser_profile(pages.accept_language)
     profile.keep_alive = True
     if allowed_domains:
         profile.allowed_domains = [d for domain in allowed_domains for d in (domain, f'*.{domain}')]
@@ -142,6 +158,8 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
         url = await page.get_url() if page else ''
         if not page or not public_url(url):
             return 'No public page open.'
+        if other_market(url, pages.market):
+            return f'Not captured: this page is for another market. Use the {pages.market} market pages of this site.'
         sid, new = pages.add(await capture(page, kind))
         if sid is None:
             return 'Page budget reached; finish now.'

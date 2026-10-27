@@ -9,8 +9,9 @@ CACHE_VERSION = 1
 
 
 def same_scope(old, request):
-    return all(old.get(k) == request.get(k) for k in
-               ('brand', 'model', 'market', 'years', 'site_url', 'official_domains'))
+    # Older runs saved brand and model as typed ("Camry"); requests are uppercase now.
+    return (all(str(old.get(k, '')).casefold() == str(request.get(k, '')).casefold() for k in ('brand', 'model'))
+            and all(old.get(k) == request.get(k) for k in ('market', 'years', 'site_url', 'official_domains')))
 
 
 def payload(row):

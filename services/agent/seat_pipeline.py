@@ -22,12 +22,14 @@ from services.interpretation.interpret import extract_facts, identify_columns, i
 from services.scraping.page_capture import cell_status, package_name, seat_text
 from services.interpretation.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
-from services.validation.validator import official
+from services.interpretation.locales import MARKETS, extend, words_by_code
+from services.validation.validator import numbers, official, valid_value
 
 logger = logging.getLogger(__name__)
 # Spec pages often write the drive type without "drive" ("Drive type Front-wheel").
-DRIVES = [(r'front[- ]wheel\b|\bfwd\b', 'FWD'), (r'all[- ]wheel\b|\bawd\b|\bquattro\b|\b4matic\b|\bxdrive', 'AWD'),
-          (r'rear[- ]wheel\b|\brwd\b', 'RWD'), (r'four[- ]wheel\b|\b4wd\b|\b4x4\b', '4WD'), (r'\b2wd\b|\b4x2\b', '2WD')]
+DRIVES = [(extend(pattern, words_by_code('drives').get(code, [])), code) for pattern, code in [
+    (r'front[- ]wheel\b|\bfwd\b', 'FWD'), (r'all[- ]wheel\b|\bawd\b|\bquattro\b|\b4matic\b|\bxdrive', 'AWD'),
+    (r'rear[- ]wheel\b|\brwd\b', 'RWD'), (r'four[- ]wheel\b|\b4wd\b|\b4x4\b', '4WD'), (r'\b2wd\b|\b4x2\b', '2WD')]]
 
 
 class Run:
@@ -37,7 +39,10 @@ class Run:
         self.deadline = self.started + request['total_timeout']
         self.data = {'request': request, 'phase': 'starting', 'steps': 0, 'elapsed_seconds': 0, 'sources': {},
                      'route': {}, 'configurations': [], 'results': [], 'limitations': [], 'token_usage': {}}
-        self.vehicle = f"{request['years'][0]} {request['brand']} {request['model']}"
+        # US runs keep the plain name so their extraction cache keys (which include it) stay valid.
+        market = request.get('market', 'US')
+        self.vehicle = f"{request['years'][0]} {request['brand']} {request['model']}" + ('' if market == 'US' else f' ({market} market)')
+        self.currency = MARKETS[market]['currency']
 
     def left(self):
         return self.deadline - time.monotonic()
@@ -68,7 +73,7 @@ def saved_route(request):
     """Page URLs from the latest earlier run for the same vehicle, year and site."""
     rows = (supabase.table('staging_scrapes')
             .select('id,route:raw_text_payload->route,old:raw_text_payload->request')
-            .eq('target_label', f"AGENT {request['brand']} {request['model']}")
+            .ilike('target_label', exactly(f"AGENT {request['brand']} {request['model']}"))
             .in_('status', ['success', 'partial']).order('id', desc=True).limit(10).execute().data)
     for row in rows:
         old = row.get('old') or {}
@@ -78,14 +83,25 @@ def saved_route(request):
     return []
 
 
+def exactly(text):
+    """An ilike pattern matching exactly this text, ignoring case (older runs saved "Camry", newer ones "CAMRY")."""
+    return re.sub(r'([%_\\])', r'\\\1', text)
+
+
+def feature_rows(request, year):
+    """fcri_features rows of this vehicle, year and market."""
+    return (supabase.table('fcri_features').select('*').eq('maker', request['brand'].upper())
+            .ilike('model', exactly(request['model'])).eq('my', str(year)).eq('market', request.get('market', 'US')))
+
+
 # Never copied to every trim from a fact that names no trim.
 PER_TRIM = {'msrp', 'positions', 'optional_positions', 'total_weight'}
 POWERTRAIN_WORDS = re.compile(r'hybrid|phev|gas', re.I)
 
 
 def trim_key(trim):
-    """"SX-Prestige", "sx prestige" and "SX Prestige" are one trim."""
-    return ' '.join(re.sub(r'[^a-z0-9]+', ' ', trim.casefold()).split())
+    """"SX-Prestige", "sx prestige" and "SX Prestige" are one trim. Letters of any script count ("Ultra 版")."""
+    return ' '.join(re.sub(r'[\W_]+', ' ', trim.casefold()).split())
 
 
 def short_drive(configuration):
@@ -101,7 +117,8 @@ class Collector:
         self.request = run.request
         self.year = run.request['years'][0]
         self.sources = run.data['sources']
-        self.pages = browsing.Pages(self.sources, run.request['official_domains'])
+        self.market = run.request.get('market', 'US')
+        self.pages = browsing.Pages(self.sources, run.request['official_domains'], self.market)
         self.configs = {}     # key -> {'year', 'trim', 'configuration', 'label', 'pt'}
         self.evidence = {}    # key -> field -> [evidence]
         self.table_keys = set()  # configurations covered by an official comparison table
@@ -124,7 +141,7 @@ class Collector:
             return
         def read():
             return (supabase.table('staging_scrapes').select('id,raw_text_payload')
-                    .eq('target_label', f"AGENT {self.request['brand']} {self.request['model']}")
+                    .ilike('target_label', exactly(f"AGENT {self.request['brand']} {self.request['model']}"))
                     .order('id', desc=True).limit(30).execute().data)
         histories = await asyncio.to_thread(read)
         matched = [payload(r) for r in histories if r['id'] != self.run.id
@@ -157,11 +174,8 @@ class Collector:
             self.run.data.setdefault('discovery', copy.deepcopy(self.last_discovery))
         if self.last_official_search:
             self.run.data.setdefault('official_search', copy.deepcopy(self.last_official_search))
-        def rows():
-            return (supabase.table('fcri_features').select('*').eq('maker', self.request['brand'].upper())
-                    .eq('model', self.request['model']).eq('my', str(self.year)).execute().data)
-        for row in await asyncio.to_thread(rows):
-            # The feature table has no market column. Require a matching staging scope.
+        for row in await asyncio.to_thread(lambda: feature_rows(self.request, self.year).execute().data):
+            # Rows of another start page or site belong to another scope.
             if row.get('staging_id') not in allowed_ids:
                 continue
             self.previous[(row['trim'], row['pt'])] = row
@@ -169,7 +183,8 @@ class Collector:
             trim = row['trim'].removesuffix(' ' + drive) if drive else row['trim']
             unofficial = ((row.get('provenance') or {}).get('trim') or {}).get('status') == 'third_party'
             key = self.add_config(trim, drive, row['pt'], not unofficial)
-            if key and self.configs[key]['trim'] != row['trim']:
+            # A row saved under another trim name, or under the model's old capitalisation, is merged and replaced.
+            if key and (self.configs[key]['trim'] != row['trim'] or row['model'] != self.request['model']):
                 self.duplicates.setdefault(key, []).append(row)  # merged into publish's row, then deleted
         self.pages.reused_count = len(self.sources)
         self.run.data['reused_pages'] = len(self.sources)
@@ -184,7 +199,8 @@ class Collector:
             return
         try:
             (supabase.table('fcri_features').update({'staging_id': self.run.id}).eq('maker', self.request['brand'].upper())
-             .eq('model', self.request['model']).eq('my', str(self.year)).in_('staging_id', old).execute())
+             .ilike('model', exactly(self.request['model'])).eq('my', str(self.year))
+             .eq('market', self.request.get('market', 'US')).in_('staging_id', old).execute())
             supabase.table('staging_scrapes').delete().in_('id', old).execute()
             logger.info('Run %s replaced older staging run(s) %s', self.run.id, old)
         except Exception as exc:
@@ -203,11 +219,15 @@ class Collector:
         self.run.data['table_keys'] = [list(k) if isinstance(k, tuple) else k for k in self.table_keys]
         captured = {c['trim'].casefold() for c in self.configs.values()}
         missing = [c for c in self.inventory if c['label'].casefold() not in captured]
+        gaps = {k: self.gap_fields(k) for k in self.configs}
+        researched = len(self.configs) * len([f for f in FIELDS if f not in NOT_RESEARCHED])
         self.run.data['coverage'] = {
             'inventory_complete': self.inventory_complete,
             'expected_configurations': len(self.inventory) if self.inventory_complete else None,
             'captured_configurations': len(self.configs), 'missing_configurations': missing,
-            'missing_fields': {c['trim']: self.gap_fields(k) + (['pt'] if c['pt'] == 'UNKNOWN' else [])
+            # Share of the researched fields of the captured trims that have a supported value.
+            'field_coverage': round(100 * (1 - sum(map(len, gaps.values())) / researched), 1) if researched else 0.0,
+            'missing_fields': {c['trim']: gaps[k] + (['pt'] if c['pt'] == 'UNKNOWN' else [])
                                for k, c in self.configs.items()}}
         return self.run.data['coverage']
 
@@ -267,8 +287,9 @@ class Collector:
             return 0  # a search is wasted without a call left to read what it finds
         trims = [c['label'] for c in coverage['missing_configurations']]
         await self.run.phase('searching for the official pages' + (f' of {len(trims)} missing trim(s)' if trims else ''))
-        urls = await web_search.find_official_urls(self.run.vehicle, trims, self.request['official_domains'])
-        found = browsing.Pages({}, self.request['official_domains'])
+        urls = await web_search.find_official_urls(self.run.vehicle, trims, self.request['official_domains'],
+                                                   self.request.get('market', 'US'))
+        found = browsing.Pages({}, self.request['official_domains'], self.market)
         if urls:
             await browsing.open_pages(urls, found, kind='web', require_tables=False, tries=6)
         before_pages, before_configs = set(self.sources), len(self.configs)
@@ -373,6 +394,11 @@ class Collector:
     def add_evidence(self, key, field, **item):
         if outranks(self.previous_row(key), field, {'status': 'official' if item.get('official') else 'third_party'}):
             return
+        # Table cells keep the row label as quote and the cell in applicability_quote; a number may be in either.
+        if not valid_value(field, item['value'], f"{item['quote']} {item.get('applicability_quote') or ''}"):
+            rejected = self.run.data.setdefault('rejected_values', {})
+            rejected[field] = rejected.get(field, 0) + 1
+            return
         self.evidence[key].setdefault(field, []).append(item)
 
     async def read_tables(self, source_ids=None):
@@ -434,7 +460,7 @@ class Collector:
             else:
                 uncached[line_id] = text
         if uncached and self.request.get('allow_paid_calls', True):
-            fresh = await interpret_rows(uncached, self.run.vehicle)
+            fresh = await interpret_rows(uncached, self.run.vehicle, self.run.currency)
             meanings.update(fresh)
             for line_id, meaning in fresh.items():
                 self.cache[cache_key('row', [self.run.vehicle, uncached[line_id]])] = meaning
@@ -483,7 +509,7 @@ class Collector:
         if ck in self.cache:
             facts = Facts.model_validate({'facts': self.cache[ck]}).facts
         else:
-            facts = await extract_facts(pages, fields, self.run.vehicle, self.year, trims)
+            facts = await extract_facts(pages, fields, self.run.vehicle, self.year, trims, self.run.currency)
             self.cache[ck] = [fact.model_dump() for fact in facts]
         for fact in facts:
             wanted = {trim_key(t) for t in fact.trims}
@@ -528,7 +554,7 @@ class Collector:
         if left < 2:
             return 'Web search skipped: the call budget cannot cover a search and reading its results.'
         urls = await web_search.find_pages(self.run.vehicle, questions, self.request['official_domains'],
-                                           max_queries=min(4, left - 1))
+                                           max_queries=min(4, left - 1), market=self.request.get('market', 'US'))
         if not urls:
             return 'Web search returned no pages.'
         await self.run.phase(f'opening {len(urls)} web search result(s)')
@@ -585,7 +611,8 @@ class Collector:
         for proof in provenance.values():
             proof['review_status'] = 'unreviewed'
         row = {'maker': self.request['brand'].upper(), 'model': self.request['model'], 'my': str(config['year']),
-                'trim': config['trim'], 'pt': config['pt'], 'staging_id': self.run.id, 'source_url': self.table_url(key),
+                'trim': config['trim'], 'pt': config['pt'], 'market': self.request.get('market', 'US'),
+                'msrp_currency': self.run.currency, 'staging_id': self.run.id, 'source_url': self.table_url(key),
                 **({'class': self.request['segment']} if self.request.get('segment') else {}),
                 **values, 'provenance': provenance, 'verbatim_citations': citations}
         return preserve(row, self.previous_row(key))
@@ -626,11 +653,11 @@ class Collector:
 
     @staticmethod
     def number(value, unit_text=''):
-        """MSRP in USD, weights in kg (converted when the source gives pounds)."""
-        match = re.search(r'\d[\d,]*(\.\d+)?', str(value or '').replace('$', ''))
-        if not match or value in (NA, ERR):
+        """MSRP in the market's currency, weights in kg (converted when the source gives pounds)."""
+        stated = numbers(value or '')
+        if not stated or value in (NA, ERR):
             return None
-        number = float(match.group(0).replace(',', ''))
+        number = stated[0]
         if re.search(r'\b(lbs?|pounds?)\b', f'{value} {unit_text}', re.I):
             number = round(number * 0.45359237, 1)
         return number
@@ -641,7 +668,7 @@ class Collector:
         for key in self.configs:
             row = self.settle(key, searched)
             same_trim = (supabase.table('fcri_features').select('*').eq('maker', row['maker']).eq('model', row['model'])
-                         .eq('my', row['my']).eq('trim', row['trim']).execute().data)
+                         .eq('my', row['my']).eq('market', row['market']).eq('trim', row['trim']).execute().data)
             existing = [r for r in same_trim if r['pt'] == row['pt']]
             # Rows are keyed by powertrain; once it is known, the trim's UNKNOWN row is merged in rather than duplicated.
             stale = [r for r in same_trim if r['pt'] == 'UNKNOWN' and row['pt'] != 'UNKNOWN'] + self.duplicates.get(key, [])
@@ -658,7 +685,7 @@ class Collector:
             filled = [f for f in FIELDS if supported(row, f) and not supported(old, f)]
             if filled:
                 changes['filled_fields'][row['trim']] = filled
-            supabase.table('fcri_features').upsert(row, on_conflict='maker,model,my,trim,pt').execute()
+            supabase.table('fcri_features').upsert(row, on_conflict='maker,model,my,trim,pt,market').execute()
             for old_row in stale:
                 supabase.table('fcri_features').delete().eq('id', old_row['id']).execute()
             rows.append(row)

@@ -58,6 +58,13 @@ def codes(key):
         return []
 
 
+ADJUSTMENT_CODES = {'MAN', 'PWR', 'O', '2WAY', '4WAY', NA}
+# Fields whose known codes are all adjustment codes take only those (not "Memory", "8-way"); fields whose codes are
+# all numbers are counts. The rest (arrangements, materials, *_other) are free text.
+CLOSED = {f for f in FIELDS if codes(f) and set(codes(f)) <= ADJUSTMENT_CODES | {'OPTION'}}
+COUNTS = {f for f in FIELDS if codes(f) and all(c.isdigit() or c == NA for c in codes(f))}
+
+
 def definitions(keys):
     return {k: {'meaning': DICTIONARY[k]['meaning'], 'example_codes': codes(k)} for k in keys}
 

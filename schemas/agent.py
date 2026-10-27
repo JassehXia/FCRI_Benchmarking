@@ -1,11 +1,13 @@
-from typing import Optional, Literal
-from pydantic import BaseModel, Field
+from typing import Optional
+from pydantic import BaseModel, Field, field_validator
+
+from services.interpretation.locales import MARKETS
 
 
 class CollectionRequest(BaseModel):
     brand: str = 'Toyota'
     model: str = 'Camry'
-    market: Literal['US'] = 'US'
+    market: str = Field('US', description='Market code from config/locales.json, e.g. US or CN')
     segment: Optional[str] = Field(None, description='Vehicle class from the FCRI spreadsheet (e.g. MPV, HD3); saved to fcri_features.class')
     site_url: str = Field('https://www.toyota.com/camry/features/', description='Official page where the browser agent starts')
     official_domains: list[str] = Field(default_factory=list, description='Manufacturer hostnames; defaults to the site_url domain')
@@ -24,3 +26,17 @@ class CollectionRequest(BaseModel):
     gap_fill: bool = Field(False, description='With reuse_run_id: skip browsing and web-search the fields still missing, even if the trim inventory is unverified')
     keep_history: bool = Field(False, description='Keep older staging rows. By default a finished run replaces the older rows of the same scope, since it already holds their pages, readings and trims')
     reuse_run_id: Optional[int] = Field(None, ge=1, description='Re-read the official pages saved by that run; no browsing')
+
+    @field_validator('brand', 'model')
+    @classmethod
+    def uppercase(cls, value):
+        # One spelling per vehicle, so "Camry" and "CAMRY" share saved history and feature rows.
+        return value.strip().upper()
+
+    @field_validator('market')
+    @classmethod
+    def known_market(cls, value):
+        value = value.strip().upper()
+        if value not in MARKETS:
+            raise ValueError(f'unknown market {value!r}; add it to config/locales.json (known: {", ".join(MARKETS)})')
+        return value

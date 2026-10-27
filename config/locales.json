@@ -1,0 +1,24 @@
+{
+  "markets": {
+    "US": {"languages": ["en"], "currency": "USD", "review_sites": ["cars.com", "caranddriver.com", "motortrend.com", "kbb.com"]},
+    "CN": {"languages": ["zh", "en"], "currency": "CNY", "review_sites": []}
+  },
+  "languages": {
+    "en": {"name": "English"},
+    "zh": {
+      "name": "Chinese",
+      "seat_terms": ["座椅", "座位", "座舱布局", "腰托", "腰部支撑", "头枕", "靠背", "坐垫", "腿托", "按摩", "通风", "加热", "记忆",
+                     "零重力", "侧翼", "电动调节", "手动调节", "前后调节", "高低调节", "角度调节", "第二排", "第三排", "二排", "三排",
+                     "真皮", "皮质", "织物", "材质", "座位数", "乘员", "指导价", "售价", "整备质量"],
+      "seat_objects": ["座椅", "座位", "腰托", "头枕", "靠背", "坐垫", "腿托", "按摩"],
+      "not_seat": ["方向盘", "空调", "出风口", "换挡"],
+      "safety_only": ["安全带", "气囊"],
+      "standard": ["标配"],
+      "optional": ["选配", "选装"],
+      "not_available": ["无"],
+      "powertrain": {"BEV": ["纯电"], "PHEV": ["插电", "插混"], "FHEV": ["油电混合"], "ICE": ["汽油", "燃油"]},
+      "drives": {"AWD": ["四驱", "全轮驱动"], "FWD": ["前驱"], "RWD": ["后驱"]},
+      "number_multipliers": {"万": 10000}
+    }
+  }
+}

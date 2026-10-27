@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--model', default='Camry')
     parser.add_argument('--url', default='https://www.toyota.com/camry/features/')
     parser.add_argument('--year', type=int, default=2026)
+    parser.add_argument('--market', default='US', help='Market code from config/locales.json, e.g. US or CN')
     parser.add_argument('--audit-only', action='store_true', help='Inspect saved data without model calls or browsing')
     parser.add_argument('--max-model-calls', type=int, default=20)
     parser.add_argument('--browser-step-limit', type=int, default=12)
@@ -36,7 +37,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
 
     host = args.url.split('/')[2]
-    request = CollectionRequest(brand=args.brand, model=args.model, site_url=args.url, years=[args.year],
+    request = CollectionRequest(brand=args.brand, model=args.model, market=args.market, site_url=args.url, years=[args.year],
                                 official_domains=['.'.join(host.split('.')[-2:])], web_search=not args.no_web_search,
                                 use_saved_route=not args.no_saved_route, reuse_run_id=args.reuse_run,
                                 fill_missing_only=not args.fresh, allow_paid_calls=not args.audit_only,
@@ -52,14 +53,17 @@ def main():
         if not reuse:
             parser.error('Saved run has no captures.')
     run_id = supabase.table('staging_scrapes').insert({
-        'source_url': args.url, 'target_label': f'AGENT {args.brand} {args.model}', 'status': 'queued',
+        'source_url': args.url, 'target_label': f"AGENT {request['brand']} {request['model']}", 'status': 'queued',
         'raw_text_payload': {'request': request, 'phase': 'queued'}}).execute().data[0]['id']
     asyncio.run(collect(run_id, request, reuse))
 
     status = collection_status(run_id)
     print(f"\nRun {run_id}: {status['status']} in {status.get('elapsed_seconds')}s, {len(status.get('sources', {}))} pages")
     coverage = status.get('coverage') or {}
-    print(f"Coverage: {coverage.get('captured_configurations', 0)} captured; expected {coverage.get('expected_configurations') or 'not verified'}")
+    print(f"Coverage: {coverage.get('captured_configurations', 0)} captured; expected {coverage.get('expected_configurations') or 'not verified'}; "
+          f"{coverage.get('field_coverage', 0.0)}% of researched fields supported")
+    if status.get('rejected_values'):
+        print('Rejected malformed values:', status['rejected_values'])
     print('Missing configurations:', ', '.join(c['label'] for c in coverage.get('missing_configurations', [])) or ('none' if coverage.get('inventory_complete') else 'unknown — full inventory has not been verified'))
     changes = status.get('changes') or {}
     print('New configurations:', ', '.join(changes.get('new_configurations', [])) or 'none')

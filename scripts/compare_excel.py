@@ -74,7 +74,9 @@ def main():
     def rows(table):
         found = defaultdict(list)
         for r in read_table(table):
-            if str(r.get('my')) == args.year and (table == 'fcri_features' or r.get('class') == args.segment):
+            # The Excel covers the US market only.
+            wanted = r.get('market', 'US') == 'US' if table == 'fcri_features' else r.get('class') == args.segment
+            if str(r.get('my')) == args.year and wanted:
                 found[(str(r['maker']).upper(), str(r['model']).upper())].append(r)
         return found
     excel, scraped = rows('2025_data'), rows('fcri_features')

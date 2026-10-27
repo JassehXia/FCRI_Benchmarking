@@ -60,10 +60,11 @@ async def find_start_url(vehicle):
     tracker = TokenUsageTracker(max_calls=1)
     token = set_tracker(tracker)
     try:
-        urls = await web_search.find_model_page(f"{vehicle['years'][0]} {vehicle['brand'].title()} {vehicle['model'].title()}", domain)
+        urls = await web_search.find_model_page(f"{vehicle['years'][0]} {vehicle['brand'].title()} {vehicle['model'].title()}", domain,
+                                                vehicle.get('market', 'US'))
     finally:
         set_tracker(None)
-    pages = browsing.Pages({}, [domain])
+    pages = browsing.Pages({}, [domain], vehicle.get('market', 'US'))
     if urls:
         await browsing.open_pages(urls, pages, kind='web', require_tables=False)
     plain = lambda text: re.sub(r'[^a-z0-9]', '', text.casefold())  # "CX-90" matches cx90, "IONIQ 9" matches ioniq-9
@@ -85,7 +86,8 @@ def save_start_url(vehicle, url):
 def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
     host = vehicle['url'].split('/')[2]
     return CollectionRequest(
-        brand=vehicle['brand'], model=vehicle['model'], segment=vehicle['class'], site_url=vehicle['url'], years=[year],
+        brand=vehicle['brand'], model=vehicle['model'], market=vehicle.get('market', 'US'), segment=vehicle['class'],
+        site_url=vehicle['url'], years=[year],
         official_domains=['.'.join(host.split('.')[-2:])], web_search=gap_fill,
         max_model_calls=args.gap_fill_calls if gap_fill else args.max_model_calls,
         retry_discovery=args.retry_discovery, keep_history=args.keep_history,
@@ -121,6 +123,7 @@ async def collect_vehicle(vehicle, args):
                   'prompt_tokens': result.get('prompt_tokens', 0) + usage.get('prompt_tokens', 0),
                   'completion_tokens': result.get('completion_tokens', 0) + usage.get('completion_tokens', 0),
                   'trims': coverage.get('captured_configurations', 0),
+                  'field_coverage': coverage.get('field_coverage', 0.0),
                   'inventory_complete': coverage.get('inventory_complete', False),
                   'missing_fields': sum(len(f) for f in (coverage.get('missing_fields') or {}).values()),
                   'blocked': blocked(status), 'notes': status.get('limitations', [])[:3] + ([status['error']] if status.get('error') else [])}
@@ -147,6 +150,7 @@ async def gap_fill(vehicle, result, args):
                   missing_before=result['missing_fields'],
                   missing_fields=sum(len(f) for f in (coverage.get('missing_fields') or {}).values()),
                   trims=max(result['trims'], coverage.get('captured_configurations', 0)),
+                  field_coverage=coverage.get('field_coverage', result['field_coverage']),
                   inventory_complete=coverage.get('inventory_complete', result['inventory_complete']))
     return result
 
@@ -203,9 +207,10 @@ async def main_async(args):
     out = ROOT / 'output' / f"batch_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(results, indent=1))
-    print(f'\n{"class":5} {"vehicle":30} {"MY":5} {"status":8} {"trims":>5} {"missing":>7} {"calls":>5} {"prompt_tok":>11} {"comp_tok":>9}')
+    print(f'\n{"class":5} {"vehicle":30} {"MY":5} {"status":8} {"trims":>5} {"fields%":>7} {"missing":>7} {"calls":>5} {"prompt_tok":>11} {"comp_tok":>9}')
     for r in results:
-        print(f"{r['class']:5} {r['vehicle']:30} {r['year']:<5} {r['status']:8} {r['trims']:>5} {r['missing_fields']:>7} {r['calls']:>5} "
+        print(f"{r['class']:5} {r['vehicle']:30} {r['year']:<5} {r['status']:8} {r['trims']:>5} {r.get('field_coverage', 0.0):>7} "
+              f"{r['missing_fields']:>7} {r['calls']:>5} "
               f"{r.get('prompt_tokens', 0):>11,} {r.get('completion_tokens', 0):>9,}")
     total_prompt = sum(r.get('prompt_tokens', 0) for r in results)
     total_comp = sum(r.get('completion_tokens', 0) for r in results)
