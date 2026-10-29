@@ -29,7 +29,7 @@ export default function ExplorerSidebar({
         <span>Workbench Windows</span>
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => onOpenAllWindows(1)}
+            onClick={() => onOpenAllWindows()}
             className="text-[10px] text-blue-400 hover:underline cursor-pointer"
           >
             Open All
@@ -56,7 +56,7 @@ export default function ExplorerSidebar({
             <div
               key={win.id}
               className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-900 border border-transparent hover:border-slate-800 cursor-pointer group transition-colors"
-              onClick={() => onOpenWindow(win.id, 1)}
+              onClick={() => onOpenWindow(win.id)}
             >
               <div className="flex items-center gap-2.5">
                 <Icon className={`w-4 h-4 ${isOpen ? 'text-blue-400' : 'text-slate-500'}`} />
@@ -80,7 +80,7 @@ export default function ExplorerSidebar({
                 <button
                   onClick={e => {
                     e.stopPropagation()
-                    onOpenWindow(win.id, 1)
+                    onOpenWindow(win.id)
                   }}
                   className="px-2 py-0.5 text-[10px] bg-slate-800 hover:bg-blue-600 text-white rounded cursor-pointer transition-colors"
                   title="Open in Main Pane"

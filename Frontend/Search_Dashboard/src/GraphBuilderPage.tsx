@@ -1,6 +1,8 @@
 import { Badge } from './Results'
 import { GROUPS, featureLabel, fullLabel, isAvailable, isFeatureKey, valueText, type Row } from './features'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import SheetHeader, { SheetDownloadButton, SheetZoomControls, downloadCsv, useSheetZoom } from './SheetHeader'
 import { getGraphSession, upsertGraphSession } from './GraphDashboard'
 
 const ChartView = lazy(() => import('./ChartView'))
@@ -158,6 +160,7 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
   const params = workspace.params
   const modes = workspace.modes
   const activeTab = workspace.activeTab
+  const sheetZoom = useSheetZoom()
   const selectedDataPoints = workspace.selectedDataPoints
   const unitSelections = workspace.unitSelections
   const includeAllUnits = workspace.includeAllUnits
@@ -172,8 +175,6 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
   const chartPosition = workspace.chartPosition ?? 'default'
   const categoryOrder = workspace.categoryOrder
   const sortOpen = workspace.sortOpen
-  const chartRequest = workspace.chartRequest
-  const requestMessage = workspace.requestMessage
   const trendLine = workspace.trendLine
   const hiddenCategories = workspace.hiddenCategories
   const categoryColors = workspace.categoryColors
@@ -200,8 +201,6 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
   const setChartPosition = (value: ChartPosition | ((current: ChartPosition) => ChartPosition)) => updateWorkspace('chartPosition', value)
   const setCategoryOrder = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('categoryOrder', value)
   const setSortOpen = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('sortOpen', value)
-  const setChartRequest = (value: string | ((current: string) => string)) => updateWorkspace('chartRequest', value)
-  const setRequestMessage = (value: string | ((current: string) => string)) => updateWorkspace('requestMessage', value)
   const setTrendLine = (value: boolean | ((current: boolean) => boolean)) => updateWorkspace('trendLine', value)
   const setHiddenCategories = (value: string[] | ((current: string[]) => string[])) => updateWorkspace('hiddenCategories', value)
   const setCategoryColors = (value: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => updateWorkspace('categoryColors', value)
@@ -306,27 +305,6 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
     (includeAllUnits.msrp || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) && (includeAllUnits.msrp || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max)) &&
     contains(Object.values(row).map(display).join(' '), params.other)
   ), [rows, params.other, unitSelections, includeAllUnits, yearRange, msrpRange])
-
-  function handleReset() {
-    setParams({ manufacturer: '', model: '', year: '', grade: '', other: '' })
-    setUnitSelections({})
-    setIncludeAllUnits({})
-    setYearRange({ min: '', max: '' })
-    setMsrpRange({ min: '', max: '' })
-    setSelectedDataPoints([])
-    setGroupBy('')
-    setYAxis('')
-    setColorBy([])
-    setChartKind('bar')
-    setChartSort('alphabetical-asc')
-    setCategoryOrder([])
-    setHiddenCategories([])
-    setCategoryColors({})
-    setVariableColors({})
-    setVariableValueColors({})
-    setAxisRanges({ x: { min: '', max: '' }, y: { min: '', max: '' } })
-    setAxisExcluded({ x: [], y: [] })
-  }
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
     setIncludeAllUnits(current => ({ ...current, [sectionId]: false }))
@@ -579,94 +557,27 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
     setChartSort('manual')
   }
 
-  function applyChartRequest() {
-    const normalized = chartRequest.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-    if (!normalized) return
-    handleReset()
-    setRequestMessage('')
-    const stopWords = new Set(['a', 'all', 'and', 'as', 'by', 'chart', 'data', 'for', 'graph', 'show', 'the', 'to', 'with', 'usd'])
-    const canonicalTerm = (term: string) => ({ heated: 'heat', heating: 'heat', price: 'msrp', cost: 'msrp', year: 'my' })[term] ?? term
-    const requestTerms = normalized.split(' ').map(canonicalTerm).filter(term => term.length > 1 && !stopWords.has(term))
-    const mentions = (value: string) => {
-      const terms = value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').map(canonicalTerm).filter(term => term.length > 1 && !stopWords.has(term))
-      return terms.length > 0 && terms.every(term => requestTerms.includes(term))
-    }
-    const requestedFields = dataKeys.filter(key => [key, variableLabel(key), fullLabel(key)].some(mentions))
-    if (/\b(price|cost)\b/.test(normalized) && dataKeys.includes('msrp')) requestedFields.push('msrp')
-    const uniqueFields = [...new Set(requestedFields)]
-    const requestedGroup = normalized.includes('by model') || normalized.includes('per model') ? 'model'
-      : normalized.includes('by year') || normalized.includes('per year') || normalized.includes('over time') ? 'my'
-        : normalized.includes('by make') || normalized.includes('by manufacturer') || normalized.includes('per make') ? 'maker'
-          : normalized.includes('by trim') || normalized.includes('per trim') || normalized.includes('by grade') ? 'trim'
-            : normalized.includes('by powertrain') ? 'pt' : ''
-    const requestedMake = makeOptions.find(mentions)
-    const requestedModel = allModelOptions.find(mentions)
-    const requestedClass = options('class').find(mentions)
-    const requestRangeText = chartRequest.toLowerCase().replace(/[$,]/g, '')
-    const yearRangeMatch = requestRangeText.match(/(?:between|from)?\s*(?:year\s*)?((?:19|20|21)\d{2})\s*(?:and|to|-)\s*((?:19|20|21)\d{2})/)
-    const requestedYear = yearRangeMatch ? '' : yearOptions.find(mentions)
-    const requestedGrade = allGradeOptions.find(mentions)
-    const requestedPowertrain = options('pt').find(mentions)
-    const priceRangeMatch = requestRangeText.match(/(?:between|from)\s+(\d{4,7})\s+(?:and|to|-)\s+(\d{4,7})/)
-    const cleanNumber = (value: string) => value.replace(/,/g, '')
-
-    setSelectedDataPoints([...new Set([...uniqueFields,
-      ...(requestedMake ? ['maker'] : []), ...(requestedModel ? ['model'] : []), ...(requestedClass ? ['class'] : []),
-      ...(requestedYear ? ['my'] : []), ...(requestedGrade ? ['trim'] : []), ...(requestedPowertrain ? ['pt'] : []),
-    ])])
-    setIncludeAllUnits({})
-    setUnitSelections({
-      ...(requestedMake ? { maker: [requestedMake] } : {}),
-      ...(requestedModel ? { model: [requestedModel] } : {}),
-      ...(requestedClass ? { class: [requestedClass] } : {}),
-      ...(requestedYear ? { my: [requestedYear] } : {}),
-      ...(requestedGrade ? { trim: [requestedGrade] } : {}),
-      ...(requestedPowertrain ? { pt: [requestedPowertrain] } : {}),
-    })
-    if (yearRangeMatch) setYearRange({ min: yearRangeMatch[1], max: yearRangeMatch[2] })
-    if (priceRangeMatch) setMsrpRange({ min: cleanNumber(priceRangeMatch[1]), max: cleanNumber(priceRangeMatch[2]) })
-    if (requestedGroup && dataKeys.includes(requestedGroup)) setGroupBy(requestedGroup)
-    const requestedYAxis = uniqueFields.find(key => fields.includes(key) && isFeatureKey(key) && key !== 'trim_matl')
-    if (requestedYAxis) setYAxis(requestedYAxis)
-    const requestedColor = dataKeys.find(key => normalized.includes(`color by ${key}`) || normalized.includes(`colour by ${key}`))
-    if (requestedColor) setColorBy([requestedColor])
-
-    if (/\b(pie|donut)\b/.test(normalized)) setChartKind('pie')
-    else if (/\b(line|trend)\b/.test(normalized)) setChartKind('line')
-    else if (/\b(bar|column)\b/.test(normalized)) setChartKind('bar')
-    if (/\b(descending|high to low|largest first)\b/.test(normalized)) setChartSort('value-desc')
-    else if (/\b(ascending|low to high|smallest first)\b/.test(normalized)) setChartSort('value-asc')
-
-    const matched = uniqueFields.length > 0 || requestedGroup || requestedMake || requestedModel || requestedClass || requestedYear || requestedGrade || requestedPowertrain || yearRangeMatch || priceRangeMatch ||
-      /\b(price|cost|pie|donut|line|trend|bar|column|high to low|descending|largest first|low to high|ascending|smallest first)\b/.test(normalized)
-    setRequestMessage(matched ? 'Selection updated from your request.' : 'No matching fields or filters found. Try a make, model, year, feature, or chart type.')
-  }
-
   return (
     <div className="database-workspace">
-      <header className="workspace-header">
-        <div className="workspace-navigation">
-          <button type="button" className="workspace-home graph-logo" onClick={onDashboard} aria-label="Graph dashboard" title="Graph dashboard">
-            <span /><span /><span />
-          </button>
-          <input
-            className="workspace-session-title"
-            aria-label="Graph name"
-            style={{ width: `${Math.max(8, Math.min(32, workspace.title.length + 2))}ch` }}
-            value={workspace.title}
-            onChange={event => updateWorkspace('title', event.target.value)}
-            onBlur={event => updateWorkspace('title', event.target.value.trim() || 'Untitled graph')}
-          />
-          <div className="workspace-view-switch" role="group" aria-label="Comparison view">
-            <button type="button" aria-pressed={activeTab === 'data'} onClick={() => setActiveTab('data')}>Data</button>
-            <button type="button" aria-pressed={activeTab === 'graphs'} onClick={() => setActiveTab('graphs')}>Graphs</button>
-          </div>
-          <form className="header-request-form" onSubmit={event => { event.preventDefault(); applyChartRequest() }}>
-            <input aria-label="Describe what you want to see" value={chartRequest} onChange={event => setChartRequest(event.target.value)} placeholder="Describe what you want to see" />
-            <button type="submit" disabled={!chartRequest.trim() || loading}>Go</button>
-          </form>
-        </div>
-      </header>
+      {/* Toolbar shared with the main Database page: back button in place of its icon, then the SubSet name */}
+      <SheetHeader
+        leading={{ icon: <ArrowLeft className="h-4 w-4" aria-hidden="true" />, label: 'Back to Data Isolation', onClick: onDashboard }}
+        title={<input
+          className="sheet-title sheet-title-input"
+          aria-label="SubSet name"
+          style={{ width: `${Math.max(8, Math.min(32, workspace.title.length + 2))}ch` }}
+          value={workspace.title}
+          onChange={event => updateWorkspace('title', event.target.value)}
+          onBlur={event => updateWorkspace('title', event.target.value.trim() || 'Untitled SubSet')}
+        />}
+        subtitle={loading ? 'Loading records…' : `${sortedResults.length} records · ${tableFields.length} fields`}
+        view={activeTab}
+        onViewChange={setActiveTab}
+        actions={<>
+          {activeTab === 'data' && <SheetZoomControls {...sheetZoom} />}
+          <SheetDownloadButton onClick={() => downloadCsv(workspace.title, tableFields.filter((field, index) => tableFields.indexOf(field) === index), sortedResults)} />
+        </>}
+      />
 
       <main className="workspace-content">
         {error && <div role="alert" className="workspace-error">{error} <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button></div>}
@@ -710,7 +621,7 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
                       resetVariableColors={resetVariableColorScheme}
                     />}
                   </div>
-                  <DatabaseTable rows={sortedResults} fields={tableFields} sort={tableSort} setSort={setTableSort} />
+                  <DatabaseTable rows={sortedResults} fields={tableFields} sort={tableSort} setSort={setTableSort} zoom={sheetZoom.zoom} wheelRef={sheetZoom.wheelRef} />
                 </>
                   : <p className="workspace-empty">No vehicle records match these filters.</p>
             ) : (
@@ -802,7 +713,6 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
             )}
           </section>
 
-          {requestMessage && <p role="status" className="request-message workspace-request-message">{requestMessage}</p>}
         </div>
 
       </main>
@@ -826,18 +736,50 @@ function chartValue(row: FeatureRow, key: string): number | null {
   return isAvailable(row, key) ? 100 : 0
 }
 
-function DatabaseTable({ rows, fields, sort, setSort }: { rows: FeatureRow[], fields: string[], sort: { key: string, direction: 'asc' | 'desc' } | null, setSort: (value: { key: string, direction: 'asc' | 'desc' } | null) => void }) {
+function DatabaseTable({ rows, fields, sort, setSort, zoom, wheelRef }: { rows: FeatureRow[], fields: string[], sort: { key: string, direction: 'asc' | 'desc' } | null, setSort: (value: { key: string, direction: 'asc' | 'desc' } | null) => void, zoom: number, wheelRef: (el: HTMLElement | null) => void }) {
   const columns = fields.filter((field, index) => fields.indexOf(field) === index)
   const toggleSort = (field: string) => setSort(sort?.key === field ? (sort.direction === 'asc' ? { key: field, direction: 'desc' } : null) : { key: field, direction: 'asc' })
-  return <div className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
-    <table className="database-table">
-      <thead><tr>{columns.map(field => <th scope="col" key={field}><button type="button" className="database-sort-button" onClick={() => toggleSort(field)}><span>{identityLabels[field] ?? featureLabel(field)}</span><span className="database-sort-arrows" aria-hidden="true"><span className={sort?.key === field && sort.direction === 'asc' ? 'active' : ''}>▲</span><span className={sort?.key === field && sort.direction === 'desc' ? 'active' : ''}>▼</span></span></button></th>)}</tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={String(row.id ?? `${row.maker}-${row.model}-${row.my}-${row.trim}-${row.pt}-${index}`)}>
-        {columns.map(field => <td key={field}>{isFeatureKey(field) ? <Badge row={row} field={field} /> : display(row[field])}</td>)}
-      </tr>)}</tbody>
-    </table>
-    {!columns.length && <p className="workspace-empty">Select data points to show columns.</p>}
+  // Spreadsheet look shared with the main Database page: column letters, row numbers, and a formula bar.
+  const [selected, setSelected] = useState<{ row: number, col: number } | null>(null)
+  const selectedField = selected ? columns[selected.col] : undefined
+  const selectedRow = selected ? rows[selected.row] : undefined
+  const selectedText = selectedRow && selectedField ? (isFeatureKey(selectedField) ? valueText(selectedRow, selectedField) : display(selectedRow[selectedField])) : ''
+  return <div className="subset-sheet">
+    <div className="subset-formula-bar">
+      <span className="subset-cell-ref">{selected ? `${columnLetter(selected.col)}${selected.row + 1}` : ''}</span>
+      <span className="subset-fx" aria-hidden="true">fx</span>
+      <span className="subset-cell-value" title={selectedText}>
+        {selectedField && <span className="subset-cell-key">{selectedField}:</span>}
+        {selectedText}
+      </span>
+    </div>
+    <div ref={wheelRef} className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
+      <table className="database-table subset-table" style={{ zoom }}>
+        <thead>
+          <tr className="subset-letters">
+            <th className="subset-corner" aria-hidden="true" />
+            {columns.map((field, index) => <th key={field} aria-hidden="true" className={selected?.col === index ? 'is-selected' : ''}>{columnLetter(index)}</th>)}
+          </tr>
+          <tr>
+            <th className="subset-corner" aria-hidden="true" />
+            {columns.map(field => <th scope="col" key={field}><button type="button" className="database-sort-button" onClick={() => toggleSort(field)}><span>{identityLabels[field] ?? featureLabel(field)}</span><span className="database-sort-arrows" aria-hidden="true"><span className={sort?.key === field && sort.direction === 'asc' ? 'active' : ''}>▲</span><span className={sort?.key === field && sort.direction === 'desc' ? 'active' : ''}>▼</span></span></button></th>)}
+          </tr>
+        </thead>
+        <tbody>{rows.map((row, index) => <tr key={String(row.id ?? `${row.maker}-${row.model}-${row.my}-${row.trim}-${row.pt}-${index}`)}>
+          <th scope="row" className={`subset-row-number${selected?.row === index ? ' is-selected' : ''}`}>{index + 1}</th>
+          {columns.map((field, col) => <td key={field} onClick={() => setSelected({ row: index, col })} className={selected?.row === index && selected?.col === col ? 'is-selected' : ''}>{isFeatureKey(field) ? <Badge row={row} field={field} /> : display(row[field])}</td>)}
+        </tr>)}</tbody>
+      </table>
+      {!columns.length && <p className="workspace-empty">Select data points to show columns.</p>}
+    </div>
   </div>
+}
+
+/** Spreadsheet column letters: 0 → A, 25 → Z, 26 → AA. */
+function columnLetter(index: number) {
+  let s = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
+  return s
 }
 
 type VariableSection = {

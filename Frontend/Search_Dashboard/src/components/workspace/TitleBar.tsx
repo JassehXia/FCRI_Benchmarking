@@ -9,7 +9,6 @@ import {
   Globe,
   Sparkles,
   Columns2,
-  Rows2,
   PanelLeft,
   Terminal,
   Check,
@@ -124,7 +123,7 @@ export default function TitleBar({
                           return (
                             <button
                               key={win.id}
-                              onClick={() => openWindow(win.id, 1)}
+                              onClick={() => openWindow(win.id)}
                               className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center justify-between cursor-pointer"
                             >
                               <span className="flex items-center gap-2">
@@ -139,7 +138,7 @@ export default function TitleBar({
                         <button
                           onClick={() => {
                             setActiveMenu(null)
-                            openAllWindows(1)
+                            openAllWindows()
                           }}
                           className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
                         >
@@ -147,7 +146,7 @@ export default function TitleBar({
                           <span>Open All Windows</span>
                         </button>
                         <button
-                          onClick={() => closeActiveWindow(1)}
+                          onClick={() => closeActiveWindow()}
                           className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center justify-between cursor-pointer text-amber-300"
                         >
                           <span className="flex items-center gap-2">
@@ -197,7 +196,7 @@ export default function TitleBar({
                           return (
                             <button
                               key={win.id}
-                              onClick={() => openWindow(win.id, 1)}
+                              onClick={() => openWindow(win.id)}
                               className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center justify-between cursor-pointer"
                             >
                               <span className="flex items-center gap-2">
@@ -234,19 +233,6 @@ export default function TitleBar({
                             <span>Split Window Right</span>
                           </span>
                           {splitMode === 'horizontal' && <Check className="w-3.5 h-3.5 text-[#007acc]" />}
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            setSplitMode('vertical')
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center justify-between cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2">
-                            <Rows2 className="w-3.5 h-3.5" />
-                            <span>Split Window Down</span>
-                          </span>
-                          {splitMode === 'vertical' && <Check className="w-3.5 h-3.5 text-[#007acc]" />}
                         </button>
                         <div className="my-1 border-t border-[#3c3c3c]" />
                         <div className="px-3 py-1 text-[10px] uppercase font-mono font-bold text-[#858585]">

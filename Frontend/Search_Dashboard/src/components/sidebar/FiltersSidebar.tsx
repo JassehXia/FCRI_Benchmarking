@@ -87,7 +87,7 @@ export default function FiltersSidebar({
                 key={idx}
                 onClick={() => {
                   setGlobalMaker(preset.make)
-                  onOpenWindow(preset.win as WindowId, 1)
+                  onOpenWindow(preset.win as WindowId)
                 }}
                 className="w-full text-left p-2.5 rounded-lg bg-slate-900 hover:bg-slate-850 border border-slate-800/80 hover:border-slate-700 text-white text-xs cursor-pointer transition-colors"
               >

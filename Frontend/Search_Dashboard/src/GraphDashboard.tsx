@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Database, Layers, Search } from 'lucide-react'
+import SheetHeader from './SheetHeader'
 
 export type GraphSession = {
   id: number
@@ -38,8 +40,12 @@ export function getGraphSession(id: number): GraphSession | undefined {
   return readSessions().find(session => session.id === id)
 }
 
+/** Fired on this window whenever sessions change, so open tabs can refresh their SubSet titles. */
+export const GRAPH_SESSIONS_EVENT = 'fcri-graph-sessions'
+
 function writeSessions(sessions: GraphSession[]) {
   localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions))
+  window.dispatchEvent(new Event(GRAPH_SESSIONS_EVENT))
 }
 
 export function upsertGraphSession(session: GraphSession) {
@@ -74,7 +80,7 @@ export default function GraphDashboard({
   function createSession() {
     const now = new Date().toISOString()
     const id = Date.now()
-    const session = { id, title: `Graph ${sessions.length + 1}`, updatedAt: now }
+    const session = { id, title: `SubSet ${sessions.length + 1}`, updatedAt: now }
     upsertGraphSession(session)
     setSessions(current => [session, ...current])
     onOpen(id)
@@ -86,7 +92,7 @@ export default function GraphDashboard({
   }
 
   function renameSession(id: number, title: string) {
-    const nextTitle = title.trim() || 'Untitled graph'
+    const nextTitle = title.trim() || 'Untitled SubSet'
     const session = sessions.find(item => item.id === id)
     if (!session) return
     const next = { ...session, title: nextTitle, updatedAt: new Date().toISOString() }
@@ -109,20 +115,21 @@ export default function GraphDashboard({
   }, [search, sessions])
 
   return <div className="graph-dashboard">
-    <header className="graph-dashboard-header">
-      <div className="graph-dashboard-heading">
-        <label className="graph-search">
-          <span>Search graphs</span>
-          <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by title" />
-        </label>
-      </div>
-    </header>
+    {/* Same bar as the Database and SubSet pages, with only the title and search */}
+    <SheetHeader
+      leading={{ icon: <Layers className="h-4 w-4" />, label: 'Data Isolation' }}
+      title="Data Isolation"
+      actions={<div className="relative">
+        <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <input type="search" className="sheet-search" aria-label="Search sub data sets by title" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by title" />
+      </div>}
+    />
 
     <main className="graph-dashboard-content">
-      <section className="graph-session-grid" aria-label="Saved graph sessions">
+      <section className="graph-session-grid" aria-label="Sub data sets">
         <button type="button" className="new-graph-card" onClick={createSession}>
           <span className="new-graph-icon" aria-hidden="true">+</span>
-          <strong>New graph</strong>
+          <strong>New sub data set</strong>
         </button>
 
         {sessions.map(session => <article
@@ -131,21 +138,19 @@ export default function GraphDashboard({
           ref={element => { cardRefs.current[session.id] = element }}
         >
           <button type="button" className="saved-graph-open" aria-label={`Open ${session.title}`} onClick={() => onOpen(session.id)}>
-            <GraphPreview session={session} />
+            <SubsetPreview />
           </button>
           <input className="saved-graph-title" aria-label={`Rename ${session.title}`} value={session.title} onChange={event => renameSession(session.id, event.target.value)} onClick={event => event.stopPropagation()} onBlur={event => renameSession(session.id, event.target.value)} />
           <button type="button" className="saved-graph-delete" aria-label={`Delete ${session.title}`} onClick={() => deleteSession(session.id)}>×</button>
         </article>)}
       </section>
-      {search && highlightedId === null && <p className="graph-dashboard-empty">No graphs found.</p>}
+      {search && highlightedId === null && <p className="graph-dashboard-empty">No sub data sets found.</p>}
     </main>
   </div>
 }
 
-function GraphPreview({ session }: { session: GraphSession }) {
-  return <span className={`saved-graph-preview preview-${session.chartKind ?? 'bar'}`} aria-hidden="true">
-    {session.chartKind === 'pie'
-      ? <span className="preview-pie" />
-      : <><span className="preview-axis" /><span className="preview-mark mark-one" /><span className="preview-mark mark-two" /><span className="preview-mark mark-three" /></>}
+function SubsetPreview() {
+  return <span className="saved-graph-preview preview-database" aria-hidden="true">
+    <Database className="preview-database-icon" strokeWidth={1.5} />
   </span>
 }

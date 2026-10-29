@@ -73,11 +73,11 @@ export const ALL_WINDOWS: TabItem[] = [
   },
   {
     id: 'graphdashboard',
-    title: 'Graph Gallery',
+    title: 'Data Isolation',
     Icon: LineChart,
     shortcut: 'Ctrl+9',
-    description: 'Open, search, and manage saved graph sessions',
-    badge: 'Saved Graphs',
+    description: 'Focus on parts of the data as sub data sets, compare them, and graph the results',
+    badge: 'Sub Data Sets',
   },
   {
     id: 'database',

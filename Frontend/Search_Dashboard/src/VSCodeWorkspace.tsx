@@ -1,11 +1,12 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { Fragment, useEffect, useState, useMemo, useRef } from 'react'
+import { Database } from 'lucide-react'
 import type { WindowId, SplitMode, ActivityId, BottomPanelTab, WindowConfig } from './types/workspace'
 import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistry'
 
 // Windows
 import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
-import GraphDashboard from './GraphDashboard'
+import GraphDashboard, { GRAPH_SESSIONS_EVENT, getGraphSession } from './GraphDashboard'
 import GraphBuilderPage from './GraphBuilderPage'
 import DatabaseView from './DatabaseView'
 import SeatInsights from './SeatInsights'
@@ -19,7 +20,7 @@ import RawDataView from './components/windows/RawDataView'
 import TitleBar from './components/workspace/TitleBar'
 import ActivityBar from './components/workspace/ActivityBar'
 import StatusBar from './components/workspace/StatusBar'
-import EditorPane from './components/workspace/EditorPane'
+import EditorPane, { type PaneTab } from './components/workspace/EditorPane'
 import BottomPanel from './components/workspace/BottomPanel'
 import CommandPalette from './components/workspace/CommandPalette'
 import IngestModal from './components/workspace/IngestModal'
@@ -31,6 +32,29 @@ import FiltersSidebar from './components/sidebar/FiltersSidebar'
 import EvidenceSidebar from './components/sidebar/EvidenceSidebar'
 
 import type { Row } from './features'
+
+/** One open tab. SubSets get one tab each (keyed by session); other windows have one tab per pane. */
+type Tab = {
+  key: string
+  windowId: WindowId
+  config?: WindowConfig
+  /** Bumped when the tab is reopened with new settings, which remounts its window. */
+  version: number
+}
+
+/** One editor pane: its tabs, the visible one, and its share of the row's width. */
+type Pane = {
+  id: number
+  tabs: Tab[]
+  active: string | null
+  size: number
+}
+
+const tabKey = (windowId: WindowId, config?: WindowConfig) =>
+  windowId === 'builder' && config?.graphSessionId ? `builder:${config.graphSessionId}` : windowId
+
+/** Panes are never narrower than this share of the row while resizing. */
+const MIN_PANE_SHARE = 0.12
 
 export default function VSCodeWorkspace() {
   const [rows, setRows] = useState<Row[]>([])
@@ -47,23 +71,30 @@ export default function VSCodeWorkspace() {
   const [activeActivity, setActiveActivity] = useState<ActivityId>('chat')
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
-  // Editor Tabs & Split Panes - Zero windows open on startup / reload
-  const [openTabsPane1, setOpenTabsPane1] = useState<WindowId[]>([])
-  const [activeWindowPane1, setActiveWindowPane1] = useState<WindowId | null>(null)
+  // Editor panes: any number, side by side with draggable dividers. Each keeps its own tabs, so two
+  // panes can show different SubSets or the same window with different settings.
+  // Zero windows open on startup / reload.
+  const nextPaneId = useRef(1)
+  const newPane = (size = 1): Pane => ({ id: nextPaneId.current++, tabs: [], active: null, size })
+  const [panes, setPanes] = useState<Pane[]>(() => [newPane()])
+  const [focusedPane, setFocusedPane] = useState(0)
+  const splitMode: SplitMode = panes.length > 1 ? 'horizontal' : 'none'
+  const focused = panes[Math.min(focusedPane, panes.length - 1)]
+  const focusedTab = focused.tabs.find(t => t.key === focused.active)
 
-  const [splitMode, setSplitMode] = useState<SplitMode>('none')
-  const [openTabsPane2, setOpenTabsPane2] = useState<WindowId[]>([])
-  const [activeWindowPane2, setActiveWindowPane2] = useState<WindowId | null>(null)
+  const hasOpenTabs = panes.some(p => p.tabs.length > 0)
 
-  const hasOpenTabs = openTabsPane1.length > 0 || openTabsPane2.length > 0
+  // A tab being dragged (from which pane and position), for reordering and moving between panes
+  const [draggedTab, setDraggedTab] = useState<{ pane: number; index: number } | null>(null)
+  const panesRowRef = useRef<HTMLDivElement>(null)
 
-  // Preset Configurations for Windows
-  const [windowConfigs, setWindowConfigs] = useState<Partial<Record<WindowId, WindowConfig>>>({})
-  const [configVersions, setConfigVersions] = useState<Record<string, number>>({})
-
-  // Pane Add Dropdown State
-  const [addDropdownPane1, setAddDropdownPane1] = useState(false)
-  const [addDropdownPane2, setAddDropdownPane2] = useState(false)
+  // SubSet tab titles come from saved sessions; re-render when one is renamed
+  const [, setSessionsVersion] = useState(0)
+  useEffect(() => {
+    const refresh = () => setSessionsVersion(v => v + 1)
+    window.addEventListener(GRAPH_SESSIONS_EVENT, refresh)
+    return () => window.removeEventListener(GRAPH_SESSIONS_EVENT, refresh)
+  }, [])
 
   // Bottom Panel (Terminal / Evidence Drawer)
   const [bottomPanelOpen, setBottomPanelOpen] = useState(false)
@@ -132,8 +163,6 @@ export default function VSCodeWorkspace() {
       if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
         setActiveMenu(null)
       }
-      setAddDropdownPane1(false)
-      setAddDropdownPane2(false)
     }
     window.addEventListener('click', handleOutsideClick)
     return () => window.removeEventListener('click', handleOutsideClick)
@@ -158,18 +187,16 @@ export default function VSCodeWorkspace() {
       }
       if (isCmd && e.key.toLowerCase() === 'w') {
         e.preventDefault()
-        closeActiveWindow(1)
+        closeActiveWindow()
       }
       if (e.key === 'Escape') {
         setActiveMenu(null)
         setCommandPaletteOpen(false)
-        setAddDropdownPane1(false)
-        setAddDropdownPane2(false)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeWindowPane1, openTabsPane1])
+  }, [panes, focusedPane])
 
   const makes = useMemo(() => [...new Set(rows.map(r => String(r.maker ?? '')).filter(Boolean))].sort(), [rows])
   const years = useMemo(() => [...new Set(rows.map(r => String(r.my ?? '')).filter(Boolean))].sort().reverse(), [rows])
@@ -179,102 +206,173 @@ export default function VSCodeWorkspace() {
     setLastRefreshed(new Date().toLocaleTimeString())
   }
 
-  // Window Management Functions
+  // Window Management Functions. Pane numbers are 1-based positions in `panes`.
+  const paneIndex = (pane: number | undefined) => Math.min(Math.max((pane ?? focusedPane + 1) - 1, 0), panes.length - 1)
+
+  function updatePane(index: number, update: (pane: Pane) => Pane) {
+    setPanes(prev => prev.map((p, i) => (i === index ? update(p) : p)))
+  }
+
+  /** Removes the pane at `index`, giving its width to a neighbour; the last pane is never removed. */
+  const withoutPane = (list: Pane[], index: number): Pane[] => {
+    if (list.length <= 1) return [{ ...list[0], tabs: [], active: null, size: 1 }]
+    const heir = index > 0 ? index - 1 : 1
+    return list
+      .map((p, i) => (i === heir ? { ...p, size: p.size + list[index].size } : p))
+      .filter((_, i) => i !== index)
+  }
+
   function openWindow(
     windowId: WindowId,
-    pane: 1 | 2 = 1,
+    pane?: number,
     split = false,
     config?: WindowConfig
   ) {
     setActiveMenu(null)
-    setAddDropdownPane1(false)
-    setAddDropdownPane2(false)
-
-    // Store custom or default preset config for this window
-    const resolvedConfig =
-      config ??
-      windowConfigs[windowId] ??
-      ALL_WINDOWS.find(w => w.id === windowId)?.presetConfig
-    if (resolvedConfig) {
-      setWindowConfigs(prev => ({ ...prev, [windowId]: resolvedConfig }))
-      setConfigVersions(prev => ({ ...prev, [windowId]: (prev[windowId] || 0) + 1 }))
-    }
 
     // Leaving the full-screen chat (e.g. from a menu): it closes rather than docking, and a hint points
     // to where it lives. Leaving the home screen needs no hint, since the chat was not open.
-    const hadNoTabs = openTabsPane1.length === 0 && openTabsPane2.length === 0
-    if (hadNoTabs) {
+    if (!hasOpenTabs) {
       setActiveActivity('chat')
       if (chatLandingOpen) setChatHint(true)
     }
 
-    if (split) {
-      if (splitMode === 'none') setSplitMode('horizontal')
-      if (!openTabsPane2.includes(windowId)) setOpenTabsPane2(prev => [...prev, windowId])
-      setActiveWindowPane2(windowId)
+    const key = tabKey(windowId, config)
+    // `split` opens the window in a new pane at the end; otherwise in the given (or focused) pane.
+    const target = split ? panes.length : paneIndex(pane)
+    setPanes(prev => {
+      const list = split ? [...prev, newPane(prev[prev.length - 1].size)] : prev
+      return list.map((p, i) => {
+        if (i !== target) return p
+        const existing = p.tabs.find(t => t.key === key)
+        // Reopening with new settings replaces them (and remounts the window); otherwise just switch to it.
+        const resolved = config ?? existing?.config ?? ALL_WINDOWS.find(w => w.id === windowId)?.presetConfig
+        const tab: Tab = { key, windowId, config: resolved, version: existing ? existing.version + (config ? 1 : 0) : 0 }
+        return {
+          ...p,
+          tabs: existing ? p.tabs.map(t => (t.key === key ? tab : t)) : [...p.tabs, tab],
+          active: key,
+        }
+      })
+    })
+    setFocusedPane(target)
+  }
+
+  /** Splits `pane` in two: the new, empty pane opens beside it on the welcome screen. */
+  function splitPane(pane?: number) {
+    const index = paneIndex(pane)
+    setPanes(prev => {
+      const half = prev[index].size / 2
+      return [...prev.slice(0, index), { ...prev[index], size: half }, newPane(half), ...prev.slice(index + 1)]
+    })
+    setFocusedPane(index + 1)
+  }
+
+  function closePane(pane: number) {
+    const index = paneIndex(pane)
+    const remaining = withoutPane(panes, index)
+    setPanes(remaining)
+    setFocusedPane(f => Math.max(0, Math.min(f >= index ? f - 1 : f, remaining.length - 1)))
+    if (!remaining.some(p => p.tabs.length)) setSidebarOpen(false)
+  }
+
+  function closeTab(pane: number, key: string) {
+    const index = paneIndex(pane)
+    const tabs = panes[index].tabs.filter(t => t.key !== key)
+    // A split pane closes with its last tab; the only pane stays (and shows the home screen).
+    if (!tabs.length && panes.length > 1) return closePane(pane)
+    updatePane(index, cur => ({ ...cur, tabs, active: cur.active === key ? tabs[tabs.length - 1]?.key ?? null : cur.active }))
+    if (!tabs.length && !panes.some((q, i) => i !== index && q.tabs.length)) setSidebarOpen(false)
+  }
+
+  /**
+   * Moves a tab within its pane (reorder) or into another pane. A pane left empty by the move closes,
+   * so dragging the only tab of a split pane back into the other pane returns to full screen.
+   */
+  function moveTab(from: { pane: number; index: number }, toPane: number, toIndex: number | null) {
+    const src = from.pane - 1
+    const dst = toPane - 1
+    const tab = panes[src]?.tabs[from.index]
+    if (!tab) return
+    setPanes(prev => {
+      let list = prev.map((p, i) => {
+        if (i === src && i === dst) {
+          const tabs = p.tabs.filter((_, j) => j !== from.index)
+          const at = toIndex === null ? tabs.length : toIndex > from.index ? toIndex - 1 : toIndex
+          tabs.splice(at, 0, tab)
+          return { ...p, tabs, active: tab.key }
+        }
+        if (i === src) {
+          const tabs = p.tabs.filter((_, j) => j !== from.index)
+          return { ...p, tabs, active: p.active === tab.key ? tabs[tabs.length - 1]?.key ?? null : p.active }
+        }
+        if (i === dst) {
+          const tabs = p.tabs.filter(t => t.key !== tab.key)
+          tabs.splice(toIndex === null ? tabs.length : Math.min(toIndex, tabs.length), 0, tab)
+          return { ...p, tabs, active: tab.key }
+        }
+        return p
+      })
+      if (src !== dst && !list[src].tabs.length) list = withoutPane(list, src)
+      return list
+    })
+    setFocusedPane(src !== dst && panes[src].tabs.length === 1 && src < dst ? dst - 1 : dst)
+  }
+
+  /** Drags the divider after pane `index`, trading width between it and the next pane. */
+  function startResize(index: number, e: { preventDefault: () => void; clientX: number }) {
+    e.preventDefault()
+    const row = panesRowRef.current
+    if (!row) return
+    const total = panes.reduce((sum, p) => sum + p.size, 0)
+    const pair = panes[index].size + panes[index + 1].size
+    const startX = e.clientX
+    const startLeft = panes[index].size
+    const width = row.getBoundingClientRect().width
+    const move = (ev: MouseEvent) => {
+      const delta = ((ev.clientX - startX) / width) * total
+      const min = MIN_PANE_SHARE * total
+      const left = Math.min(Math.max(startLeft + delta, min), pair - min)
+      setPanes(prev => prev.map((p, i) => (i === index ? { ...p, size: left } : i === index + 1 ? { ...p, size: pair - left } : p)))
+    }
+    const stop = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', stop)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', stop)
+  }
+
+  function closeActiveWindow(pane?: number) {
+    setActiveMenu(null)
+    const active = panes[paneIndex(pane)].active
+    if (active) closeTab(paneIndex(pane) + 1, active)
+  }
+
+  /** With a pane: closes that pane's windows (and the pane itself when split). Without: back to one empty pane. */
+  function closeAllWindows(pane?: number) {
+    setActiveMenu(null)
+    if (pane !== undefined && panes.length > 1) return closePane(pane)
+    setPanes([newPane()])
+    setFocusedPane(0)
+    setSidebarOpen(false)
+  }
+
+  /** View menu layout: one pane (merging every pane's tabs into it), or side by side. */
+  function setSplitLayout(mode: SplitMode) {
+    if (mode !== 'none') {
+      if (panes.length === 1) splitPane(1)
       return
     }
-
-    if (pane === 1) {
-      if (!openTabsPane1.includes(windowId)) {
-        setOpenTabsPane1(prev => [...prev, windowId])
-      }
-      setActiveWindowPane1(windowId)
-    } else {
-      if (!openTabsPane2.includes(windowId)) {
-        setOpenTabsPane2(prev => [...prev, windowId])
-      }
-      setActiveWindowPane2(windowId)
-    }
-  }
-
-  function closeTab(pane: 1 | 2, windowId: WindowId) {
-    if (pane === 1) {
-      const remaining = openTabsPane1.filter(id => id !== windowId)
-      setOpenTabsPane1(remaining)
-      if (activeWindowPane1 === windowId) {
-        setActiveWindowPane1(remaining.length > 0 ? remaining[remaining.length - 1] : null)
-      }
-      if (remaining.length === 0 && openTabsPane2.length === 0) {
-        setSidebarOpen(false)
-      }
-    } else {
-      const remaining = openTabsPane2.filter(id => id !== windowId)
-      setOpenTabsPane2(remaining)
-      if (activeWindowPane2 === windowId) {
-        setActiveWindowPane2(remaining.length > 0 ? remaining[remaining.length - 1] : null)
-      }
-      if (remaining.length === 0) {
-        setSplitMode('none')
-      }
-      if (remaining.length === 0 && openTabsPane1.length === 0) {
-        setSidebarOpen(false)
-      }
-    }
-  }
-
-  function closeActiveWindow(pane: 1 | 2 = 1) {
-    setActiveMenu(null)
-    if (pane === 1 && activeWindowPane1) {
-      closeTab(1, activeWindowPane1)
-    } else if (pane === 2 && activeWindowPane2) {
-      closeTab(2, activeWindowPane2)
-    }
-  }
-
-  function closeAllWindows(pane?: 1 | 2) {
-    setActiveMenu(null)
-    if (!pane || pane === 1) {
-      setOpenTabsPane1([])
-      setActiveWindowPane1(null)
-    }
-
-    if (!pane || pane === 2) {
-      setOpenTabsPane2([])
-      setActiveWindowPane2(null)
-      if (splitMode !== 'none') setSplitMode('none')
-    }
-    setSidebarOpen(false)
+    setPanes(prev => {
+      const tabs = prev.flatMap(p => p.tabs).filter((t, i, all) => all.findIndex(o => o.key === t.key) === i)
+      return [{ ...prev[0], tabs, active: (prev[focusedPane] ?? prev[0]).active ?? tabs[0]?.key ?? null, size: 1 }]
+    })
+    setFocusedPane(0)
   }
 
   function goHome() {
@@ -288,26 +386,25 @@ export default function VSCodeWorkspace() {
 
   // Picking an option in the chat opens it and closes the chat; the hint shows how to get back.
   function openFromChat(windowId: WindowId, split?: boolean, config?: WindowConfig) {
-    openWindow(windowId, 1, split, config)
+    openWindow(windowId, undefined, split, config)
     setSidebarOpen(false)
     setChatHint(true)
   }
 
-  function openAllWindows(pane: 1 | 2 = 1) {
+  function openAllWindows(pane?: number) {
     setActiveMenu(null)
-    const allIds: WindowId[] = ALL_WINDOWS.map(w => w.id)
-    const allPresets: Partial<Record<WindowId, WindowConfig>> = {}
-    ALL_WINDOWS.forEach(w => {
-      if (w.presetConfig) allPresets[w.id] = w.presetConfig
-    })
-    setWindowConfigs(prev => ({ ...prev, ...allPresets }))
+    const tabs: Tab[] = ALL_WINDOWS.map(w => ({ key: tabKey(w.id, w.presetConfig), windowId: w.id, config: w.presetConfig, version: 0 }))
+    updatePane(paneIndex(pane), cur => ({ ...cur, tabs, active: 'insights' }))
+  }
 
-    if (pane === 1) {
-      setOpenTabsPane1(allIds)
-      setActiveWindowPane1('insights')
-    } else {
-      setOpenTabsPane2(allIds)
-      setActiveWindowPane2('insights')
+  /** Tab strip label and icon: SubSets show their own name ("SubSet 1"), other windows their title. */
+  function tabView(tab: Tab): PaneTab {
+    const win = ALL_WINDOWS.find(w => w.id === tab.windowId)
+    const sessionId = tab.windowId === 'builder' ? tab.config?.graphSessionId : undefined
+    return {
+      key: tab.key,
+      title: sessionId ? getGraphSession(sessionId)?.title || 'SubSet' : win?.title ?? tab.windowId,
+      Icon: sessionId ? Database : win?.Icon,
     }
   }
 
@@ -317,11 +414,11 @@ export default function VSCodeWorkspace() {
     setBottomPanelTab('evidence')
   }
 
-  function renderWindowComponent(windowId: WindowId | null) {
-    if (!windowId) return null
-    const cfg = windowConfigs[windowId] ?? ALL_WINDOWS.find(w => w.id === windowId)?.presetConfig ?? {}
-    const v = configVersions[windowId] || 0
-    const compKey = `${windowId}_v${v}_${refreshCount}`
+  function renderTab(tab: Tab | undefined, paneNumber: number) {
+    if (!tab) return null
+    const { windowId } = tab
+    const cfg = tab.config ?? ALL_WINDOWS.find(w => w.id === windowId)?.presetConfig ?? {}
+    const compKey = `${tab.key}_v${tab.version}_${refreshCount}`
 
     switch (windowId) {
       case 'insights':
@@ -335,9 +432,9 @@ export default function VSCodeWorkspace() {
           />
         )
       case 'graphdashboard':
-        return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', 1, false, { graphSessionId: id })} />
+        return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
       case 'database':
-        return <DatabaseView key={compKey} rows={rows} onCreateSections={() => openWindow('graphdashboard', 1, false)} />
+        return <DatabaseView key={compKey} rows={rows} onCreateSections={() => openWindow('graphdashboard', paneNumber, false)} />
       case 'winloss':
         return (
           <WinLossBenchmark
@@ -384,7 +481,7 @@ export default function VSCodeWorkspace() {
             <GraphBuilderPage
               key={compKey}
               sessionId={cfg.graphSessionId}
-              onDashboard={() => openWindow('graphdashboard', 1, false)}
+              onDashboard={() => openWindow('graphdashboard', paneNumber, false)}
             />
           )
         }
@@ -421,6 +518,26 @@ export default function VSCodeWorkspace() {
     }
   }
 
+  // What the Copilot sees: the window in the focused pane and any global filters.
+  const focusedConfig = focusedTab?.config
+  const workspaceContext = {
+    active_window: focusedTab?.windowId ?? null,
+    split_mode: splitMode,
+    focused_vehicle: focusedConfig
+      ? {
+          maker: focusedConfig.maker || globalMaker || undefined,
+          model: focusedConfig.model || undefined,
+          my: focusedConfig.year || globalYear || undefined,
+        }
+      : globalMaker || globalYear
+      ? {
+          maker: globalMaker || undefined,
+          my: globalYear || undefined,
+        }
+      : null,
+    global_filters: { maker: globalMaker, year: globalYear },
+  }
+
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-900 text-slate-200 font-sans antialiased select-none">
       {/* 1. Top Title Bar & Menu Dropdowns */}
@@ -433,7 +550,7 @@ export default function VSCodeWorkspace() {
         closeActiveWindow={closeActiveWindow}
         closeAllWindows={closeAllWindows}
         splitMode={splitMode}
-        setSplitMode={setSplitMode}
+        setSplitMode={setSplitLayout}
         setSidebarOpen={setSidebarOpen}
         bottomPanelOpen={bottomPanelOpen}
         setBottomPanelOpen={setBottomPanelOpen}
@@ -476,32 +593,15 @@ export default function VSCodeWorkspace() {
                   openFromChat('table')
                 }}
                 onClose={() => setSidebarOpen(false)}
-                workspaceContext={{
-                  active_window: activeWindowPane1,
-                  split_mode: splitMode,
-                  focused_vehicle:
-                    activeWindowPane1 && windowConfigs[activeWindowPane1]
-                      ? {
-                          maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                          model: windowConfigs[activeWindowPane1]?.model || undefined,
-                          my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                        }
-                      : globalMaker || globalYear
-                      ? {
-                          maker: globalMaker || undefined,
-                          my: globalYear || undefined,
-                        }
-                      : null,
-                  global_filters: { maker: globalMaker, year: globalYear },
-                }}
+                workspaceContext={workspaceContext}
                 onRefreshData={handleRefreshDb}
               />
             )}
 
             {activeActivity === 'explorer' && (
               <ExplorerSidebar
-                openTabsPane1={openTabsPane1}
-                openTabsPane2={openTabsPane2}
+                openTabsPane1={panes[0].tabs.map(t => t.windowId)}
+                openTabsPane2={panes.slice(1).flatMap(p => p.tabs.map(t => t.windowId))}
                 splitMode={splitMode}
                 onOpenWindow={openWindow}
                 onOpenAllWindows={openAllWindows}
@@ -550,77 +650,65 @@ export default function VSCodeWorkspace() {
               </button>
             </div>
           )}
-          {/* Main Editor Panes Container */}
-          <div className={`flex-1 flex ${splitMode === 'vertical' ? 'flex-col' : 'flex-row'} overflow-hidden`}>
-              {/* Pane 1 (Primary Editor) */}
-              <EditorPane
-                paneNumber={1}
-                openTabs={openTabsPane1}
-                activeWindow={activeWindowPane1}
-                setActiveWindow={setActiveWindowPane1}
-                onCloseTab={closeTab}
-                onCloseAll={closeAllWindows}
-                onOpenWindow={openWindow}
-                addDropdownOpen={addDropdownPane1}
-                setAddDropdownOpen={setAddDropdownPane1}
-                splitMode={splitMode}
-                setSplitMode={setSplitMode}
-                renderContent={renderWindowComponent}
-                renderLanding={
-                  !hasOpenTabs && chatLandingOpen
-                    ? () => (
-                        <ChatbotSidebar
-                          rows={rows}
-                          onOpenWindow={openFromChat}
-                          onApplyFilter={mk => {
-                            if (mk) setGlobalMaker(mk)
-                            openFromChat('table')
-                          }}
-                          workspaceContext={{
-                            active_window: activeWindowPane1,
-                            split_mode: splitMode,
-                            focused_vehicle:
-                              activeWindowPane1 && windowConfigs[activeWindowPane1]
-                                ? {
-                                    maker: windowConfigs[activeWindowPane1]?.maker || globalMaker || undefined,
-                                    model: windowConfigs[activeWindowPane1]?.model || undefined,
-                                    my: windowConfigs[activeWindowPane1]?.year || globalYear || undefined,
-                                  }
-                                : globalMaker || globalYear
-                                ? {
-                                    maker: globalMaker || undefined,
-                                    my: globalYear || undefined,
-                                  }
-                                : null,
-                            global_filters: { maker: globalMaker, year: globalYear },
-                          }}
-                          onRefreshData={handleRefreshDb}
-                          isLanding={true}
-                          onClose={closeChatLanding}
-                        />
-                      )
-                    : undefined
-                }
-              />
-
-              {/* Pane 2 (Secondary Split Editor) */}
-              {splitMode !== 'none' && (
+          {/* Main Editor Panes: columns side by side, each with its own tab-strip segment. A divider between
+              columns runs through the strip and the content, and can be dragged to resize. */}
+          <div ref={panesRowRef} className="flex-1 flex flex-row overflow-hidden">
+            {panes.map((pane, index) => (
+              <Fragment key={pane.id}>
+                {index > 0 && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize panes"
+                    title="Drag to resize"
+                    onMouseDown={e => startResize(index - 1, e)}
+                    className="pane-divider"
+                  />
+                )}
                 <EditorPane
-                  paneNumber={2}
-                  openTabs={openTabsPane2}
-                  activeWindow={activeWindowPane2}
-                  setActiveWindow={setActiveWindowPane2}
-                  onCloseTab={closeTab}
-                  onCloseAll={closeAllWindows}
+                  paneNumber={index + 1}
+                  paneCount={panes.length}
+                  size={pane.size}
+                  isFocused={index === focusedPane}
+                  onFocus={() => setFocusedPane(index)}
+                  tabs={pane.tabs.map(tabView)}
+                  activeKey={pane.active}
+                  onSelectTab={key => updatePane(index, cur => ({ ...cur, active: key }))}
+                  onCloseTab={key => closeTab(index + 1, key)}
+                  onCloseAll={() => closeAllWindows(index + 1)}
+                  onSplit={() => splitPane(index + 1)}
+                  onClosePane={() => closePane(index + 1)}
+                  isDragging={draggedTab !== null}
+                  onTabDragStart={tabIndex => setDraggedTab({ pane: index + 1, index: tabIndex })}
+                  onTabDrop={toIndex => {
+                    if (draggedTab) moveTab(draggedTab, index + 1, toIndex)
+                    setDraggedTab(null)
+                  }}
+                  onTabDragEnd={() => setDraggedTab(null)}
                   onOpenWindow={openWindow}
-                  addDropdownOpen={addDropdownPane2}
-                  setAddDropdownOpen={setAddDropdownPane2}
-                  splitMode={splitMode}
-                  setSplitMode={setSplitMode}
-                  renderContent={renderWindowComponent}
+                  content={renderTab(pane.tabs.find(t => t.key === pane.active), index + 1)}
+                  renderLanding={
+                    panes.length === 1 && !hasOpenTabs && chatLandingOpen
+                      ? () => (
+                          <ChatbotSidebar
+                            rows={rows}
+                            onOpenWindow={openFromChat}
+                            onApplyFilter={mk => {
+                              if (mk) setGlobalMaker(mk)
+                              openFromChat('table')
+                            }}
+                            workspaceContext={workspaceContext}
+                            onRefreshData={handleRefreshDb}
+                            isLanding={true}
+                            onClose={closeChatLanding}
+                          />
+                        )
+                      : undefined
+                  }
                 />
-              )}
-            </div>
+              </Fragment>
+            ))}
+          </div>
 
           {/* 4. Bottom Panel Drawer (VS Code Terminal / Evidence Dock) */}
           <BottomPanel

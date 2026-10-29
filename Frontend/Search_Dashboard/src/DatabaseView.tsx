@@ -1,7 +1,8 @@
 // Spreadsheet view of every collected record and field; "Create sections" leads into the graph gallery.
 import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Database, Download, LayoutGrid, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Database, LayoutGrid, Search } from 'lucide-react'
 import { fullLabel, isFeatureKey, type Row } from './features'
+import SheetHeader, { SheetDownloadButton, SheetZoomControls, downloadCsv, useSheetZoom } from './SheetHeader'
 
 const LEAD_COLUMNS = ['maker', 'model', 'my', 'trim', 'pt', 'class', 'msrp']
 const PAGE_SIZE = 100
@@ -21,6 +22,7 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
   const [sortDesc, setSortDesc] = useState(false)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<{ row: number; col: number } | null>(null)
+  const sheetZoom = useSheetZoom()
 
   const columns = useMemo(() => {
     const keys = new Set<string>()
@@ -53,61 +55,34 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
     setPage(1)
   }
 
-  function exportCSV() {
-    const esc = (v: unknown) => `"${cellText(v).replace(/"/g, '""')}"`
-    const csv = [columns.map(esc).join(','), ...filtered.map(r => columns.map(c => esc(r[c])).join(','))].join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `fcri_database_${new Date().toISOString().slice(0, 10)}.csv`
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-
   return (
-    <div className="h-full flex flex-col bg-white text-slate-800 font-sans select-text overflow-hidden">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700">
-            <Database className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="text-xs font-bold text-slate-900">Database</div>
-            <div className="text-[10px] text-slate-500">
-              {filtered.length} of {rows.length} records · {columns.length} fields
-            </div>
-          </div>
-          <div className="relative ml-3">
+    <div className="database-view h-full flex flex-col bg-white text-slate-800 font-sans select-text overflow-hidden">
+      {/* Toolbar shared with SubSet pages; "Graphs" leads into Data Isolation */}
+      <SheetHeader
+        leading={{ icon: <Database className="h-4 w-4" />, label: 'Database' }}
+        title="Database"
+        subtitle={`${filtered.length} of ${rows.length} records · ${columns.length} fields`}
+        view="data"
+        onViewChange={next => { if (next === 'graphs') onCreateSections() }}
+        actions={<>
+          <div className="relative">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               placeholder="Search all fields..."
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); setSelected(null) }}
-              className="w-56 rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs placeholder-slate-400 focus:border-emerald-500 focus:outline-none"
+              className="sheet-search"
             />
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={exportCSV}
-            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            <Download className="h-3.5 w-3.5 text-emerald-600" />
-            <span>CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCreateSections}
-            className="flex items-center gap-1.5 rounded-md border border-rose-600 bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
+          <SheetZoomControls {...sheetZoom} />
+          <SheetDownloadButton onClick={() => downloadCsv('fcri_database', columns, filtered)} />
+          <button type="button" onClick={onCreateSections} className="sheet-action is-primary">
+            <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Create sections</span>
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Formula bar: the selected cell's reference and full value */}
       <div className="flex items-center border-b border-slate-200 text-xs shrink-0">
@@ -122,11 +97,11 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
       </div>
 
       {/* Grid */}
-      <div className="flex-1 overflow-auto">
+      <div ref={sheetZoom.wheelRef} className="flex-1 overflow-auto">
         {rows.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">No records loaded yet.</div>
         ) : (
-          <table className="border-separate border-spacing-0 text-xs">
+          <table className="border-separate border-spacing-0 text-xs" style={{ zoom: sheetZoom.zoom }}>
             <thead className="sticky top-0 z-20">
               <tr>
                 <th className="sticky left-0 z-30 w-12 min-w-12 border-b border-r border-slate-300 bg-slate-100" />

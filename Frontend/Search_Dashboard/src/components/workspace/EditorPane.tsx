@@ -1,71 +1,132 @@
-import { BarChart3, Columns2, Database, Rows2, Plus, Trophy, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
-import type { WindowId, SplitMode, WindowConfig } from '../../types/workspace'
+import { BarChart3, Columns2, Database, Plus, Trophy, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
+import type { ComponentType, ReactNode } from 'react'
+import { useState } from 'react'
+import type { WindowId, WindowConfig } from '../../types/workspace'
 import { ALL_WINDOWS, PRESET_LAUNCH_CARDS } from './windowRegistry'
-import type { ReactNode } from 'react'
+
+/** What the tab strip needs to draw one tab. */
+export interface PaneTab {
+  key: string
+  title: string
+  Icon?: ComponentType<{ className?: string }>
+}
 
 interface EditorPaneProps {
-  paneNumber: 1 | 2
-  openTabs: WindowId[]
-  activeWindow: WindowId | null
-  setActiveWindow: (id: WindowId | null) => void
-  onCloseTab: (pane: 1 | 2, id: WindowId) => void
-  onCloseAll: (pane: 1 | 2) => void
-  onOpenWindow: (id: WindowId, pane?: 1 | 2, split?: boolean, config?: WindowConfig) => void
-  addDropdownOpen: boolean
-  setAddDropdownOpen: (open: boolean) => void
-  splitMode: SplitMode
-  setSplitMode: (mode: SplitMode) => void
-  renderContent: (windowId: WindowId | null) => ReactNode
+  /** 1-based position of this pane among the open panes. */
+  paneNumber: number
+  paneCount: number
+  /** Relative width; panes share the row in proportion to their sizes. */
+  size: number
+  isFocused: boolean
+  onFocus: () => void
+  tabs: PaneTab[]
+  activeKey: string | null
+  onSelectTab: (key: string | null) => void
+  onCloseTab: (key: string) => void
+  onCloseAll: () => void
+  onSplit: () => void
+  onClosePane: () => void
+  /** A tab is being dragged somewhere in the workspace (it can be dropped on any pane's strip). */
+  isDragging: boolean
+  onTabDragStart: (index: number) => void
+  /** Drop at `index` in this pane, or at the end when null. */
+  onTabDrop: (index: number | null) => void
+  onTabDragEnd: () => void
+  onOpenWindow: (id: WindowId, pane?: number, split?: boolean, config?: WindowConfig) => void
+  /** The active tab's window, or null for the welcome screen. */
+  content: ReactNode
   renderLanding?: () => ReactNode
 }
 
 export default function EditorPane({
   paneNumber,
-  openTabs,
-  activeWindow,
-  setActiveWindow,
+  paneCount,
+  size,
+  isFocused,
+  onFocus,
+  tabs,
+  activeKey,
+  onSelectTab,
   onCloseTab,
   onCloseAll,
+  onSplit,
+  onClosePane,
+  isDragging,
+  onTabDragStart,
+  onTabDrop,
+  onTabDragEnd,
   onOpenWindow,
-  addDropdownOpen,
-  setAddDropdownOpen,
-  splitMode,
-  setSplitMode,
-  renderContent,
+  content,
   renderLanding,
 }: EditorPaneProps) {
+  // Where a dragged tab would land in this pane's strip (a tab index, 'end', or nothing).
+  const [dropAt, setDropAt] = useState<number | 'end' | null>(null)
+  const isSplit = paneCount > 1
+  const showContent = activeKey !== null
+
   return (
     <div
-      className={`flex-1 flex flex-col min-w-0 min-h-0 bg-slate-900 overflow-hidden ${
-        paneNumber === 1 && splitMode !== 'none' ? 'border-r border-slate-800' : ''
-      }`}
+      onMouseDownCapture={onFocus}
+      style={{ flexGrow: size, flexBasis: 0 }}
+      className={`flex flex-col min-w-0 min-h-0 bg-slate-900 overflow-hidden${isSplit && isFocused ? ' theme-focused-pane' : ''}`}
     >
-      {/* Tab Header Bar (hidden on the chat landing, which is its own screen, not a tab, and when no tabs are open) */}
-      {!renderLanding && openTabs.length > 0 && <div className="h-9 bg-slate-950 flex items-center justify-between border-b border-slate-800 overflow-x-auto shrink-0 select-none">
-        <div className="flex items-center h-full">
-          {openTabs.map(tabId => {
-            const win = ALL_WINDOWS.find(w => w.id === tabId)
-            const active = activeWindow === tabId
-            const Icon = win?.Icon ?? FileText
+      {/* Tab strip segment. Every pane's segment is the same height, so side by side they read as one
+          strip with a divider line between panes. Hidden on the chat landing (its own screen, not a tab)
+          and on an unsplit screen with no tabs. */}
+      {!renderLanding && (tabs.length > 0 || isSplit) && <div
+        className={`h-9 bg-slate-950 flex items-stretch justify-between border-b border-slate-800 shrink-0 select-none${isDragging && dropAt === 'end' ? ' theme-drop-zone' : ''}`}
+        onDragOver={e => {
+          if (!isDragging) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.dropEnd) setDropAt('end')
+        }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(null) }}
+        onDrop={e => {
+          e.preventDefault()
+          onTabDrop(typeof dropAt === 'number' ? dropAt : null)
+          setDropAt(null)
+        }}
+      >
+        <div className="flex items-stretch min-w-0 overflow-x-auto">
+          {tabs.map((tab, index) => {
+            const active = activeKey === tab.key
+            const Icon = tab.Icon ?? FileText
             return (
               <div
-                key={tabId}
-                onClick={() => setActiveWindow(tabId)}
-                className={`h-full px-3 flex items-center gap-2 border-r border-slate-800 cursor-pointer text-xs relative group transition-colors ${
+                key={tab.key}
+                draggable
+                onDragStart={e => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', tab.key)
+                  onTabDragStart(index)
+                }}
+                onDragOver={e => {
+                  if (!isDragging) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDropAt(index)
+                }}
+                onDragEnd={() => { setDropAt(null); onTabDragEnd() }}
+                onClick={() => onSelectTab(tab.key)}
+                title={`${tab.title} (drag to reorder or move to another pane)`}
+                className={`shrink-0 px-3 flex items-center gap-2 border-r border-slate-800 cursor-pointer text-xs relative group transition-colors ${
                   active
                     ? 'theme-active-tab bg-slate-900 text-white font-medium'
                     : 'bg-slate-950 text-slate-400 hover:bg-slate-900 hover:text-slate-200'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-blue-400' : 'text-slate-500'}`} />
-                <span className="whitespace-nowrap">{win?.title}</span>
+                {/* Drop marker: the dragged tab lands before this one */}
+                {isDragging && dropAt === index && <span aria-hidden="true" className="absolute top-1 bottom-1 left-0 w-0.5 bg-blue-500" />}
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-blue-400' : 'text-slate-500'}`} />
+                <span className="whitespace-nowrap">{tab.title}</span>
                 <button
                   onClick={e => {
                     e.stopPropagation()
-                    onCloseTab(paneNumber, tabId)
+                    onCloseTab(tab.key)
                   }}
                   className="w-4 h-4 rounded flex items-center justify-center text-[10px] text-slate-500 hover:text-white hover:bg-slate-800 cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
-                  title={`Close ${win?.title} (Ctrl+W)`}
+                  title={`Close ${tab.title} (Ctrl+W)`}
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -73,54 +134,47 @@ export default function EditorPane({
             )
           })}
 
-          {/* '+' Dropdown Button to Open a Window in this Pane */}
-          <div className="relative">
-            <button
-              onClick={e => {
-                e.stopPropagation()
-                setActiveWindow(null)
-                setAddDropdownOpen(false)
-              }}
-              className="px-2.5 py-1 text-xs text-slate-400 hover:text-white hover:bg-slate-900 cursor-pointer transition-colors"
-              title="Open the welcome screen"
-              aria-label="Open the welcome screen"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          {/* '+' Button: open the welcome screen in this pane to pick another window */}
+          <button
+            onClick={e => {
+              e.stopPropagation()
+              onSelectTab(null)
+            }}
+            className="shrink-0 px-2.5 text-xs text-slate-400 hover:text-white hover:bg-slate-900 cursor-pointer transition-colors"
+            title="Open the welcome screen"
+            aria-label="Open the welcome screen"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+          {/* Empty strip space: dropping a tab here moves it to the end of this pane */}
+          <div data-drop-end="true" className="flex-1 min-w-6" />
         </div>
 
-        {/* Pane Action Controls */}
-        <div className="flex items-center gap-1 px-2 text-slate-400">
-          {paneNumber === 1 ? (
-            <>
-              <button
-                onClick={() => onCloseAll(1)}
-                className="px-2 py-0.5 hover:text-rose-400 hover:bg-slate-900 rounded cursor-pointer text-[11px] font-mono transition-colors"
-                title="Close All Windows in Pane 1"
-              >
-                Close All
-              </button>
-              <button
-                onClick={() => setSplitMode(splitMode === 'horizontal' ? 'none' : 'horizontal')}
-                className="p-1 hover:text-white hover:bg-slate-900 rounded cursor-pointer transition-colors"
-                title="Split Window Right"
-              >
-                <Columns2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setSplitMode(splitMode === 'vertical' ? 'none' : 'vertical')}
-                className="p-1 hover:text-white hover:bg-slate-900 rounded cursor-pointer transition-colors"
-                title="Split Window Down"
-              >
-                <Rows2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          ) : (
+        {/* Pane controls: icons only, so narrow panes keep the strip on one line */}
+        <div className="flex shrink-0 items-center gap-0.5 px-1.5 text-slate-400">
+          {tabs.length > 0 && !isSplit && (
             <button
-              onClick={() => setSplitMode('none')}
+              onClick={onCloseAll}
+              className="px-2 py-0.5 hover:text-rose-400 hover:bg-slate-900 rounded cursor-pointer text-[11px] font-mono transition-colors"
+              title="Close all windows"
+            >
+              Close All
+            </button>
+          )}
+          <button
+            onClick={onSplit}
+            className="p-1 hover:text-white hover:bg-slate-900 rounded cursor-pointer transition-colors"
+            title="Split screen: open another pane next to this one (click again for more)"
+            aria-label="Split screen"
+          >
+            <Columns2 className="w-3.5 h-3.5" />
+          </button>
+          {isSplit && (
+            <button
+              onClick={onClosePane}
               className="p-1 hover:text-white hover:bg-slate-900 rounded cursor-pointer transition-colors"
-              title="Close Split Window"
+              title="Close this pane"
+              aria-label="Close this pane"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -129,9 +183,9 @@ export default function EditorPane({
       </div>}
 
       {/* Pane Content Viewport */}
-      <div className={`flex-1 overflow-y-auto ${activeWindow ? 'theme-view bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
-        {activeWindow ? (
-          renderContent(activeWindow)
+      <div className={`flex-1 overflow-y-auto ${showContent ? 'theme-view bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
+        {showContent ? (
+          content
         ) : renderLanding ? (
           renderLanding()
         ) : (
