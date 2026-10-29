@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react'
-import { BarChart3, Bot, Database, History, Trophy, X, Sparkles } from 'lucide-react'
+import { useState, useRef, useEffect, useMemo } from 'react'
+import { BarChart3, Bot, Database, Globe, History, Trophy, X, Sparkles } from 'lucide-react'
 import type { WindowId, WindowConfig } from './types/workspace'
 import type { Row } from './features'
 import {
@@ -12,6 +12,7 @@ import {
 import ChatMessageItem from './components/chat/ChatMessageItem'
 import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
+import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
@@ -59,6 +60,12 @@ export default function ChatbotSidebar({
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const fcriRowCount = rows.filter(r => r.data_source === 'scraped').length || rows.length
+
+  // Start Scrape form (quick action in both chat views); suggestions come from the loaded rows
+  const [showScrapeForm, setShowScrapeForm] = useState(false)
+  const distinct = (key: string) => [...new Set(rows.map(r => String(r[key] ?? '').trim()).filter(Boolean))].sort()
+  const scrapeMakes = useMemo(() => distinct('maker'), [rows])
+  const scrapeSegments = useMemo(() => distinct('class'), [rows])
 
   // Save the history index locally so it remains available during the session.
   useEffect(() => {
@@ -352,34 +359,42 @@ export default function ChatbotSidebar({
     }
   }
 
+  /** Queues a collection run and returns its id; throws with the backend's reason if it is rejected. */
+  async function postCollection(request: Record<string, unknown>): Promise<number> {
+    const res = await fetch('/api/agent/collect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    })
+
+    if (!res.ok) {
+      const errorText = await res.text()
+      let errorDetail = errorText
+      try {
+        const parsed = JSON.parse(errorText)
+        errorDetail = parsed.detail || parsed.message || errorText
+        // FastAPI validation errors arrive as a list of {loc, msg}
+        if (Array.isArray(errorDetail)) errorDetail = errorDetail.map((d: { msg?: string }) => d.msg).join('; ')
+      } catch {
+        // ignore
+      }
+      throw new Error(errorDetail || `Collection rejected (HTTP ${res.status})`)
+    }
+
+    const { run_id } = await res.json()
+    return run_id
+  }
+
   async function handleStartScrape(msgId: string, confirmData: ScrapeConfirmData) {
     try {
-      const res = await fetch('/api/agent/collect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          brand: confirmData.brand,
-          model: confirmData.model,
-          site_url: confirmData.url || `https://www.${confirmData.brand.toLowerCase()}.com`,
-          years: [confirmData.year || 2026],
-          allow_paid_calls: true,
-          max_model_calls: confirmData.call_budget || 16,
-        }),
+      const run_id = await postCollection({
+        brand: confirmData.brand,
+        model: confirmData.model,
+        site_url: confirmData.url || `https://www.${confirmData.brand.toLowerCase()}.com`,
+        years: [confirmData.year || 2026],
+        allow_paid_calls: true,
+        max_model_calls: confirmData.call_budget || 16,
       })
-
-      if (!res.ok) {
-        const errorText = await res.text()
-        let errorDetail = errorText
-        try {
-          const parsed = JSON.parse(errorText)
-          errorDetail = parsed.detail || parsed.message || errorText
-        } catch {
-          // ignore
-        }
-        throw new Error(errorDetail || `Collection rejected (HTTP ${res.status})`)
-      }
-
-      const { run_id } = await res.json()
 
       setMessages(prev =>
         prev.map(m =>
@@ -417,6 +432,37 @@ export default function ChatbotSidebar({
         )
       )
     }
+  }
+
+  /** Start Scrape form: the run is queued first, so a rejected request stays in the form instead of the chat. */
+  async function handleFormScrape(form: ScrapeForm) {
+    const run_id = await postCollection({
+      brand: form.brand,
+      model: form.model,
+      site_url: form.url,
+      years: [form.year],
+      segment: form.segment || null,
+      allow_paid_calls: true,
+      max_model_calls: form.callBudget,
+      web_search: form.webSearch,
+      fill_missing_only: form.fillMissingOnly,
+    })
+
+    const msgId = `s_${Date.now()}`
+    const vehicle = `${form.year} ${form.brand} ${form.model}`
+    setShowHistoryView(false)
+    setMessages(prev => [
+      ...prev,
+      {
+        id: msgId,
+        sender: 'assistant',
+        text: `Started a scrape for **${vehicle}** from ${form.url}.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        scrapeConfirm: { brand: form.brand, model: form.model, year: form.year, url: form.url, call_budget: form.callBudget },
+        scrapeJob: { run_id, status: 'queued', phase: 'Starting autonomous agent...', complete: false },
+      },
+    ])
+    pollScrapeProgress(msgId, run_id)
   }
 
   function handleCancelScrape(msgId: string) {
@@ -479,9 +525,20 @@ export default function ChatbotSidebar({
     }, 2000)
   }
 
+  const scrapeFormModal = (
+    <StartScrapeModal
+      open={showScrapeForm}
+      onClose={() => setShowScrapeForm(false)}
+      onSubmit={handleFormScrape}
+      makes={scrapeMakes}
+      segments={scrapeSegments}
+    />
+  )
+
   if (isLanding) {
     return (
       <div className="h-full flex flex-col bg-slate-950 text-slate-200 font-sans select-none overflow-hidden">
+        {scrapeFormModal}
         {/* Landing Top Header */}
         <div className="px-6 py-3 bg-slate-950/90 border-b border-slate-800/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -567,7 +624,15 @@ export default function ChatbotSidebar({
 
               <div className="pt-2" aria-label="Quick actions">
                 <div className="mb-2 text-[10px] uppercase tracking-wider text-slate-500 font-mono">Quick actions</div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowScrapeForm(true)}
+                    className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-600/10 px-3 py-2 text-left text-xs text-emerald-200 transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
+                  >
+                    <Globe className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <span>Start Scrape</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => onOpenWindow('insights', false, { maker: '', year: '2025' })}
@@ -620,6 +685,7 @@ export default function ChatbotSidebar({
 
   return (
     <div className="h-full flex flex-col bg-slate-950 text-slate-200 font-sans text-xs select-none">
+      {scrapeFormModal}
       {/* Sidebar Header */}
       <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-1.5">
@@ -694,6 +760,19 @@ export default function ChatbotSidebar({
           <div ref={messagesEndRef} />
         </div>
       )}
+
+      {/* Quick actions (compact) */}
+      <div className="px-2.5 pt-2 pb-0.5 bg-slate-900 border-t border-slate-800 flex items-center gap-1.5 shrink-0" aria-label="Quick actions">
+        <span className="text-[9px] uppercase tracking-wider text-slate-500 font-mono">Quick actions</span>
+        <button
+          type="button"
+          onClick={() => setShowScrapeForm(true)}
+          className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-600/10 px-2 py-0.5 text-[11px] text-emerald-200 cursor-pointer transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
+        >
+          <Globe className="h-3 w-3 shrink-0 text-emerald-400" />
+          <span>Start Scrape</span>
+        </button>
+      </div>
 
       {/* Input Form */}
       <ChatInputBox
