@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EvidenceCard, FieldEvidence, sourceLabel } from './EvidencePanel'
+import { ManualTag, isManual } from './editing'
 import { GROUPS, featureLabel, fullLabel, isAvailable, isUnofficial, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
 
 const KIND_STYLE: Record<Kind, string> = {
@@ -23,7 +24,7 @@ const KIND_ORDER: Record<Kind, number> = { yes: 0, option: 1, no: 2, err: 3 }
 export function Badge({ row, field }: { row: Row, field: string }) {
   return <><span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${badgeStyle(row, field)}`}>
     {valueText(row, field)}
-  </span>{isUnofficial(row, field) && <UnofficialTag />}</>
+  </span>{isUnofficial(row, field) && <UnofficialTag />}{isManual(row, field) && <ManualTag />}</>
 }
 
 export function UnofficialTag({ what = 'value' }: { what?: string }) {

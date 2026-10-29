@@ -27,6 +27,7 @@ import IngestModal from './components/workspace/IngestModal'
 
 // Sidebars
 import ChatbotSidebar from './ChatbotSidebar'
+import { EditHost, ROW_SAVED, type RowSaved } from './editing'
 import ExplorerSidebar from './components/sidebar/ExplorerSidebar'
 import FiltersSidebar from './components/sidebar/FiltersSidebar'
 import EvidenceSidebar from './components/sidebar/EvidenceSidebar'
@@ -156,6 +157,16 @@ export default function VSCodeWorkspace() {
     })()
     return () => controller.abort()
   }, [refreshCount])
+
+  // A manual edit or new trim replaces / joins the shared rows in place, so open windows keep their state.
+  useEffect(() => {
+    const onSaved = (e: Event) => {
+      const { row } = (e as CustomEvent<RowSaved>).detail
+      setRows(prev => prev.some(r => r.id === row.id) ? prev.map(r => (r.id === row.id ? row : r)) : [...prev, row])
+    }
+    window.addEventListener(ROW_SAVED, onSaved)
+    return () => window.removeEventListener(ROW_SAVED, onSaved)
+  }, [])
 
   // Click outside to close menus and dropdowns
   useEffect(() => {
@@ -724,6 +735,8 @@ export default function VSCodeWorkspace() {
           />
         </main>
       </div>
+
+      <EditHost />
 
       {/* 5. VS Code Bottom Status Bar (24px) */}
       <StatusBar
