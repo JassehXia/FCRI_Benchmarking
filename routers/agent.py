@@ -53,6 +53,22 @@ async def start_collection(payload: CollectionRequest, background_tasks: Backgro
     return {"run_id": run_id, "status": "queued"}
 
 
+@router.get("/suggest-url")
+def suggest_url(brand: str, model: str):
+    """The starting URL the chatbot would use for this vehicle, for prefilling the Start Scrape form."""
+    from routers.chat import KNOWN_VEHICLES, resolve_vehicle_url
+
+    known = next((v for v in KNOWN_VEHICLES
+                  if v.get("brand", "").upper() == brand.strip().upper()
+                  and v.get("model", "").upper() == model.strip().upper()
+                  and v.get("url") and not v.get("skip")), None)
+    return {
+        "url": known["url"] if known else resolve_vehicle_url(brand, model),
+        "known": known is not None,
+        "segment": known.get("class") if known else None,
+    }
+
+
 @router.get("/collections/{run_id}")
 def collection_status(run_id: int):
     """Returns the live phase, progress, and captured evidence for a collection run."""
