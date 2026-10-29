@@ -29,7 +29,7 @@ const STEPS: Step[] = [
   {
     target: 'activity-explorer',
     title: 'Open analysis windows',
-    body: 'Executive Overview, Win / Loss, Price Tier Matrix, Data Matrix, Graph Studio and more. Windows open as tabs; drag a tab or split a pane to compare side by side.',
+    body: 'Executive Overview, Win / Loss, Price Tier Matrix, Raw Data Explorer, Graph Studio and more. Windows open as tabs; drag a tab or split a pane to compare side by side.',
   },
   {
     target: 'activity-filters',
@@ -42,7 +42,7 @@ const STEPS: Step[] = [
   },
   {
     title: 'Fix or add data',
-    body: 'In Data Matrix and Raw Data Explorer you can edit a value or add a trim. Changes are saved for everyone, with your name and note in the edit history.',
+    body: 'In Raw Data Explorer, click a value to see its source and edit it, or add a trim. Changes are saved for everyone, with your name and note in the edit history.',
   },
   {
     target: 'menu-bar',

@@ -86,7 +86,7 @@ export default function BottomPanel({
               </div>
             ) : (
               <p className="text-[#858585]">
-                No cell currently selected for inspection. Click any cell in the Data Matrix or Raw Data Explorer to view verified quote citations.
+                No cell currently selected for inspection. Click any cell in the Raw Data Explorer to view verified quote citations.
               </p>
             )}
           </div>

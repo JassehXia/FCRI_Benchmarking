@@ -1,4 +1,4 @@
-// Manual data entry: correct a value or add a trim from Trim Deep Dive, Data Matrix and Raw Data Explorer.
+// Manual data entry: correct a value or add a trim from the Raw Data Explorer.
 // Saves go to /api/features (open to anyone using the dashboard). Each saved row is broadcast as
 // ROW_SAVED so the workspace swaps it into its data without reloading the windows.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'

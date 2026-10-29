@@ -194,14 +194,14 @@ export default function ChatMessageItem({
               <div className="pt-2 flex flex-col gap-1.5 border-t border-slate-800/80">
                 <button
                   onClick={() =>
-                    onOpenWindow('table', false, {
-                      manufacturer: msg.scrapeConfirm?.brand,
+                    onOpenWindow('raw', false, {
+                      maker: msg.scrapeConfirm?.brand,
                     })
                   }
                   className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Table2 className="w-3.5 h-3.5" />
-                  <span>View in Data Table</span>
+                  <span>View in Raw Data Explorer</span>
                 </button>
               </div>
             )}

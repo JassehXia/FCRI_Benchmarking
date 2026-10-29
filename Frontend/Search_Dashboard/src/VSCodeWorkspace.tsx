@@ -4,7 +4,6 @@ import type { WindowId, SplitMode, ActivityId, BottomPanelTab, WindowConfig } fr
 import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistry'
 
 // Windows
-import DataTable from './DataTable'
 import GraphsPage from './GraphsPage'
 import GraphDashboard, { GRAPH_SESSIONS_EVENT, getGraphSession } from './GraphDashboard'
 import GraphBuilderPage from './GraphBuilderPage'
@@ -476,7 +475,6 @@ export default function VSCodeWorkspace() {
           <RawDataView
             key={compKey}
             rows={rows}
-            onOpenEvidence={handleOpenEvidence}
             initialSearch={cfg.searchTerm}
             initialMaker={cfg.maker}
             initialModel={cfg.model}
@@ -501,15 +499,6 @@ export default function VSCodeWorkspace() {
             initialChartKind={cfg.graphKind ?? 'bar'}
             initialChartSort={cfg.graphSort ?? 'value-desc'}
             initialCars={cfg.graphCars}
-          />
-        )
-      case 'table':
-        return (
-          <DataTable
-            key={compKey}
-            rows={rows}
-            initialManufacturer={cfg.manufacturer ?? ''}
-            initialFeature={cfg.feature ?? ''}
           />
         )
       case 'verbatims':
@@ -597,8 +586,7 @@ export default function VSCodeWorkspace() {
                 rows={rows}
                 onOpenWindow={openFromChat}
                 onApplyFilter={mk => {
-                  if (mk) setGlobalMaker(mk)
-                  openFromChat('table')
+                  openFromChat('raw', false, mk ? { maker: mk } : undefined)
                 }}
                 onClose={() => setSidebarOpen(false)}
                 workspaceContext={workspaceContext}
@@ -694,8 +682,7 @@ export default function VSCodeWorkspace() {
                             rows={rows}
                             onOpenWindow={openFromChat}
                             onApplyFilter={mk => {
-                              if (mk) setGlobalMaker(mk)
-                              openFromChat('table')
+                              openFromChat('raw', false, mk ? { maker: mk } : undefined)
                             }}
                             workspaceContext={workspaceContext}
                             onRefreshData={handleRefreshDb}

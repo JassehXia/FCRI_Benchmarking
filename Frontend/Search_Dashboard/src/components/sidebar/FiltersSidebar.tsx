@@ -79,7 +79,7 @@ export default function FiltersSidebar({
           <div className="space-y-1.5">
             {[
               { title: 'Compact SUV Heat & Vent', make: 'Toyota', win: 'insights' },
-              { title: 'Honda vs Competitor Lumbar', make: 'Honda', win: 'table' },
+              { title: 'Honda vs Competitor Lumbar', make: 'Honda', win: 'raw' },
               { title: 'Full Catalog Raw Table', make: '', win: 'raw' },
             ].map((preset, idx) => (
               <button

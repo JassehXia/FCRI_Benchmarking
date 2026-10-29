@@ -4,7 +4,6 @@ export type WindowId =
   | 'insights'
   | 'winloss'
   | 'pricetier'
-  | 'table'
   | 'raw'
   | 'builder'
   | 'graphdashboard'

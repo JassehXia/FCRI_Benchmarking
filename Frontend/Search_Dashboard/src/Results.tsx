@@ -78,7 +78,7 @@ export function FeatureTable({ rows, field }: { rows: Row[], field: string }) {
 }
 
 /** The proof for one cell, floating next to it. Closes on Escape, an outside click, scrolling or resizing. */
-function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: string, anchor: DOMRect, onClose: () => void }) {
+export function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: string, anchor: DOMRect, onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ top: anchor.bottom + 8, left: anchor.left })
   useLayoutEffect(() => {

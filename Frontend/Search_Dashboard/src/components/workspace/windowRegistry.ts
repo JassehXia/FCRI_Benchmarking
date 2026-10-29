@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, Sheet, Table2, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, Sheet, Trophy } from 'lucide-react'
 import type { TabItem } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -28,15 +28,6 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'Feature penetration across MSRP brackets ($30k-$65k+)',
     badge: 'All Segments',
     presetConfig: { maker: '' },
-  },
-  {
-    id: 'table',
-    title: 'Data Matrix',
-    Icon: Table2,
-    shortcut: 'Ctrl+5',
-    description: 'Compare all seating features side by side with dealer audit quotes',
-    badge: 'Full Spec Sheet',
-    presetConfig: { manufacturer: 'Toyota', feature: '' },
   },
   {
     id: 'raw',
@@ -131,15 +122,6 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
     tagColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
     Icon: DollarSign,
     preset: { maker: '' },
-  },
-  {
-    id: 'table',
-    title: 'Toyota Seating Features Audit Grid',
-    subtitle: 'Browse Toyota trim matrix with official manufacturer brochures and audit proof quotes.',
-    badge: 'Audit Citations',
-    tagColor: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
-    Icon: Table2,
-    preset: { manufacturer: 'Toyota' },
   },
   {
     id: 'verbatims',

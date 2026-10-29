@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useCallback, useState, useMemo } from 'react'
 import {
   Search,
   Filter,
@@ -13,10 +13,10 @@ import {
 } from 'lucide-react'
 import { GROUPS, featureLabel, type Row } from '../../features'
 import { ManualTag, editableColumns, isManual, openRowEditor, openValueEditor } from '../../editing'
+import { EvidencePopover } from '../../Results'
 
 interface RawDataViewProps {
   rows: Row[]
-  onOpenEvidence?: (row: Row, field: string) => void
   initialSearch?: string
   initialMaker?: string
   initialModel?: string
@@ -26,7 +26,6 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100, 250]
 
 export default function RawDataView({
   rows,
-  onOpenEvidence,
   initialSearch,
   initialMaker,
   initialModel,
@@ -44,6 +43,8 @@ export default function RawDataView({
 
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set())
   const [showColumnPicker, setShowColumnPicker] = useState(false)
+  const [selected, setSelected] = useState<{ row: Row, field: string, anchor: DOMRect } | null>(null)
+  const closeProof = useCallback(() => setSelected(null), [])
 
   // Unique list of all columns found in the data
   const allColumns = useMemo(() => {
@@ -406,16 +407,14 @@ export default function RawDataView({
                         }
                       }
 
+                      const active = selected?.row === row && selected.field === col
                       return (
                         <td
                           key={col}
-                          onClick={() => {
-                            if (col.startsWith('dr_') || col.startsWith('as_') || col.startsWith('mid_') || col.startsWith('rr_')) {
-                              onOpenEvidence?.(row, col)
-                            }
-                          }}
+                          onMouseDown={e => active && e.stopPropagation()}
+                          onClick={e => setSelected(active ? null : { row, field: col, anchor: e.currentTarget.getBoundingClientRect() })}
                           onDoubleClick={() => { if (editableColumns(row).includes(col)) openValueEditor(row, col) }}
-                          className={`p-2 border-r border-slate-100 whitespace-nowrap max-w-xs truncate ${
+                          className={`p-2 border-r border-slate-100 whitespace-nowrap max-w-xs truncate cursor-pointer ${active ? 'bg-blue-50 outline outline-2 outline-blue-300' : ''} ${
                             isNull ? 'text-slate-400' : 'text-slate-800'
                           } ${
                             col === 'maker' || col === 'model'
@@ -424,7 +423,7 @@ export default function RawDataView({
                               ? 'text-emerald-700 font-bold'
                               : ''
                           }`}
-                          title={`${displayVal} · double-click to edit`}
+                          title={`${displayVal} · click for source, double-click to edit`}
                         >
                           {col === 'msrp' && !Number.isNaN(Number(val))
                             ? `$${Number(val).toLocaleString()}`
@@ -506,6 +505,7 @@ export default function RawDataView({
         </div>
       </div>
 
+      {selected && <EvidencePopover row={selected.row} field={selected.field} anchor={selected.anchor} onClose={closeProof} />}
     </div>
   )
 }
