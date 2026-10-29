@@ -669,7 +669,6 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
         <div className="flex flex-wrap gap-3">
           {onOpenTable && <button type="button" className="rounded-md px-4 py-2 text-sm font-medium cursor-pointer text-white" style={{ background: T.red }} onClick={openTable}>See these {data.length} trims in a table →</button>}
           {question === 'feature' && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion('compare')}>Compare a model on this</button>}
-          {question !== 'overview' && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion('overview')}>Segment overview</button>}
           {question && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion(undefined)}>See all insights</button>}
           {onAsk && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ color: T.ink2 }} onClick={onAsk}>Ask another question</button>}
         </div>

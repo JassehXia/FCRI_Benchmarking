@@ -349,11 +349,8 @@ export default function RawDataView({
         <table className="w-full text-left text-xs border-collapse">
           <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600 border-b border-slate-200 select-none shadow-2xs">
             <tr>
-              <th className="p-2.5 font-mono text-[11px] font-bold text-slate-600 bg-slate-100 sticky left-0 z-20 border-r border-slate-200 w-12 text-center">
-                #
-              </th>
-              <th className="p-2.5 font-mono text-[11px] font-bold text-slate-600 bg-slate-100 sticky left-12 z-20 border-r border-slate-200 w-16 text-center">
-                Edit
+              <th className="p-2.5 font-mono text-[11px] font-bold text-slate-600 bg-slate-100 sticky left-0 z-20 border-r border-slate-200 text-center whitespace-nowrap">
+                # / Edit
               </th>
               {visibleColumns.map(col => {
                 const isSorted = sortKey === col
@@ -380,10 +377,8 @@ export default function RawDataView({
                 const globalIndex = (currentPage - 1) * pageSize + idx + 1
                 return (
                   <tr key={idx} className="hover:bg-slate-50 transition-colors group">
-                    <td className="p-2 text-center text-slate-400 bg-slate-50 group-hover:bg-slate-100 sticky left-0 z-10 border-r border-slate-200">
-                      {globalIndex}
-                    </td>
-                    <td className="p-2 text-center bg-slate-50 group-hover:bg-slate-100 sticky left-12 z-10 border-r border-slate-200 whitespace-nowrap">
+                    <td className="p-2 bg-slate-50 group-hover:bg-slate-100 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap">
+                      <span className="inline-block w-7 text-right text-slate-400 mr-2">{globalIndex}</span>
                       <button
                         onClick={() => openRowEditor(row)}
                         className="px-1.5 py-0.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded border border-slate-200 cursor-pointer transition-colors"
