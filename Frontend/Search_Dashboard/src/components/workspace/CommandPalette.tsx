@@ -54,7 +54,7 @@ export default function CommandPalette({
               <div
                 key={win.id}
                 onClick={() => {
-                  onOpenWindow(win.id, 1)
+                  onOpenWindow(win.id)
                   onClose()
                 }}
                 className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-900 text-slate-200 hover:text-white cursor-pointer transition-colors"

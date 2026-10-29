@@ -1133,3 +1133,120 @@ input, select, textarea {
 :root[data-theme="light"] .home-card-insights { --hc-from: #d6402f; --hc-to: #8e2a20; --hc-glow: rgba(192, 57, 43, 0.45); }
 :root[data-theme="light"] .home-card-wins { --hc-from: #ef6a3a; --hc-to: #c0392b; --hc-glow: rgba(239, 106, 58, 0.45); }
 :root[data-theme="light"] .home-card-database { --hc-from: #3a3a3a; --hc-to: #111111; --hc-glow: rgba(17, 17, 17, 0.4); }
+
+/* Data Isolation: SubSet cards show a database picture; compact top bars on the
+   gallery and in the SubSet builder (overrides the earlier sizes at every width). */
+.preview-database { display: grid; place-items: center; }
+.preview-database-icon { width: 56px; height: 56px; color: #c0392b; }
+
+/* SubSet builder: Database-page toolbar and spreadsheet table (same palette as DatabaseView). */
+.subset-sheet { display: flex; min-height: 0; flex: 1; flex-direction: column; border: 1px solid #e2e8f0; background: #fff; }
+.subset-sheet .database-table-wrap { border: 0; }
+.subset-formula-bar { display: flex; flex: 0 0 auto; align-items: center; border-bottom: 1px solid #e2e8f0; font: 12px var(--font-mono); color: #1e293b; }
+.subset-cell-ref { width: 6rem; flex: 0 0 auto; padding: 4px 8px; border-right: 1px solid #e2e8f0; text-align: center; color: #475569; }
+.subset-fx { padding: 0 8px; font-style: italic; color: #94a3b8; }
+.subset-cell-value { min-width: 0; flex: 1; overflow: hidden; padding: 4px 8px; text-overflow: ellipsis; white-space: nowrap; }
+.subset-cell-key { margin-right: 8px; color: #94a3b8; }
+.subset-table { font: 12px var(--font-sans); color: #1e293b; }
+.subset-table th, .subset-table td { padding: 2px 8px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+.subset-table thead th { border-color: #cbd5e1; background: #f8fafc; color: #334155; font-weight: 600; }
+.subset-table .subset-letters th { top: 0; height: 22px; background: #f1f5f9; color: #64748b; font-weight: 400; text-align: center; }
+.subset-table thead tr:nth-child(2) th { top: 22px; }
+.subset-table .subset-letters th.is-selected, .subset-table .subset-row-number.is-selected { background: #d1fae5; color: #065f46; }
+.subset-table .subset-corner { width: 3rem; min-width: 3rem; background: #f1f5f9; }
+.subset-table .subset-row-number { position: sticky; left: 0; z-index: 1; border-color: #cbd5e1; background: #f1f5f9; color: #64748b; font: 12px var(--font-mono); font-weight: 400; text-align: right; }
+.subset-table td { cursor: cell; }
+.subset-table td.is-selected { outline: 2px solid #059669; outline-offset: -2px; }
+.subset-table tbody tr:hover td { background: #f8fafc; }
+
+/* ---- Database / Data Isolation / SubSet consistency ---- */
+
+/* Square corners throughout these sections; true circles (radio dots, colour wells, step badges) stay round. */
+:is(.database-view, .graph-dashboard, .database-workspace),
+:is(.database-view, .graph-dashboard, .database-workspace) *:not(.data-point-option input, input[type="color"], .table-step-heading h2 b, .new-graph-icon) {
+  border-radius: 0;
+}
+
+/* Shared toolbar (SheetHeader): identical on the Database page and SubSet pages. */
+.sheet-header { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+.sheet-header-main, .sheet-header-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sheet-header-actions { flex-wrap: wrap; gap: 8px; }
+.sheet-lead { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+.sheet-lead.is-button { cursor: pointer; transition: border-color .15s, color .15s, background-color .15s; }
+.sheet-lead.is-button:hover { border-color: #c0392b; color: #c0392b; background: #fdf4f3; }
+.sheet-heading { display: flex; min-width: 0; flex-direction: column; justify-content: center; }
+.sheet-title { display: block; margin: 0; padding: 0; border: 0; background: transparent; color: #0f172a; font: 700 12px/16px var(--font-sans); outline: 0; }
+.sheet-title-input { max-width: 32ch; box-shadow: inset 0 -1px 0 transparent; transition: box-shadow .15s; }
+.sheet-title-input:hover { box-shadow: inset 0 -1px 0 #cbd5e1; }
+.sheet-title-input:focus { box-shadow: inset 0 -1px 0 #c0392b; }
+.sheet-subtitle { color: #64748b; font: 10px/14px var(--font-sans); white-space: nowrap; }
+
+/* Data / Graphs switch: the selected view is filled red with a darker underline; the other reads as a plain button. */
+.sheet-view-switch { display: flex; margin-left: 6px; border: 1px solid #cbd5e1; background: #fff; }
+.sheet-view-switch button { display: flex; height: 30px; align-items: center; gap: 6px; padding: 0 14px; border: 0; background: transparent; color: #475569; font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s, color .15s, box-shadow .15s; }
+.sheet-view-switch button + button { border-left: 1px solid #cbd5e1; }
+.sheet-view-switch button:hover:not([aria-pressed="true"]) { background: #f1f5f9; color: #0f172a; }
+.sheet-view-switch button[aria-pressed="true"] { background: #c0392b; color: #fff; box-shadow: inset 0 -3px 0 #7a2118; cursor: default; }
+.sheet-view-switch button:focus-visible { outline: 2px solid #c0392b; outline-offset: 2px; }
+
+/* Toolbar actions */
+.sheet-action { display: flex; height: 30px; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s, border-color .15s; }
+.sheet-action:hover { background: #f1f5f9; }
+.sheet-action.is-primary { border-color: #c0392b; background: #c0392b; color: #fff; }
+.sheet-action.is-primary:hover { background: #a83225; }
+.sheet-search { width: 14rem; height: 30px; padding: 0 12px 0 32px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; font: 12px var(--font-sans); outline: 0; }
+.sheet-search::placeholder { color: #94a3b8; }
+.sheet-search:focus { border-color: #c0392b; }
+
+/* Split screen: the pane you are working in gets an accent line under its tab strip. */
+.theme-focused-pane > :first-child { box-shadow: inset 0 -2px 0 rgba(59, 130, 246, 0.7); }
+:root[data-theme="light"] .theme-focused-pane > :first-child { box-shadow: inset 0 -2px 0 rgba(192, 57, 43, 0.7); }
+
+/* ---- SubSet builder controls: one button system (same as the shared toolbar) ----
+   30px tall, slate border, sans 12px; selected/open states use the Honda red outline,
+   primary actions are filled red, and the chart-type picker matches the Data / Graphs switch. */
+.database-workspace .workspace-main { padding: 16px; }
+.database-workspace :is(.add-column-button, .data-column-chip, .chart-key-toggle, .chart-sort-toggle, .trend-line-toggle, .graph-axis-picker > button) {
+  height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid #cbd5e1; background: #fff; color: #334155;
+  font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s;
+}
+.database-workspace :is(.data-column-chip, .chart-key-toggle, .chart-sort-toggle, .trend-line-toggle, .graph-axis-picker > button):hover { border-color: #94a3b8; background: #f1f5f9; }
+.database-workspace :is(.chart-key-toggle[aria-expanded="true"], .chart-sort-toggle[aria-expanded="true"], .trend-line-toggle[aria-pressed="true"]) { border-color: #c0392b; background: #fdf4f3; color: #c0392b; }
+.database-workspace .add-column-button { border-color: #c0392b; background: #c0392b; color: #fff; }
+.database-workspace .add-column-button:hover { background: #a83225; }
+.database-workspace .data-column-chip { font-weight: 500; }
+.database-workspace .data-column-chip.is-drag-over { border-color: #c0392b; }
+
+/* Toolbars: consistent spacing, controls bottom-aligned with their small labels above */
+.database-workspace .data-column-toolbar { gap: 6px; margin-bottom: 12px; }
+.database-workspace .graph-toolbar { align-items: flex-end; gap: 12px; padding-bottom: 12px; border-bottom-color: #e2e8f0; }
+.database-workspace .chart-tools { align-items: flex-end; gap: 8px; }
+.database-workspace .graph-axis-row { align-items: flex-end; gap: 8px; }
+.database-workspace .graph-axis-picker { gap: 4px; }
+.database-workspace .graph-axis-picker > span { color: #64748b; font: 600 10px var(--font-sans); letter-spacing: .04em; }
+.database-workspace .graph-axis-picker > button { padding: 0 10px; font-weight: 500; text-align: left; }
+
+/* Chart type: segmented like the Data / Graphs switch */
+.database-workspace .chart-kind-options { gap: 0; padding: 0; border: 1px solid #cbd5e1; background: #fff; }
+.database-workspace .chart-kind-options button { height: 30px; min-width: 56px; padding: 0 12px; color: #475569; font: 600 12px var(--font-sans); transition: background-color .15s, color .15s; }
+.database-workspace .chart-kind-options button + button { border-left: 1px solid #cbd5e1; }
+.database-workspace .chart-kind-options button:hover:not([aria-pressed="true"]) { background: #f1f5f9; color: #0f172a; }
+.database-workspace .chart-kind-options button[aria-pressed="true"] { background: #c0392b; color: #fff; box-shadow: inset 0 -3px 0 #7a2118; }
+
+/* Pane divider: a 1px line through the tab strip and the content, with a wider invisible grab area. */
+.pane-divider { position: relative; z-index: 5; flex: 0 0 1px; background: var(--color-slate-800); cursor: col-resize; transition: background-color .15s; }
+.pane-divider::after { content: ""; position: absolute; inset: 0 -4px; }
+.pane-divider:hover, .pane-divider:active { background: #3b82f6; }
+:root[data-theme="light"] .pane-divider:hover, :root[data-theme="light"] .pane-divider:active { background: #c0392b; }
+
+/* A dragged tab hovering over empty strip space: it will move to the end of that pane. */
+.theme-drop-zone { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+:root[data-theme="light"] .theme-drop-zone { box-shadow: inset 0 0 0 1px rgba(192, 57, 43, 0.7); }
+
+/* Table zoom control (Database and SubSet toolbars): segmented − / % / +, same height as the other actions. */
+.sheet-zoom { display: flex; border: 1px solid #cbd5e1; background: #fff; }
+.sheet-zoom button { display: grid; height: 30px; min-width: 30px; place-items: center; padding: 0 8px; border: 0; background: transparent; color: #334155; font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s; }
+.sheet-zoom button + button { border-left: 1px solid #cbd5e1; }
+.sheet-zoom button:hover:not(:disabled) { background: #f1f5f9; }
+.sheet-zoom button:disabled { color: #cbd5e1; cursor: default; }
+.sheet-zoom .sheet-zoom-level { min-width: 52px; font-variant-numeric: tabular-nums; }
