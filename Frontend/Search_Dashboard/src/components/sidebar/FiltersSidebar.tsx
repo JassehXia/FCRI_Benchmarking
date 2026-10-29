@@ -81,7 +81,6 @@ export default function FiltersSidebar({
               { title: 'Compact SUV Heat & Vent', make: 'Toyota', win: 'insights' },
               { title: 'Honda vs Competitor Lumbar', make: 'Honda', win: 'table' },
               { title: 'Full Catalog Raw Table', make: '', win: 'raw' },
-              { title: 'Subaru & Mazda Ergonomics', make: 'Subaru', win: 'specsheet' },
             ].map((preset, idx) => (
               <button
                 key={idx}

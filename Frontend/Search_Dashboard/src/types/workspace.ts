@@ -4,7 +4,6 @@ export type WindowId =
   | 'insights'
   | 'winloss'
   | 'pricetier'
-  | 'specsheet'
   | 'table'
   | 'raw'
   | 'builder'
@@ -49,6 +48,6 @@ export type TabItem = {
 
 export type SplitMode = 'none' | 'horizontal' | 'vertical'
 
-export type ActivityId = 'chat' | 'filters' | 'explorer' | 'evidence'
+export type ActivityId = 'chat' | 'filters' | 'explorer'
 
 export type BottomPanelTab = 'evidence' | 'health' | 'terminal'

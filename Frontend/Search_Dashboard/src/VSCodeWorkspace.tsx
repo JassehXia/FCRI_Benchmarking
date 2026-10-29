@@ -12,7 +12,6 @@ import DatabaseView from './DatabaseView'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
 import PriceTierAnalysis from './PriceTierAnalysis'
-import TrimSpecDeepDive from './TrimSpecDeepDive'
 import VerbatimsPage from './VerbatimsPage'
 import RawDataView from './components/windows/RawDataView'
 
@@ -30,7 +29,6 @@ import ChatbotSidebar from './ChatbotSidebar'
 import { EditHost, ROW_SAVED, type RowSaved } from './editing'
 import ExplorerSidebar from './components/sidebar/ExplorerSidebar'
 import FiltersSidebar from './components/sidebar/FiltersSidebar'
-import EvidenceSidebar from './components/sidebar/EvidenceSidebar'
 
 import type { Row } from './features'
 
@@ -464,17 +462,6 @@ export default function VSCodeWorkspace() {
             initialMake={cfg.maker}
           />
         )
-      case 'specsheet':
-        return (
-          <TrimSpecDeepDive
-            key={compKey}
-            rows={rows}
-            onOpenEvidence={handleOpenEvidence}
-            initialMake={cfg.maker ?? 'Honda'}
-            initialModel={cfg.model ?? 'CR-V'}
-            initialSearch={cfg.searchTerm}
-          />
-        )
       case 'raw':
         return (
           <RawDataView
@@ -631,14 +618,6 @@ export default function VSCodeWorkspace() {
                 globalYear={globalYear}
                 setGlobalYear={setGlobalYear}
                 onOpenWindow={openWindow}
-                onClose={() => setSidebarOpen(false)}
-              />
-            )}
-
-            {activeActivity === 'evidence' && (
-              <EvidenceSidebar
-                inspectedCell={inspectedCell}
-                onClearCell={() => setInspectedCell(null)}
                 onClose={() => setSidebarOpen(false)}
               />
             )}

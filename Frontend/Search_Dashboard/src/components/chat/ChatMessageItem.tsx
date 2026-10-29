@@ -194,18 +194,6 @@ export default function ChatMessageItem({
               <div className="pt-2 flex flex-col gap-1.5 border-t border-slate-800/80">
                 <button
                   onClick={() =>
-                    onOpenWindow('specsheet', false, {
-                      maker: msg.scrapeConfirm?.brand,
-                      model: msg.scrapeConfirm?.model,
-                    })
-                  }
-                  className="px-2.5 py-1.5 bg-emerald-700/60 hover:bg-emerald-600 text-white text-xs rounded-lg flex items-center gap-1.5 cursor-pointer font-medium transition-colors"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Open in Trim Spec Deep Dive</span>
-                </button>
-                <button
-                  onClick={() =>
                     onOpenWindow('table', false, {
                       manufacturer: msg.scrapeConfirm?.brand,
                     })

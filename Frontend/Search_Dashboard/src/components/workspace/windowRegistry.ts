@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, FileText, LineChart, MessageSquareQuote, Rows2, Sheet, Table2, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, Sheet, Table2, Trophy } from 'lucide-react'
 import type { TabItem } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -30,15 +30,6 @@ export const ALL_WINDOWS: TabItem[] = [
     presetConfig: { maker: '' },
   },
   {
-    id: 'specsheet',
-    title: 'Trim Spec Deep Dive',
-    Icon: FileText,
-    shortcut: 'Ctrl+4',
-    description: 'Granular trim-by-trim seat adjustment specs & power tiers',
-    badge: 'Honda CR-V',
-    presetConfig: { maker: 'Honda', model: 'CR-V' },
-  },
-  {
     id: 'table',
     title: 'Data Matrix',
     Icon: Table2,
@@ -52,7 +43,7 @@ export const ALL_WINDOWS: TabItem[] = [
     title: 'Raw Data Explorer',
     Icon: Database,
     shortcut: 'Ctrl+8',
-    description: 'Inspect live Supabase 2025_data records, JSON, and CSV export',
+    description: 'Inspect live Supabase 2025_data records and CSV export',
     badge: 'Supabase Live',
     presetConfig: { searchTerm: '' },
   },
@@ -142,15 +133,6 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
     preset: { maker: '' },
   },
   {
-    id: 'specsheet',
-    title: 'Honda CR-V Seating Spec Deep Dive',
-    subtitle: 'Inspect lumbar, power slide, cushion tilt, and thermal specs on CR-V trims.',
-    badge: 'Deep Dive',
-    tagColor: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
-    Icon: FileText,
-    preset: { maker: 'Honda', model: 'CR-V' },
-  },
-  {
     id: 'table',
     title: 'Toyota Seating Features Audit Grid',
     subtitle: 'Browse Toyota trim matrix with official manufacturer brochures and audit proof quotes.',
@@ -180,7 +162,7 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   {
     id: 'raw',
     title: 'Supabase 2025_data Records Explorer',
-    subtitle: 'Direct tabular query interface to all 710+ extracted vehicle records with JSON inspection.',
+    subtitle: 'Direct tabular query interface to all 710+ extracted vehicle records for inspection and editing.',
     badge: 'Live Data',
     tagColor: 'bg-teal-500/10 text-teal-400 border-teal-500/30',
     Icon: Database,

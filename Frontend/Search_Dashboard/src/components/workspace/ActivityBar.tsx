@@ -1,4 +1,4 @@
-import { Bot, FolderCode, SlidersHorizontal, FileSearch, PanelLeft } from 'lucide-react'
+import { Bot, FolderCode, SlidersHorizontal, PanelLeft } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { ActivityId } from '../../types/workspace'
 
@@ -130,16 +130,6 @@ export default function ActivityBar({
           <SlidersHorizontal className="w-4 h-4" />
         </button>
 
-        {/* Verified Quote Citations Inspector */}
-        <button
-          onClick={() => handleSelect('evidence')}
-          className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
-            activeActivity === 'evidence' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
-          }`}
-          title="Evidence & Citations Inspector"
-        >
-          <FileSearch className="w-4 h-4" />
-        </button>
       </div>
 
       <div className="mt-auto flex flex-col items-center space-y-1 text-[10px] text-slate-500 font-mono">

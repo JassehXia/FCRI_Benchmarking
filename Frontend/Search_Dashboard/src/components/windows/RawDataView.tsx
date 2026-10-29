@@ -5,14 +5,10 @@ import {
   Download,
   Eye,
   EyeOff,
-  Copy,
-  Check,
   ChevronLeft,
   ChevronRight,
   Database,
   ArrowUpDown,
-  FileJson,
-  Code2,
   Table as TableIcon,
 } from 'lucide-react'
 import { GROUPS, featureLabel, type Row } from '../../features'
@@ -48,8 +44,6 @@ export default function RawDataView({
 
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set())
   const [showColumnPicker, setShowColumnPicker] = useState(false)
-  const [inspectedRow, setInspectedRow] = useState<Row | null>(null)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
 
   // Unique list of all columns found in the data
   const allColumns = useMemo(() => {
@@ -178,23 +172,6 @@ export default function RawDataView({
     URL.revokeObjectURL(url)
   }
 
-  function exportJSON() {
-    const jsonContent = JSON.stringify(filteredRows, null, 2)
-    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `supabase_2025_data_raw_${new Date().toISOString().slice(0, 10)}.json`
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-
-  function handleCopyJSON(row: Row) {
-    navigator.clipboard.writeText(JSON.stringify(row, null, 2))
-    setCopiedKey('row')
-    setTimeout(() => setCopiedKey(null), 2000)
-  }
-
   return (
     <div className="h-full flex flex-col bg-slate-50 text-slate-800 font-sans select-text overflow-hidden">
       {/* Top Controls Bar */}
@@ -320,15 +297,6 @@ export default function RawDataView({
             <span>CSV</span>
           </button>
 
-          {/* Export JSON */}
-          <button
-            onClick={exportJSON}
-            className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 rounded-lg border border-slate-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-            title="Download JSON Dump"
-          >
-            <FileJson className="w-3.5 h-3.5 text-blue-600" />
-            <span>JSON</span>
-          </button>
         </div>
       </div>
 
@@ -384,7 +352,7 @@ export default function RawDataView({
                 #
               </th>
               <th className="p-2.5 font-mono text-[11px] font-bold text-slate-600 bg-slate-100 sticky left-12 z-20 border-r border-slate-200 w-16 text-center">
-                JSON / edit
+                Edit
               </th>
               {visibleColumns.map(col => {
                 const isSorted = sortKey === col
@@ -416,15 +384,8 @@ export default function RawDataView({
                     </td>
                     <td className="p-2 text-center bg-slate-50 group-hover:bg-slate-100 sticky left-12 z-10 border-r border-slate-200 whitespace-nowrap">
                       <button
-                        onClick={() => setInspectedRow(row)}
-                        className="px-1.5 py-0.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded border border-slate-200 cursor-pointer transition-colors"
-                        title="View Full JSON Object"
-                      >
-                        <Code2 className="w-3 h-3 inline" />
-                      </button>
-                      <button
                         onClick={() => openRowEditor(row)}
-                        className="ml-1 px-1.5 py-0.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded border border-slate-200 cursor-pointer transition-colors"
+                        className="px-1.5 py-0.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded border border-slate-200 cursor-pointer transition-colors"
                         title="Edit this trim"
                         aria-label={`Edit ${String(row.model ?? '')} ${String(row.trim ?? '')}`}
                       >
@@ -545,63 +506,6 @@ export default function RawDataView({
         </div>
       </div>
 
-      {/* Full Row JSON Modal Drawer */}
-      {inspectedRow && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-2xs p-4"
-          onClick={() => setInspectedRow(null)}
-        >
-          <div
-            className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl text-slate-800 overflow-hidden"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <Code2 className="w-5 h-5 text-blue-600" />
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm">
-                    {inspectedRow.maker} {inspectedRow.model} {inspectedRow.trim} ({inspectedRow.my})
-                  </h3>
-                  <p className="text-[11px] text-slate-500 font-mono">
-                    MSRP: {inspectedRow.msrp ? `$${Number(inspectedRow.msrp).toLocaleString()}` : '—'} ·
-                    PT: {String(inspectedRow.pt || '—')}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleCopyJSON(inspectedRow)}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
-                  {copiedKey === 'row' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-white" />
-                      <span>Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-blue-200" />
-                      <span>Copy JSON</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  onClick={() => setInspectedRow(null)}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg text-xs cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 p-4 overflow-auto bg-slate-950 font-mono text-xs select-text">
-              <pre className="text-emerald-400 whitespace-pre-wrap break-all leading-relaxed">
-                {JSON.stringify(inspectedRow, null, 2)}
-              </pre>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
