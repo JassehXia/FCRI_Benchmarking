@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { BarChart3, Bot, Database, Globe, History, Trophy, X, Sparkles } from 'lucide-react'
+import { Bot, Globe, History, X, Sparkles } from 'lucide-react'
 import type { WindowId, WindowConfig } from './types/workspace'
 import type { Row } from './features'
 import {
@@ -61,7 +61,7 @@ export default function ChatbotSidebar({
 
   const fcriRowCount = rows.filter(r => r.data_source === 'scraped').length || rows.length
 
-  // Start Scrape form (quick action in both chat views); suggestions come from the loaded rows
+  // Start Scrape form (button above the text box in both chat views); suggestions come from the loaded rows
   const [showScrapeForm, setShowScrapeForm] = useState(false)
   const distinct = (key: string) => [...new Set(rows.map(r => String(r[key] ?? '').trim()).filter(Boolean))].sort()
   const scrapeMakes = useMemo(() => distinct('maker'), [rows])
@@ -436,12 +436,18 @@ export default function ChatbotSidebar({
 
   /** Start Scrape form: the run is queued first, so a rejected request stays in the form instead of the chat. */
   async function handleFormScrape(form: ScrapeForm) {
+    // The starting page comes from the same lookup the chatbot uses (saved vehicle list, else the brand's site);
+    // the agent navigates from there and its domain becomes the run's official-site lock.
+    const lookup = await fetch(`/api/agent/suggest-url?brand=${encodeURIComponent(form.brand)}&model=${encodeURIComponent(form.model)}`)
+    if (!lookup.ok) throw new Error(`Could not look up the manufacturer site (HTTP ${lookup.status}).`)
+    const { url, segment } = (await lookup.json()) as { url: string; segment: string | null }
+
     const run_id = await postCollection({
       brand: form.brand,
       model: form.model,
-      site_url: form.url,
+      site_url: url,
       years: [form.year],
-      segment: form.segment || null,
+      segment: form.segment || segment || null,
       allow_paid_calls: true,
       max_model_calls: form.callBudget,
       web_search: form.webSearch,
@@ -456,9 +462,9 @@ export default function ChatbotSidebar({
       {
         id: msgId,
         sender: 'assistant',
-        text: `Started a scrape for **${vehicle}** from ${form.url}.`,
+        text: `Started a scrape for **${vehicle}**. The agent starts at ${url} and finds the official pages from there.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        scrapeConfirm: { brand: form.brand, model: form.model, year: form.year, url: form.url, call_budget: form.callBudget },
+        scrapeConfirm: { brand: form.brand, model: form.model, year: form.year, url, call_budget: form.callBudget },
         scrapeJob: { run_id, status: 'queued', phase: 'Starting autonomous agent...', complete: false },
       },
     ])
@@ -622,56 +628,23 @@ export default function ChatbotSidebar({
                 </div>
               )}
 
-              <div className="pt-2" aria-label="Quick actions">
-                <div className="mb-2 text-[10px] uppercase tracking-wider text-slate-500 font-mono">Quick actions</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowScrapeForm(true)}
-                    className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-600/10 px-3 py-2 text-left text-xs text-emerald-200 transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
-                  >
-                    <Globe className="h-4 w-4 shrink-0 text-emerald-400" />
-                    <span>Start Scrape</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenWindow('insights', false, { maker: '', year: '2025' })}
-                    className="flex items-center gap-2 rounded-lg border border-blue-500/30 bg-blue-600/10 px-3 py-2 text-left text-xs text-blue-200 transition-colors hover:border-blue-400/60 hover:bg-blue-600/20"
-                  >
-                    <BarChart3 className="h-4 w-4 shrink-0 text-blue-400" />
-                    <span>Explore Macro Adoption</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenWindow('winloss', false, {
-                        targetModelPattern: 'cr-v',
-                        compModelPattern: 'rav4',
-                      })
-                    }
-                    className="theme-red-action flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-600/10 px-3 py-2 text-left text-xs text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-600/20"
-                  >
-                    <Trophy className="h-4 w-4 shrink-0 text-amber-400" />
-                    <span>Head-to-Head Benchmark</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenWindow('database')}
-                    className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-600/10 px-3 py-2 text-left text-xs text-rose-200 transition-colors hover:border-rose-400/60 hover:bg-rose-600/20"
-                  >
-                    <Database className="h-4 w-4 shrink-0 text-rose-400" />
-                    <span>Database</span>
-                  </button>
-                </div>
-              </div>
-
               <div ref={messagesEndRef} />
             </div>
           </div>
         )}
 
-        {/* Input Form */}
+        {/* Input Form, with Start Scrape above the text box */}
         <ChatInputBox
+          toolbar={
+            <button
+              type="button"
+              onClick={() => setShowScrapeForm(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-600/10 px-2.5 py-1 text-xs text-emerald-200 cursor-pointer transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
+            >
+              <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>Start Scrape</span>
+            </button>
+          }
           onSend={q => {
             if (showHistoryView) setShowHistoryView(false)
             handleSend(q)
@@ -761,21 +734,18 @@ export default function ChatbotSidebar({
         </div>
       )}
 
-      {/* Quick actions (compact) */}
-      <div className="px-2.5 pt-2 pb-0.5 bg-slate-900 border-t border-slate-800 flex items-center gap-1.5 shrink-0" aria-label="Quick actions">
-        <span className="text-[9px] uppercase tracking-wider text-slate-500 font-mono">Quick actions</span>
-        <button
-          type="button"
-          onClick={() => setShowScrapeForm(true)}
-          className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-600/10 px-2 py-0.5 text-[11px] text-emerald-200 cursor-pointer transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
-        >
-          <Globe className="h-3 w-3 shrink-0 text-emerald-400" />
-          <span>Start Scrape</span>
-        </button>
-      </div>
-
-      {/* Input Form */}
+      {/* Input Form, with Start Scrape above the text box */}
       <ChatInputBox
+        toolbar={
+          <button
+            type="button"
+            onClick={() => setShowScrapeForm(true)}
+            className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-600/10 px-2 py-0.5 text-[11px] text-emerald-200 cursor-pointer transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
+          >
+            <Globe className="h-3 w-3 shrink-0 text-emerald-400" />
+            <span>Start Scrape</span>
+          </button>
+        }
         onSend={q => {
           if (showHistoryView) setShowHistoryView(false)
           handleSend(q)

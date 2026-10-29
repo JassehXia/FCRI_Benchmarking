@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Send, Sparkles } from 'lucide-react'
 
 export default function ChatInputBox({
   onSend,
   isTyping,
   isLanding,
+  toolbar,
 }: {
   onSend: (query?: string) => void
   isTyping: boolean
   isLanding?: boolean
+  /** Buttons shown just above the text box, inside the same panel. */
+  toolbar?: ReactNode
 }) {
   const [input, setInput] = useState('')
 
@@ -23,6 +26,7 @@ export default function ChatInputBox({
     return (
       <div className="p-4 bg-slate-950/90 border-t border-slate-800/80 shrink-0">
         <div className="max-w-3xl mx-auto w-full">
+          {toolbar && <div className="flex items-center gap-2 mb-2.5">{toolbar}</div>}
           <form onSubmit={handleSubmit} data-tour="chat-input" className="relative flex items-center">
             <input
               type="text"
@@ -54,6 +58,7 @@ export default function ChatInputBox({
 
   return (
     <div className="p-2.5 bg-slate-900 border-t border-slate-800 shrink-0">
+      {toolbar && <div className="flex items-center gap-1.5 mb-2">{toolbar}</div>}
       <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
         <input
           type="text"
