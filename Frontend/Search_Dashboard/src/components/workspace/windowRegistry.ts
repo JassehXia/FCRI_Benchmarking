@@ -170,5 +170,5 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   },
 ]
 
-export const MENUS = ['File', 'View', 'Terminal', 'Help'] as const
+export const MENUS = ['View'] as const
 export type MenuName = typeof MENUS[number]

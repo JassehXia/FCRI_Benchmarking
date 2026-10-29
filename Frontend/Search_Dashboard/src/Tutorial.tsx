@@ -37,9 +37,8 @@ const STEPS: Step[] = [
     body: 'Set a maker and model year here to narrow the data across your open windows.',
   },
   {
-    target: 'bottom-panel',
     title: 'Check the evidence',
-    body: 'Click a value in a window to see the quote and source page it came from in the bottom panel. Toggle that panel here or with Ctrl+J.',
+    body: 'Click a value in a window to see the quote and source page it came from in the bottom panel. Toggle that panel with Ctrl+J.',
   },
   {
     title: 'Fix or add data',
@@ -47,8 +46,8 @@ const STEPS: Step[] = [
   },
   {
     target: 'menu-bar',
-    title: 'Menus',
-    body: 'File opens windows and URL ingestion, View controls split layouts and panels, and Terminal opens the evidence inspector, dataset health and decision log.',
+    title: 'View menu',
+    body: 'View opens windows in a pane and controls split layouts and panels.',
   },
   {
     target: 'command-bar',

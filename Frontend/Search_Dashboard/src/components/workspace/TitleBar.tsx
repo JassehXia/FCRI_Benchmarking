@@ -1,21 +1,10 @@
 import {
-  FileCode,
-  FolderCode,
   Search,
-  Minus,
-  Square,
   X,
-  Printer,
-  Globe,
-  Sparkles,
   Columns2,
   PanelLeft,
   Terminal,
   Check,
-  RefreshCw,
-  FileSearch,
-  CheckCircle2,
-  Bot,
   CircleHelp,
 } from 'lucide-react'
 import type { RefObject } from 'react'
@@ -116,79 +105,6 @@ export default function TitleBar({
                     onClick={e => e.stopPropagation()}
                     className="absolute top-full left-0 mt-0.5 w-60 bg-[#252526] border border-[#454545] rounded-md shadow-2xl py-1 text-xs text-[#cccccc] z-50 animate-in fade-in select-none"
                   >
-                    {menu === 'File' && (
-                      <>
-                        <div className="px-3 py-1 text-[10px] uppercase font-mono font-bold text-[#858585]">
-                          Open Benchmark Window
-                        </div>
-                        {ALL_WINDOWS.map(win => {
-                          const { Icon } = win
-                          return (
-                            <button
-                              key={win.id}
-                              onClick={() => openWindow(win.id)}
-                              className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center justify-between cursor-pointer"
-                            >
-                              <span className="flex items-center gap-2">
-                                <Icon className="w-3.5 h-3.5 text-[#007acc]" />
-                                <span>{win.title}</span>
-                              </span>
-                              <span className="text-[10px] text-[#858585]">{win.shortcut}</span>
-                            </button>
-                          )
-                        })}
-                        <div className="my-1 border-t border-[#3c3c3c]" />
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            openAllWindows()
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Open All Windows</span>
-                        </button>
-                        <button
-                          onClick={() => closeActiveWindow()}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center justify-between cursor-pointer text-amber-300"
-                        >
-                          <span className="flex items-center gap-2">
-                            <X className="w-3.5 h-3.5" />
-                            <span>Close Active Window</span>
-                          </span>
-                          <span className="text-[10px] text-[#858585]">Ctrl+W</span>
-                        </button>
-                        <button
-                          onClick={() => closeAllWindows()}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer text-rose-400"
-                        >
-                          <X className="w-3.5 h-3.5 text-rose-400" />
-                          <span>Close All Windows</span>
-                        </button>
-                        <div className="my-1 border-t border-[#3c3c3c]" />
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            window.print()
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>Print / Export View</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            setShowIngestModal(true)
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <Globe className="w-3.5 h-3.5" />
-                          <span>Ingest Webpage URL...</span>
-                        </button>
-                      </>
-                    )}
-
                     {menu === 'View' && (
                       <>
                         <div className="px-3 py-1 text-[10px] uppercase font-mono font-bold text-[#858585]">
@@ -280,65 +196,6 @@ export default function TitleBar({
 
 
 
-                    {menu === 'Terminal' && (
-                      <>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            setBottomPanelOpen(true)
-                            setBottomPanelTab('evidence')
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <FileSearch className="w-3.5 h-3.5 text-blue-400" />
-                          <span>Open Evidence Inspector</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            setBottomPanelOpen(true)
-                            setBottomPanelTab('health')
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Open Dataset Health ({totalRows ?? 710} Trims)</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            setActiveMenu(null)
-                            setBottomPanelOpen(true)
-                            setBottomPanelTab('terminal')
-                          }}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <Terminal className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Open Decision Log</span>
-                        </button>
-                      </>
-                    )}
-
-                    {menu === 'Help' && (
-                      <>
-                        <button
-                          onClick={onShowTutorial}
-                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
-                        >
-                          <CircleHelp className="w-3.5 h-3.5 text-[#007acc]" />
-                          <span>Show Tutorial</span>
-                        </button>
-                        <div className="my-1 border-t border-[#3c3c3c]" />
-                        <div className="px-3 py-1 text-[10px] uppercase font-mono font-bold text-[#858585]">
-                          Documentation
-                        </div>
-                        <div className="px-3 py-1.5 text-slate-300">
-                          Supabase 2025_data Benchmarking Workspace
-                        </div>
-                        <div className="px-3 py-1 text-[11px] text-[#858585]">
-                          Automotive Seating Insights v2.0
-                        </div>
-                      </>
-                    )}
                   </div>
                 )}
               </div>
@@ -370,16 +227,6 @@ export default function TitleBar({
         </button>
         <ThemeToggle />
         <SlidesPanel />
-        <button
-          onClick={() => setBottomPanelOpen(prev => !prev)}
-          data-tour="bottom-panel"
-          className={`p-1.5 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors ${
-            bottomPanelOpen ? 'text-blue-400 bg-blue-500/10' : ''
-          }`}
-          title="Toggle Bottom Panel (Ctrl+J)"
-        >
-          <Terminal className="w-4 h-4" />
-        </button>
       </div>
     </header>
   )
