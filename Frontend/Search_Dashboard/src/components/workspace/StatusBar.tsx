@@ -42,7 +42,7 @@ export default function StatusBar({
         <span className="opacity-40">|</span>
         <span className="text-slate-400">React 19</span>
         <span className="opacity-40 hidden sm:inline">|</span>
-        <span className="hidden sm:inline text-emerald-400">AI Copilot Ready</span>
+        <span className="hidden sm:inline text-emerald-400">Adam Ready</span>
       </div>
     </footer>
   )

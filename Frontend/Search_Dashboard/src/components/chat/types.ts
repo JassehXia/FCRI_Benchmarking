@@ -50,6 +50,6 @@ export type SavedSession = {
 export const DEFAULT_WELCOME_MSG: ChatMessage = {
   id: 'welcome',
   sender: 'assistant',
-  text: `Hello! I am your FCRI Benchmarking Copilot. I operate directly against verified seating benchmark data from \`fcri_features\`.\n\nAsk me any question about seating architectures, trim walks, or specify a vehicle to benchmark.`,
+  text: `Hi, I'm Adam! I'm your FCRI benchmarking assistant, and I work directly from the verified seating data in \`fcri_features\`.\n\nAsk me anything about seat features, trims, or how vehicles compare, or name a vehicle and I'll benchmark it for you.`,
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
 }

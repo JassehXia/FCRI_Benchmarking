@@ -42,7 +42,7 @@ export default function CommandPalette({
           <input
             autoFocus
             type="text"
-            placeholder="Type to switch window, search make/model, or ask copilot..."
+            placeholder="Type to switch window, search make/model, or ask Adam..."
             value={commandSearch}
             onChange={e => setCommandSearch(e.target.value)}
             className="w-full bg-transparent text-white focus:outline-none text-xs font-mono"

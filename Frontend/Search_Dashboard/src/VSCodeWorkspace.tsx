@@ -116,7 +116,7 @@ export default function VSCodeWorkspace() {
   // Full-screen chat shown when no tabs are open; its X closes it to the home screen
   const [chatLandingOpen, setChatLandingOpen] = useState(true)
 
-  // "Copilot is still here" popup next to the chat button, shown after the chat closes itself
+  // "Adam is still here" popup next to the chat button, shown after the chat closes itself
   const [chatHint, setChatHint] = useState(false)
   useEffect(() => {
     if (!chatHint) return
@@ -514,7 +514,7 @@ export default function VSCodeWorkspace() {
     }
   }
 
-  // What the Copilot sees: the window in the focused pane and any global filters.
+  // What Adam sees: the window in the focused pane and any global filters.
   const focusedConfig = focusedTab?.config
   const workspaceContext = {
     active_window: focusedTab?.windowId ?? null,

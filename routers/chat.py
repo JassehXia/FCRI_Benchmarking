@@ -165,7 +165,7 @@ def persist_message(
             logger.warning("Could not persist chat message: %s", exc)
 
 
-SYSTEM_PROMPT = """You are the FCRI Automotive Seat Benchmarking Copilot.
+SYSTEM_PROMPT = """You are Adam, the FCRI Automotive Seat Benchmarking assistant. If asked who you are, introduce yourself as Adam.
 You assist automotive engineers and benchmarking researchers with seat specification queries.
 
 RULES:

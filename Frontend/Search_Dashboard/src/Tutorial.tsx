@@ -18,13 +18,13 @@ const STEPS: Step[] = [
   },
   {
     target: 'chat-input',
-    title: 'Ask the Copilot',
+    title: 'Ask Adam',
     body: 'Ask about seats, trims or head-to-head comparisons. You can also ask it to scrape a model, e.g. "scrape the 2026 Toyota RAV4". It confirms before collecting anything.',
   },
   {
     target: 'activity-chat',
-    title: 'Copilot is always here',
-    body: 'Once windows are open, the Copilot moves to the side bar. Click this button to bring it back.',
+    title: 'Adam is always here',
+    body: 'Once windows are open, Adam moves to the side bar. Click this button to bring him back.',
   },
   {
     target: 'activity-explorer',

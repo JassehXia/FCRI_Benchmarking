@@ -491,7 +491,7 @@ export default function ChatbotSidebar({
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-100 text-sm tracking-wide">
-                  Autonomous Benchmarking
+                  Adam
                 </span>
               </div>
             </div>
@@ -625,7 +625,7 @@ export default function ChatbotSidebar({
         <div className="flex items-center gap-1.5">
           <Bot className="w-4 h-4 text-blue-400" />
           <span className="font-semibold text-slate-100 uppercase tracking-wider text-[11px] font-mono">
-            Autonomous Benchmarking
+            Adam
           </span>
         </div>
         <div className="flex items-center gap-1">

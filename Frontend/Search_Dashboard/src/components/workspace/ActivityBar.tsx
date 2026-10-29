@@ -70,7 +70,7 @@ export default function ActivityBar({
 
         <div className="w-6 h-px bg-slate-800 my-1" />
 
-        {/* AI Copilot Chat */}
+        {/* Adam (AI assistant) chat */}
         <div ref={hintRef} className="relative">
           <button
             onClick={() => handleSelect('chat')}
@@ -82,7 +82,7 @@ export default function ActivityBar({
                 ? 'text-blue-400 ring-2 ring-blue-500/60'
                 : 'text-slate-400'
             }`}
-            title="Automotive Benchmark AI Copilot"
+            title="Chat with Adam"
           >
             <Bot className="w-4 h-4" />
           </button>
@@ -95,7 +95,7 @@ export default function ActivityBar({
             >
               <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-3 w-3 rotate-45 bg-blue-600" aria-hidden="true" />
               <button type="button" onClick={() => handleSelect('chat')} className="relative cursor-pointer font-medium">
-                Copilot is still here. Click to chat
+                Adam is still here. Click to chat
               </button>
               <button
                 type="button"

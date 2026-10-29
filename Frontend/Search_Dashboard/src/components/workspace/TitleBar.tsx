@@ -166,7 +166,7 @@ export default function TitleBar({
                         >
                           <span className="flex items-center gap-2">
                             <PanelLeft className="w-3.5 h-3.5" />
-                            <span>Primary Side Bar (Copilot)</span>
+                            <span>Primary Side Bar (Adam)</span>
                           </span>
                           <span className="text-[10px] text-[#858585]">Ctrl+B</span>
                         </button>

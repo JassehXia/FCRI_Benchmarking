@@ -198,7 +198,7 @@ export default function EditorPane({
                   Explore the FCRI benchmark data
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-400">
-                  Pick a view below, or ask the Copilot anything.
+                  Pick a view below, or ask Adam anything.
                 </p>
               </div>
 

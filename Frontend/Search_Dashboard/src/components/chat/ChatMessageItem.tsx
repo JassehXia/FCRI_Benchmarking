@@ -64,7 +64,7 @@ export default function ChatMessageItem({
         ) : (
           <span className="flex items-center gap-1 text-blue-400">
             <Bot className="w-2.5 h-2.5" />
-            <span>Copilot</span>
+            <span>Adam</span>
           </span>
         )}
         <span>•</span>
