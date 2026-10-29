@@ -1,11 +1,11 @@
 // Spreadsheet view of every collected record and field; "Create sections" leads into the graph gallery.
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Database, LayoutGrid, Search } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { Database, LayoutGrid, Search } from 'lucide-react'
 import { fullLabel, isFeatureKey, type Row } from './features'
 import SheetHeader, { SheetDownloadButton, SheetZoomControls, downloadCsv, useSheetZoom } from './SheetHeader'
+import { columnWidths, useVirtualRows } from './useVirtualRows'
 
 const LEAD_COLUMNS = ['maker', 'model', 'my', 'trim', 'pt', 'class', 'msrp']
-const PAGE_SIZE = 100
 
 /** Spreadsheet column letters: 0 → A, 25 → Z, 26 → AA. */
 function columnLetter(index: number) {
@@ -20,7 +20,6 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDesc, setSortDesc] = useState(false)
-  const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<{ row: number; col: number } | null>(null)
   const sheetZoom = useSheetZoom()
 
@@ -44,15 +43,20 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
     })
   }, [rows, columns, search, sortKey, sortDesc])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  // One continuous list: only the rows scrolled into view are drawn (zoom-aware)
+  const virtual = useVirtualRows(filtered.length, { scale: sheetZoom.zoom })
+  const gridRef = useCallback((el: HTMLElement | null) => {
+    virtual.scrollRef(el)
+    return sheetZoom.wheelRef(el)
+  }, [virtual.scrollRef, sheetZoom.wheelRef])
+  const widths = useMemo(() => columnWidths(rows, columns, (r, c) => cellText(r[c]), { padding: 0 }), [rows, columns])
   const selectedKey = selected ? columns[selected.col] : null
-  const selectedValue = selected && selectedKey ? cellText(pageRows[selected.row]?.[selectedKey]) : ''
+  const selectedValue = selected && selectedKey ? cellText(filtered[selected.row]?.[selectedKey]) : ''
 
   function sortBy(key: string) {
     if (sortKey === key) setSortDesc(d => !d)
     else { setSortKey(key); setSortDesc(false) }
-    setPage(1)
+    virtual.scrollToTop()
   }
 
   return (
@@ -71,7 +75,7 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
               type="text"
               placeholder="Search all fields..."
               value={search}
-              onChange={e => { setSearch(e.target.value); setPage(1); setSelected(null) }}
+              onChange={e => { setSearch(e.target.value); virtual.scrollToTop(); setSelected(null) }}
               className="sheet-search"
             />
           </div>
@@ -87,7 +91,7 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
       {/* Formula bar: the selected cell's reference and full value */}
       <div className="flex items-center border-b border-slate-200 text-xs shrink-0">
         <div className="w-24 shrink-0 border-r border-slate-200 px-2 py-1 text-center font-mono text-slate-600">
-          {selected ? `${columnLetter(selected.col)}${(page - 1) * PAGE_SIZE + selected.row + 1}` : ''}
+          {selected ? `${columnLetter(selected.col)}${selected.row + 1}` : ''}
         </div>
         <div className="px-2 font-mono italic text-slate-400">fx</div>
         <div className="min-w-0 flex-1 truncate px-2 py-1 font-mono" title={selectedValue}>
@@ -97,7 +101,7 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
       </div>
 
       {/* Grid */}
-      <div ref={sheetZoom.wheelRef} className="flex-1 overflow-auto">
+      <div ref={gridRef} className="flex-1 overflow-auto">
         {rows.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">No records loaded yet.</div>
         ) : (
@@ -121,21 +125,26 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
                     key={c}
                     onClick={() => sortBy(c)}
                     title={isFeatureKey(c) ? `${fullLabel(c)} (${c})` : c}
-                    className="max-w-56 cursor-pointer whitespace-nowrap border-b border-r border-slate-300 bg-slate-50 px-2 py-1 text-left font-semibold text-slate-700 hover:bg-slate-200"
+                    className="cursor-pointer truncate whitespace-nowrap border-b border-r border-slate-300 bg-slate-50 px-2 py-1 text-left font-semibold text-slate-700 hover:bg-slate-200"
                   >
-                    {c}
+                    <div className="truncate" style={{ width: widths[c] }}>
+                      {c}
                     {sortKey === c && <span className="ml-1 text-emerald-600">{sortDesc ? '▼' : '▲'}</span>}
+                    </div>
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {pageRows.map((r, ri) => (
-                <tr key={ri}>
+              {virtual.padTop > 0 && <tr aria-hidden="true" style={{ height: virtual.padTop }}><td colSpan={columns.length + 1} /></tr>}
+              {filtered.slice(virtual.start, virtual.end).map((r, i) => {
+                const ri = virtual.start + i
+                return (
+                <tr key={ri} ref={i === 0 ? virtual.measureRow : undefined}>
                   <td
                     className={`sticky left-0 z-10 border-b border-r border-slate-300 px-2 py-0.5 text-right font-mono text-slate-500 ${selected?.row === ri ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100'}`}
                   >
-                    {(page - 1) * PAGE_SIZE + ri + 1}
+                    {ri + 1}
                   </td>
                   {columns.map((c, ci) => {
                     const text = cellText(r[c])
@@ -145,40 +154,27 @@ export default function DatabaseView({ rows, onCreateSections }: { rows: Row[]; 
                         key={c}
                         onClick={() => setSelected({ row: ri, col: ci })}
                         title={text}
-                        className={`max-w-56 truncate whitespace-nowrap border-b border-r border-slate-200 px-2 py-0.5 ${isSelected ? 'outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
+                        className={`truncate whitespace-nowrap border-b border-r border-slate-200 px-2 py-0.5 ${isSelected ? 'outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
                       >
-                        {text}
+                        <div className="truncate" style={{ width: widths[c] }}>{text}</div>
                       </td>
                     )
                   })}
                 </tr>
-              ))}
+                )
+              })}
+              {virtual.padBottom > 0 && <tr aria-hidden="true" style={{ height: virtual.padBottom }}><td colSpan={columns.length + 1} /></tr>}
             </tbody>
           </table>
         )}
       </div>
 
-      {/* Pager */}
-      <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 shrink-0">
-        <button
-          type="button"
-          disabled={page <= 1}
-          onClick={() => { setPage(p => p - 1); setSelected(null) }}
-          className="rounded p-1 hover:bg-slate-200 disabled:opacity-40"
-          aria-label="Previous page"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
-        <span>Page {page} of {totalPages}</span>
-        <button
-          type="button"
-          disabled={page >= totalPages}
-          onClick={() => { setPage(p => p + 1); setSelected(null) }}
-          className="rounded p-1 hover:bg-slate-200 disabled:opacity-40"
-          aria-label="Next page"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </button>
+      {/* Footer: one continuous list, so just the count */}
+      <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 shrink-0">
+        <span className="font-mono text-slate-500">
+          {filtered.length === rows.length ? `${rows.length} records` : `${filtered.length} of ${rows.length} records`}
+        </span>
+        <span className="text-slate-400">Scroll to see every record</span>
       </div>
     </div>
   )

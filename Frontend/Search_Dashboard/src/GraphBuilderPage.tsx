@@ -121,7 +121,8 @@ export function createComparison(id: number, activeTab: ComparisonWorkspace['act
   }
 }
 
-export default function GraphsPage({ sessionId, onDashboard }: { sessionId: number, onDashboard: () => void }) {
+/** `globalFilters` (the side bar's make and year) narrow the records on top of this SubSet's own selections; they are not saved into it. */
+export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { sessionId: number, onDashboard: () => void, globalFilters?: { maker: string, year: string } }) {
   const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(`fcri.graph.session.${sessionId}`) ?? 'null')
@@ -294,7 +295,10 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
     set(key as keyof SearchParams, '')
   }
 
+  const globalMaker = globalFilters?.maker ?? ''
+  const globalYear = globalFilters?.year ?? ''
   const results = useMemo(() => rows.filter(row =>
+    (!globalMaker || String(row.maker ?? '') === globalMaker) && (!globalYear || String(row.my ?? '') === globalYear) &&
     (includeAllUnits.make || !unitSelections.maker?.length || unitSelections.maker.includes(String(row.maker ?? ''))) &&
     (includeAllUnits.model || !unitSelections.model?.length || unitSelections.model.includes(String(row.model ?? ''))) &&
     (includeAllUnits.model || !unitSelections.class?.length || unitSelections.class.includes(String(row.class ?? ''))) &&
@@ -304,7 +308,7 @@ export default function GraphsPage({ sessionId, onDashboard }: { sessionId: numb
     (includeAllUnits.year || !yearRange.min || Number(row.my) >= Number(yearRange.min)) && (includeAllUnits.year || !yearRange.max || Number(row.my) <= Number(yearRange.max)) &&
     (includeAllUnits.msrp || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) && (includeAllUnits.msrp || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max)) &&
     contains(Object.values(row).map(display).join(' '), params.other)
-  ), [rows, params.other, unitSelections, includeAllUnits, yearRange, msrpRange])
+  ), [rows, params.other, unitSelections, includeAllUnits, yearRange, msrpRange, globalMaker, globalYear])
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
     setIncludeAllUnits(current => ({ ...current, [sectionId]: false }))

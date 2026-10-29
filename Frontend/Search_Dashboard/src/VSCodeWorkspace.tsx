@@ -113,11 +113,13 @@ export default function VSCodeWorkspace() {
     setTutorialOpen(true)
   }
 
-  // Full-screen chat shown when no tabs are open; its X closes it to the home screen
-  const [chatLandingOpen, setChatLandingOpen] = useState(true)
+  // Full-screen chat, shown when no tabs are open and Adam is opened from the side bar button; the app
+  // starts on the home screen instead. Its X closes it back to the home screen.
+  const [chatLandingOpen, setChatLandingOpen] = useState(false)
 
-  // "Adam is still here" popup next to the chat button, shown after the chat closes itself
-  const [chatHint, setChatHint] = useState(false)
+  // "Adam is still here" popup next to the chat button: shown when the app opens (or, on a first visit,
+  // once the tutorial closes, so it is not hidden behind it) and after the chat closes itself
+  const [chatHint, setChatHint] = useState(() => tutorialSeen())
   useEffect(() => {
     if (!chatHint) return
     const timer = setTimeout(() => setChatHint(false), 8000)
@@ -217,6 +219,10 @@ export default function VSCodeWorkspace() {
 
   const makes = useMemo(() => [...new Set(rows.map(r => String(r.maker ?? '')).filter(Boolean))].sort(), [rows])
   const years = useMemo(() => [...new Set(rows.map(r => String(r.my ?? '')).filter(Boolean))].sort().reverse(), [rows])
+  // Global filters (side bar). Windows with their own make / year controls get those set to the filter;
+  // windows without them get only the matching records. Win / Loss compares two makes, so it follows the year only.
+  const yearRows = useMemo(() => (globalYear ? rows.filter(r => String(r.my ?? '') === globalYear) : rows), [rows, globalYear])
+  const filteredRows = useMemo(() => (globalMaker ? yearRows.filter(r => String(r.maker ?? '') === globalMaker) : yearRows), [yearRows, globalMaker])
 
   function handleRefreshDb() {
     setRefreshCount(c => c + 1)
@@ -442,21 +448,19 @@ export default function VSCodeWorkspace() {
         return (
           <SeatInsights
             key={compKey}
-            rows={rows}
-            initialMaker={cfg.maker}
-            initialYear={cfg.year ?? '2025'}
-            initialSegment={cfg.segment}
+            globalMaker={globalMaker}
+            globalYear={globalYear}
           />
         )
       case 'graphdashboard':
         return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
       case 'database':
-        return <DatabaseView key={compKey} rows={rows} onCreateSections={() => openWindow('graphdashboard', paneNumber, false)} />
+        return <DatabaseView key={compKey} rows={filteredRows} onCreateSections={() => openWindow('graphdashboard', paneNumber, false)} />
       case 'winloss':
         return (
           <WinLossBenchmark
             key={compKey}
-            rows={rows}
+            rows={yearRows}
             onOpenEvidence={handleOpenEvidence}
             targetModelPattern={cfg.targetModelPattern ?? 'cr-v'}
             compModelPattern={cfg.compModelPattern ?? 'rav4'}
@@ -466,17 +470,17 @@ export default function VSCodeWorkspace() {
         return (
           <PriceTierAnalysis
             key={compKey}
-            rows={rows}
-            initialMake={cfg.maker}
+            rows={yearRows}
+            initialMake={globalMaker || cfg.maker}
           />
         )
       case 'raw':
         return (
           <RawDataView
             key={compKey}
-            rows={rows}
+            rows={yearRows}
             initialSearch={cfg.searchTerm}
-            initialMaker={cfg.maker}
+            initialMaker={globalMaker || cfg.maker}
             initialModel={cfg.model}
           />
         )
@@ -486,6 +490,7 @@ export default function VSCodeWorkspace() {
             <GraphBuilderPage
               key={compKey}
               sessionId={cfg.graphSessionId}
+              globalFilters={{ maker: globalMaker, year: globalYear }}
               onDashboard={() => openWindow('graphdashboard', paneNumber, false)}
             />
           )
@@ -493,7 +498,7 @@ export default function VSCodeWorkspace() {
         return (
           <GraphsPage
             key={compKey}
-            rows={rows}
+            rows={filteredRows}
             initialXAxis={cfg.graphX ?? (cfg.graphCars?.length ? 'model' : 'maker')}
             initialYAxis={cfg.graphY ?? 'msrp'}
             initialChartKind={cfg.graphKind ?? 'bar'}
@@ -736,7 +741,13 @@ export default function VSCodeWorkspace() {
       {/* URL Ingestion Window Modal */}
       <IngestModal isOpen={showIngestModal} onClose={() => setShowIngestModal(false)} />
 
-      <Tutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+      <Tutorial
+        open={tutorialOpen}
+        onClose={() => {
+          setTutorialOpen(false)
+          setChatHint(true)
+        }}
+      />
     </div>
   )
 }

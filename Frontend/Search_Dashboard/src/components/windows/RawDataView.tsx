@@ -1,12 +1,10 @@
-import { useCallback, useState, useMemo } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import {
   Search,
   Filter,
   Download,
   Eye,
   EyeOff,
-  ChevronLeft,
-  ChevronRight,
   Database,
   ArrowUpDown,
   Table as TableIcon,
@@ -14,6 +12,7 @@ import {
 import { GROUPS, featureLabel, type Row } from '../../features'
 import { ManualTag, editableColumns, isManual, openRowEditor, openValueEditor } from '../../editing'
 import { EvidencePopover } from '../../Results'
+import { columnWidths, useVirtualRows } from '../../useVirtualRows'
 
 interface RawDataViewProps {
   rows: Row[]
@@ -22,7 +21,6 @@ interface RawDataViewProps {
   initialModel?: string
 }
 
-const PAGE_SIZE_OPTIONS = [25, 50, 100, 250]
 
 export default function RawDataView({
   rows,
@@ -33,13 +31,16 @@ export default function RawDataView({
   const [searchTerm, setSearchTerm] = useState(initialSearch ?? '')
   const [selectedMaker, setSelectedMaker] = useState(initialMaker ?? 'ALL')
   const [selectedModel, setSelectedModel] = useState(initialModel ?? 'ALL')
+  // The make can be set from outside (the side bar's global filter); follow it when it changes
+  useEffect(() => {
+    setSelectedMaker(initialMaker || 'ALL')
+    setSelectedModel(initialModel || 'ALL')
+  }, [initialMaker, initialModel])
   const [selectedGroup, setSelectedGroup] = useState<string>('ALL')
 
   const [sortKey, setSortKey] = useState<string>('maker')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
 
-  const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(50)
 
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(new Set())
   const [showColumnPicker, setShowColumnPicker] = useState(false)
@@ -121,13 +122,16 @@ export default function RawDataView({
       return sortDirection === 'asc' ? strA.localeCompare(strB) : strB.localeCompare(strA)
     })
   }, [filteredRows, sortKey, sortDirection])
-
-  // Pagination slice
-  const totalPages = Math.ceil(sortedRows.length / pageSize) || 1
-  const paginatedRows = useMemo(() => {
-    const start = (currentPage - 1) * pageSize
-    return sortedRows.slice(start, start + pageSize)
-  }, [sortedRows, currentPage, pageSize])
+  // One continuous list: only the rows scrolled into view are drawn
+  const virtual = useVirtualRows(sortedRows.length)
+  const visibleRows = sortedRows.slice(virtual.start, virtual.end)
+  // Column widths are set once from every row, so they do not shift as rows scroll in and out
+  const widths = useMemo(() => columnWidths(rows, allColumns, (r, c) => {
+    const v = r[c]
+    if (v == null) return '—'
+    if (c === 'msrp' && !Number.isNaN(Number(v))) return `$${Number(v).toLocaleString()}`
+    return typeof v === 'object' ? JSON.stringify(v) : String(v)
+  }, { padding: 0, max: 40, headerExtra: 3 }), [rows, allColumns])
 
   function handleSort(key: string) {
     if (sortKey === key) {
@@ -204,7 +208,7 @@ export default function RawDataView({
               value={searchTerm}
               onChange={e => {
                 setSearchTerm(e.target.value)
-                setCurrentPage(1)
+                virtual.scrollToTop()
               }}
               className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 w-52"
             />
@@ -216,7 +220,7 @@ export default function RawDataView({
             onChange={e => {
               setSelectedMaker(e.target.value)
               setSelectedModel('ALL')
-              setCurrentPage(1)
+              virtual.scrollToTop()
             }}
             className="bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500"
           >
@@ -233,7 +237,7 @@ export default function RawDataView({
             value={selectedModel}
             onChange={e => {
               setSelectedModel(e.target.value)
-              setCurrentPage(1)
+              virtual.scrollToTop()
             }}
             className="bg-slate-50 border border-slate-300 text-slate-800 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500 max-w-[140px]"
           >
@@ -345,7 +349,7 @@ export default function RawDataView({
       )}
 
       {/* Main Table Area */}
-      <div className="flex-1 overflow-auto relative bg-white">
+      <div ref={virtual.scrollRef} className="flex-1 overflow-auto relative bg-white">
         <table className="w-full text-left text-xs border-collapse">
           <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600 border-b border-slate-200 select-none shadow-2xs">
             <tr>
@@ -360,7 +364,7 @@ export default function RawDataView({
                     onClick={() => handleSort(col)}
                     className="p-2.5 font-mono text-[11px] font-semibold text-slate-700 hover:text-blue-600 cursor-pointer hover:bg-slate-200/60 transition-colors whitespace-nowrap border-r border-slate-200"
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5" style={{ width: widths[col] }}>
                       <span className={isSorted ? 'text-blue-600 font-bold' : ''}>{col}</span>
                       <ArrowUpDown
                         className={`w-3 h-3 ${isSorted ? 'text-blue-600 opacity-100' : 'opacity-40'}`}
@@ -372,12 +376,14 @@ export default function RawDataView({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-mono text-[11px] bg-white">
-            {paginatedRows.length > 0 ? (
-              paginatedRows.map((row, idx) => {
-                const globalIndex = (currentPage - 1) * pageSize + idx + 1
+            {sortedRows.length > 0 ? (
+              <>
+              {virtual.padTop > 0 && <tr aria-hidden="true" style={{ height: virtual.padTop }}><td colSpan={visibleColumns.length + 1} /></tr>}
+              {visibleRows.map((row, idx) => {
+                const globalIndex = virtual.start + idx + 1
                 return (
-                  <tr key={idx} className="hover:bg-slate-50 transition-colors group">
-                    <td className="p-2 bg-slate-50 group-hover:bg-slate-100 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap">
+                  <tr key={globalIndex} ref={idx === 0 ? virtual.measureRow : undefined} className="hover:bg-slate-50 transition-colors group">
+                    <td className="px-2 py-1 bg-slate-50 group-hover:bg-slate-100 sticky left-0 z-10 border-r border-slate-200 whitespace-nowrap">
                       <span className="inline-block w-7 text-right text-slate-400 mr-2">{globalIndex}</span>
                       <button
                         onClick={() => openRowEditor(row)}
@@ -420,16 +426,20 @@ export default function RawDataView({
                           }`}
                           title={`${displayVal} · click for source, double-click to edit`}
                         >
+                          <div className="truncate" style={{ width: widths[col] }}>
                           {col === 'msrp' && !Number.isNaN(Number(val))
                             ? `$${Number(val).toLocaleString()}`
                             : displayVal}
                           {isManual(row, col) && <ManualTag />}
+                          </div>
                         </td>
                       )
                     })}
                   </tr>
                 )
-              })
+              })}
+              {virtual.padBottom > 0 && <tr aria-hidden="true" style={{ height: virtual.padBottom }}><td colSpan={visibleColumns.length + 1} /></tr>}
+              </>
             ) : (
               <tr>
                 <td colSpan={visibleColumns.length + 2} className="p-12 text-center text-slate-400">
@@ -441,63 +451,14 @@ export default function RawDataView({
         </table>
       </div>
 
-      {/* Pagination Footer */}
-      <div className="bg-white border-t border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 select-none shadow-2xs">
-        <div className="flex items-center gap-2 text-slate-600">
-          <span>Rows per page:</span>
-          <select
-            value={pageSize}
-            onChange={e => {
-              setPageSize(Number(e.target.value))
-              setCurrentPage(1)
-            }}
-            className="bg-slate-50 border border-slate-300 text-slate-800 rounded px-2 py-0.5 text-xs focus:outline-none"
-          >
-            {PAGE_SIZE_OPTIONS.map(opt => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-          <span className="ml-2 font-mono text-slate-500">
-            Showing {(currentPage - 1) * pageSize + 1}–
-            {Math.min(currentPage * pageSize, filteredRows.length)} of {filteredRows.length}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setCurrentPage(1)}
-            disabled={currentPage === 1}
-            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded text-slate-700 cursor-pointer disabled:cursor-not-allowed font-mono text-[11px] border border-slate-200"
-          >
-            First
-          </button>
-          <button
-            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            className="p-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded text-slate-700 cursor-pointer disabled:cursor-not-allowed border border-slate-200"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="px-3 py-0.5 font-mono text-slate-700">
-            Page {currentPage} of {totalPages}
-          </span>
-          <button
-            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            className="p-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded text-slate-700 cursor-pointer disabled:cursor-not-allowed border border-slate-200"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setCurrentPage(totalPages)}
-            disabled={currentPage === totalPages}
-            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded text-slate-700 cursor-pointer disabled:cursor-not-allowed font-mono text-[11px] border border-slate-200"
-          >
-            Last
-          </button>
-        </div>
+      {/* Footer: one continuous list, so just the count */}
+      <div className="bg-white border-t border-slate-200 px-3 py-2 flex items-center justify-between gap-3 text-xs shrink-0 select-none shadow-2xs">
+        <span className="font-mono text-slate-500">
+          {filteredRows.length === rows.length
+            ? `${rows.length} records`
+            : `${filteredRows.length} of ${rows.length} records`}
+        </span>
+        <span className="text-slate-400">Scroll to see every record</span>
       </div>
 
       {selected && <EvidencePopover row={selected.row} field={selected.field} anchor={selected.anchor} onClose={closeProof} />}

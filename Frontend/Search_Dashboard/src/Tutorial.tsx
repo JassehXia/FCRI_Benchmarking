@@ -17,14 +17,9 @@ const STEPS: Step[] = [
     body: 'Compare seating features across makes, models and trims, with a source quote behind every value. This quick tour shows where everything is.',
   },
   {
-    target: 'chat-input',
-    title: 'Ask Adam',
-    body: 'Ask about seats, trims or head-to-head comparisons. You can also ask it to scrape a model, e.g. "scrape the 2026 Toyota RAV4". It confirms before collecting anything.',
-  },
-  {
     target: 'activity-chat',
-    title: 'Adam is always here',
-    body: 'Once windows are open, Adam moves to the side bar. Click this button to bring him back.',
+    title: 'Chat with Adam',
+    body: 'Click here to open Adam, the assistant. Ask about seats, trims or head-to-head comparisons, or ask him to scrape a model, e.g. "scrape the 2026 Toyota RAV4". He confirms before collecting anything.',
   },
   {
     target: 'activity-explorer',
@@ -45,14 +40,9 @@ const STEPS: Step[] = [
     body: 'In Raw Data Explorer, click a value to see its source and edit it, or add a trim. Changes are saved for everyone, with your name and note in the edit history.',
   },
   {
-    target: 'menu-bar',
-    title: 'View menu',
-    body: 'View opens windows in a pane and controls split layouts and panels.',
-  },
-  {
     target: 'command-bar',
-    title: 'Jump anywhere',
-    body: 'Press Ctrl+P (Cmd+P on Mac) to search for and switch windows quickly.',
+    title: 'Search',
+    body: 'Click Search or press Ctrl+P (Cmd+P on Mac) to find and open windows quickly.',
   },
   {
     target: 'tutorial-button',

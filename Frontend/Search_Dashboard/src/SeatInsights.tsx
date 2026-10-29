@@ -151,9 +151,11 @@ const ALL_SECTIONS = ['thermal', 'split', 'pen', 'price', 'walk', 'eval']
 type Props = {
   scope?: InsightScope | null, onClearScope?: () => void, onBackToTable?: () => void,
   preset?: InsightPreset, onAsk?: () => void, onOpenTable?: (preset: TablePreset) => void,
+  /** The side bar's global filters: when set, the page's Make and Year filters follow them. */
+  globalMaker?: string, globalYear?: string,
 }
 
-export default function SeatInsights({ scope, onClearScope, onBackToTable, preset = {}, onAsk, onOpenTable }: Props = {}) {
+export default function SeatInsights({ scope, onClearScope, onBackToTable, preset = {}, onAsk, onOpenTable, globalMaker = '', globalYear = '' }: Props = {}) {
   const [question, setQuestion] = useState<Question | undefined>(preset.q)
   const [allRows, setRows] = useState<Row[]>([])
   // A table from the builder limits the page to its trims and its seat columns.
@@ -183,10 +185,10 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   }, [])
 
   // Page filters (top bar): narrow the data every section below works from. Each list cascades from the ones before it.
-  const [year, setYear] = useState(preset.year ?? '')
+  const [year, setYear] = useState(globalYear || preset.year || '')
   const [segment, setSegment] = useState(preset.segment ?? '')
   const [source, setSource] = useState('')
-  const [makes, setMakes] = useState<string[]>([])
+  const [makes, setMakes] = useState<string[]>(globalMaker ? [titleCase(globalMaker)] : [])
   const [modelPick, setModelPick] = useState<string[]>([])
   const [pts, setPts] = useState<string[]>([])
   const [msrpMin, setMsrpMin] = useState('')
@@ -207,6 +209,11 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   const models = useMemo(() => [...new Set(data.map(modelName))].sort(), [data])
   const filtersOn = Boolean(year || segment || source || makes.length || modelPick.length || pts.length || msrpMin || msrpMax)
   const resetFilters = () => { setYear(''); setSegment(''); setSource(''); setMakes([]); setModelPick([]); setPts([]); setMsrpMin(''); setMsrpMax('') }
+  // Follow the global filters when they change (the page's own filters can still be changed afterwards)
+  useEffect(() => {
+    setMakes(globalMaker ? [titleCase(globalMaker)] : [])
+    setYear(globalYear || preset.year || '')
+  }, [globalMaker, globalYear])
 
   // Per-section refinement on top of the page filters: limit a single graph to some of the models.
   const [refine, setRefine] = useState<Record<string, string[]>>({})
