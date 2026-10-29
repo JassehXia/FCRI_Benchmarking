@@ -74,6 +74,7 @@ export default function ActivityBar({
         <div ref={hintRef} className="relative">
           <button
             onClick={() => handleSelect('chat')}
+            data-tour="activity-chat"
             className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
               chatLandingOpen || (activeActivity === 'chat' && sidebarOpen)
                 ? 'text-blue-400 bg-blue-500/15'
@@ -111,6 +112,7 @@ export default function ActivityBar({
         {/* Workspace Windows Explorer */}
         <button
           onClick={() => handleSelect('explorer')}
+          data-tour="activity-explorer"
           className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
             activeActivity === 'explorer' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
           }`}
@@ -122,6 +124,7 @@ export default function ActivityBar({
         {/* Global Cascading Filters & Presets */}
         <button
           onClick={() => handleSelect('filters')}
+          data-tour="activity-filters"
           className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
             activeActivity === 'filters' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
           }`}

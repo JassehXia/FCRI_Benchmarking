@@ -23,7 +23,7 @@ export default function ChatInputBox({
     return (
       <div className="p-4 bg-slate-950/90 border-t border-slate-800/80 shrink-0">
         <div className="max-w-3xl mx-auto w-full">
-          <form onSubmit={handleSubmit} className="relative flex items-center">
+          <form onSubmit={handleSubmit} data-tour="chat-input" className="relative flex items-center">
             <input
               type="text"
               value={input}

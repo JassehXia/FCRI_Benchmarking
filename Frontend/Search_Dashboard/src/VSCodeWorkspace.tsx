@@ -23,6 +23,7 @@ import EditorPane, { type PaneTab } from './components/workspace/EditorPane'
 import BottomPanel from './components/workspace/BottomPanel'
 import CommandPalette from './components/workspace/CommandPalette'
 import IngestModal from './components/workspace/IngestModal'
+import Tutorial, { tutorialSeen } from './Tutorial'
 
 // Sidebars
 import ChatbotSidebar from './ChatbotSidebar'
@@ -104,6 +105,14 @@ export default function VSCodeWorkspace() {
   const [showIngestModal, setShowIngestModal] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandSearch, setCommandSearch] = useState('')
+
+  // Walkthrough: opens by itself on this browser's first visit; the title bar's ? button replays it
+  const [tutorialOpen, setTutorialOpen] = useState(() => !tutorialSeen())
+  function showTutorial() {
+    setActiveMenu(null)
+    setCommandPaletteOpen(false)
+    setTutorialOpen(true)
+  }
 
   // Full-screen chat shown when no tabs are open; its X closes it to the home screen
   const [chatLandingOpen, setChatLandingOpen] = useState(true)
@@ -561,6 +570,7 @@ export default function VSCodeWorkspace() {
         setCommandPaletteOpen={setCommandPaletteOpen}
         totalRows={rows.length}
         onHome={goHome}
+        onShowTutorial={showTutorial}
       />
 
       {/* Main Workspace Body */}
@@ -733,10 +743,13 @@ export default function VSCodeWorkspace() {
         commandSearch={commandSearch}
         setCommandSearch={setCommandSearch}
         onOpenWindow={openWindow}
+        onShowTutorial={showTutorial}
       />
 
       {/* URL Ingestion Window Modal */}
       <IngestModal isOpen={showIngestModal} onClose={() => setShowIngestModal(false)} />
+
+      <Tutorial open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
     </div>
   )
 }

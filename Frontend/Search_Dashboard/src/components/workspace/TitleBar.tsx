@@ -16,6 +16,7 @@ import {
   FileSearch,
   CheckCircle2,
   Bot,
+  CircleHelp,
 } from 'lucide-react'
 import type { RefObject } from 'react'
 import type { WindowId, SplitMode, ActivityId } from '../../types/workspace'
@@ -45,6 +46,7 @@ interface TitleBarProps {
   setCommandPaletteOpen: (open: boolean) => void
   totalRows?: number
   onHome: () => void
+  onShowTutorial: () => void
 }
 
 export default function TitleBar({
@@ -69,6 +71,7 @@ export default function TitleBar({
   setCommandPaletteOpen,
   totalRows,
   onHome,
+  onShowTutorial,
 }: TitleBarProps) {
   return (
     <header className="theme-titlebar h-9 bg-slate-950 text-slate-300 flex items-center justify-between px-3 text-xs select-none border-b border-slate-800 shrink-0 z-30">
@@ -87,7 +90,7 @@ export default function TitleBar({
         </button>
 
         {/* Studio Menu Bar */}
-        <div ref={menuBarRef} className="flex items-center space-x-0.5 relative">
+        <div ref={menuBarRef} data-tour="menu-bar" className="flex items-center space-x-0.5 relative">
           {MENUS.map(menu => {
             const isOpen = activeMenu === menu
             return (
@@ -317,6 +320,14 @@ export default function TitleBar({
 
                     {menu === 'Help' && (
                       <>
+                        <button
+                          onClick={onShowTutorial}
+                          className="w-full text-left px-3 py-1.5 hover:bg-[#04395e] hover:text-white flex items-center gap-2 cursor-pointer"
+                        >
+                          <CircleHelp className="w-3.5 h-3.5 text-[#007acc]" />
+                          <span>Show Tutorial</span>
+                        </button>
+                        <div className="my-1 border-t border-[#3c3c3c]" />
                         <div className="px-3 py-1 text-[10px] uppercase font-mono font-bold text-[#858585]">
                           Documentation
                         </div>
@@ -339,6 +350,7 @@ export default function TitleBar({
       {/* Center Search / Command Palette Bar */}
       <div
         onClick={() => setCommandPaletteOpen(true)}
+        data-tour="command-bar"
         className="hidden md:flex items-center gap-2 bg-slate-900 hover:bg-slate-850 border border-slate-800 rounded-lg px-3 py-1.5 w-80 max-w-sm text-slate-400 hover:text-slate-200 cursor-pointer transition-colors shadow-2xs"
       >
         <Search className="w-3.5 h-3.5 text-slate-500" />
@@ -347,10 +359,20 @@ export default function TitleBar({
 
       {/* Right Controls */}
       <div className="flex items-center gap-2 text-slate-400">
+        <button
+          onClick={onShowTutorial}
+          data-tour="tutorial-button"
+          className="p-1.5 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors"
+          title="Show Tutorial"
+          aria-label="Show tutorial"
+        >
+          <CircleHelp className="w-4 h-4" />
+        </button>
         <ThemeToggle />
         <SlidesPanel />
         <button
           onClick={() => setBottomPanelOpen(prev => !prev)}
+          data-tour="bottom-panel"
           className={`p-1.5 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer transition-colors ${
             bottomPanelOpen ? 'text-blue-400 bg-blue-500/10' : ''
           }`}
