@@ -201,7 +201,7 @@ export default function ChatMessageItem({
                   className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Table2 className="w-3.5 h-3.5" />
-                  <span>View in Raw Data Explorer</span>
+                  <span>View in Database</span>
                 </button>
               </div>
             )}

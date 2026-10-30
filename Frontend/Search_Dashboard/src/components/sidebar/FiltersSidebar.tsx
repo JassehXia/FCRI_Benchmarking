@@ -131,7 +131,7 @@ export default function FiltersSidebar({
               onChange={e => setSaveName(e.target.value)}
               placeholder={describe(globalMaker, globalYear)}
               aria-label="Preset name"
-              className="min-w-0 flex-1 bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-blue-500"
+              className="min-w-0 flex-1 select-text bg-slate-900 text-white border border-slate-700 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-blue-500"
             />
             <button type="submit" className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white cursor-pointer">Save</button>
             <button type="button" onClick={() => setSaveName(null)} className="px-2 py-1 rounded-lg text-slate-400 hover:text-white cursor-pointer">Cancel</button>

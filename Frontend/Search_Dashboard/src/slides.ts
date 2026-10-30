@@ -13,7 +13,7 @@ export type SlideChart = {
 export type SlideTable = { headers: string[], rows: string[][], fills?: (string | null)[][] }
 export type SlideImage = { src: string, width: number, height: number }
 export type Slide = {
-  id: string, title: string, subtitle: string, origin: 'Seat Insights' | 'Graph builder', savedAt: string,
+  id: string, title: string, subtitle: string, origin: 'Seat Insights' | 'Graph builder' | 'Market & Trends', savedAt: string,
   note?: string, chart?: SlideChart, table?: SlideTable, image?: SlideImage,
 }
 

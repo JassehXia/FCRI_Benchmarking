@@ -12,9 +12,10 @@ export default function SheetHeader({
   view,
   onViewChange,
   actions,
+  children,
 }: {
   /** Icon in the leading box; with onClick the box is a button (e.g. back). */
-  leading: { icon: ReactNode; label: string; onClick?: () => void }
+  leading: { icon: ReactNode; label: string; onClick?: () => void; tone?: 'brand' }
   title: ReactNode
   /** Omitted on pages without record counts (e.g. Data Isolation). */
   subtitle?: string
@@ -22,6 +23,7 @@ export default function SheetHeader({
   view?: SheetView
   onViewChange?: (view: SheetView) => void
   actions?: ReactNode
+  children?: ReactNode
 }) {
   return (
     <header className="sheet-header">
@@ -31,7 +33,7 @@ export default function SheetHeader({
             {leading.icon}
           </button>
         ) : (
-          <span className="sheet-lead" aria-hidden="true">{leading.icon}</span>
+          <span className={`sheet-lead${leading.tone === 'brand' ? ' is-brand' : ''}`} aria-hidden="true">{leading.icon}</span>
         )}
         <div className="sheet-heading">
           {typeof title === 'string' ? <div className="sheet-title">{title}</div> : title}
@@ -48,6 +50,8 @@ export default function SheetHeader({
           </button>
         </div>}
       </div>
+      {/* Optional middle content, between the title and the actions (e.g. the Database filters) */}
+      {children && <div className="sheet-header-middle">{children}</div>}
       {actions && <div className="sheet-header-actions">{actions}</div>}
     </header>
   )

@@ -1,9 +1,11 @@
-import { Badge } from './Results'
-import { GROUPS, featureLabel, fullLabel, isAvailable, isFeatureKey, valueText, type Row } from './features'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { Badge, EvidencePopover } from './Results'
+import { GROUPS, featureLabel, fullLabel, groupOf, isAvailable, isFeatureKey, valueText, type Row } from './features'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { ArrowLeft, ArrowUpDown, BarChart3, Database, Plus, RotateCcw } from 'lucide-react'
 import SheetHeader, { SheetDownloadButton, SheetZoomControls, downloadCsv, useSheetZoom } from './SheetHeader'
-import { getGraphSession, upsertGraphSession } from './GraphDashboard'
+import { ManualTag, editableColumns, isManual, openRowEditor, openValueEditor } from './editing'
+import { columnWidths, useVirtualRows } from './useVirtualRows'
+import { getGraphSession, renameOldTitle, saveGraphPreview, upsertGraphSession } from './GraphDashboard'
 
 const ChartView = lazy(() => import('./ChartView'))
 
@@ -121,17 +123,97 @@ export function createComparison(id: number, activeTab: ComparisonWorkspace['act
   }
 }
 
-/** `globalFilters` (the side bar's make and year) narrow the records on top of this SubSet's own selections; they are not saved into it. */
-export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { sessionId: number, onDashboard: () => void, globalFilters?: { maker: string, year: string } }) {
+// The main FCRI Database is this same page in 'database' mode: its sections are saved per browser
+// under their own key (not as a SubSet), and it opens on the vehicle identity columns.
+const DATABASE_VIEW_KEY = 'fcri.database.view'
+const DATABASE_COLUMNS = ['maker', 'model', 'my', 'trim', 'pt', 'class', 'msrp']
+const newDatabaseView = (): ComparisonWorkspace => ({ ...createComparison(0, 'data'), title: 'FCRI Database', selectedDataPoints: DATABASE_COLUMNS })
+
+// Main Database filters: each is a multi-select (empty = all). Groups chooses which column groups show;
+// the vehicle identity columns always stay. Saved per browser.
+const DATABASE_FILTERS_KEY = 'fcri.database.filters'
+type DatabaseFilters = { maker: string[], model: string[], msrp: string[], my: string[], groups: string[] }
+const NO_DATABASE_FILTERS: DatabaseFilters = { maker: [], model: [], msrp: [], my: [], groups: [] }
+const MSRP_BANDS = [
+  { id: 'under-30', label: 'Under $30k', test: (n: number) => n < 30000 },
+  { id: '30-40', label: '$30k – $40k', test: (n: number) => n >= 30000 && n < 40000 },
+  { id: '40-50', label: '$40k – $50k', test: (n: number) => n >= 40000 && n < 50000 },
+  { id: '50-65', label: '$50k – $65k', test: (n: number) => n >= 50000 && n < 65000 },
+  { id: '65-plus', label: '$65k and up', test: (n: number) => n >= 65000 },
+]
+const COLUMN_GROUPS = GROUPS.map(group => group.title)
+const inColumnGroup = (field: string, title: string) => GROUPS.find(group => group.title === title)?.match(field) ?? false
+
+function readDatabaseFilters(): DatabaseFilters {
+  try { return { ...NO_DATABASE_FILTERS, ...JSON.parse(localStorage.getItem(DATABASE_FILTERS_KEY) ?? '{}') } } catch { return NO_DATABASE_FILTERS }
+}
+
+/** Compact multi-select dropdown: a button showing the choice, and a checklist (searchable when long). */
+function MultiFilter({ label, options, selected, onChange }: { label: string, options: { value: string, label: string }[], selected: string[], onChange: (next: string[]) => void }) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape) }
+  }, [open])
+  const summary = !selected.length ? 'All'
+    : selected.length === 1 ? options.find(option => option.value === selected[0])?.label ?? selected[0]
+      : `${selected.length} selected`
+  const shown = search ? options.filter(option => option.label.toLowerCase().includes(search.toLowerCase())) : options
+  const toggle = (value: string) => onChange(selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value])
+  return <div className="multi-filter" ref={ref}>
+    <button type="button" className={`multi-filter-button${selected.length ? ' is-active' : ''}`} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      <span className="multi-filter-label">{label}:</span> <span className="multi-filter-summary">{summary}</span> <span aria-hidden="true">▾</span>
+    </button>
+    {open && <div className="multi-filter-menu" role="listbox" aria-multiselectable="true" aria-label={label}>
+      {options.length > 8 && <input autoFocus className="multi-filter-search" value={search} onChange={event => setSearch(event.target.value)} placeholder={`Search ${label.toLowerCase()}…`} aria-label={`Search ${label}`} />}
+      <div className="multi-filter-options">
+        {shown.map(option => <label key={option.value} className="multi-filter-option">
+          <input type="checkbox" checked={selected.includes(option.value)} onChange={() => toggle(option.value)} />
+          <span>{option.label}</span>
+        </label>)}
+        {!shown.length && <p className="multi-filter-empty">No matches</p>}
+      </div>
+      <div className="multi-filter-footer">
+        <span>{selected.length ? `${selected.length} selected` : 'Showing all'}</span>
+        <button type="button" onClick={() => onChange([])} disabled={!selected.length}>Clear</button>
+      </div>
+    </div>}
+  </div>
+}
+
+type GraphsPageProps = {
+  /** 'subset' (default): a SubSet from Data Isolation. 'database': the main FCRI Database, data view only. */
+  mode?: 'subset' | 'database'
+  sessionId?: number
+  /** SubSet mode: back to Data Isolation. */
+  onDashboard?: () => void
+  /** Database mode: the Graphs button, which opens Data Isolation. */
+  onOpenGraphs?: () => void
+  /** Database mode: open filtered to this make (e.g. Adam's "View in Database"); shown and clearable in Add section. */
+  focusMaker?: string
+  /** The side bar's make and year: narrow the records on top of this page's own selections; never saved into it. */
+  globalFilters?: { maker: string, year: string }
+}
+
+export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard, onOpenGraphs, focusMaker, globalFilters }: GraphsPageProps) {
+  const isDatabase = mode === 'database'
+  const storageKey = isDatabase ? DATABASE_VIEW_KEY : `fcri.graph.session.${sessionId}`
   const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(`fcri.graph.session.${sessionId}`) ?? 'null')
-      if (saved?.workspace) return [{ ...saved.workspace, colorBy: Array.isArray(saved.workspace.colorBy) ? saved.workspace.colorBy : saved.workspace.colorBy ? [saved.workspace.colorBy] : [], variableColors: saved.workspace.variableColors ?? {}, variableValueColors: saved.workspace.variableValueColors ?? {}, variableValueExcluded: saved.workspace.variableValueExcluded ?? {}, chartPosition: saved.workspace.chartPosition ?? 'default', axisRanges: saved.workspace.axisRanges ?? { x: { min: '', max: '' }, y: { min: '', max: '' } }, axisExcluded: saved.workspace.axisExcluded ?? { x: [], y: [] } } as ComparisonWorkspace]
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+      if (saved?.workspace) return [{ ...saved.workspace, title: renameOldTitle(saved.workspace.title ?? ''), colorBy: Array.isArray(saved.workspace.colorBy) ? saved.workspace.colorBy : saved.workspace.colorBy ? [saved.workspace.colorBy] : [], variableColors: saved.workspace.variableColors ?? {}, variableValueColors: saved.workspace.variableValueColors ?? {}, variableValueExcluded: saved.workspace.variableValueExcluded ?? {}, chartPosition: saved.workspace.chartPosition ?? 'default', axisRanges: saved.workspace.axisRanges ?? { x: { min: '', max: '' }, y: { min: '', max: '' } }, axisExcluded: saved.workspace.axisExcluded ?? { x: [], y: [] } } as ComparisonWorkspace]
+      if (isDatabase) return [newDatabaseView()]
       const workspace = createComparison(sessionId, 'data')
       const session = getGraphSession(sessionId)
       return [session ? { ...workspace, title: session.title } : workspace]
     } catch {
-      return [createComparison(sessionId, 'data')]
+      return [isDatabase ? newDatabaseView() : createComparison(sessionId, 'data')]
     }
   })
   const [activeComparisonId] = useState(sessionId)
@@ -160,7 +242,7 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
 
   const params = workspace.params
   const modes = workspace.modes
-  const activeTab = workspace.activeTab
+  const activeTab = isDatabase ? 'data' : workspace.activeTab
   const sheetZoom = useSheetZoom()
   const selectedDataPoints = workspace.selectedDataPoints
   const unitSelections = workspace.unitSelections
@@ -233,7 +315,8 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
   useEffect(() => {
     const current = comparisons[0]
     if (!current) return
-    localStorage.setItem(`fcri.graph.session.${sessionId}`, JSON.stringify({ workspace: current }))
+    try { localStorage.setItem(storageKey, JSON.stringify({ workspace: current })) } catch { /* private window: kept for this visit only */ }
+    if (isDatabase) return
     upsertGraphSession({
       id: sessionId,
       title: current.title,
@@ -242,7 +325,31 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
       groupBy: current.groupBy,
       yAxis: current.yAxis,
     })
-  }, [comparisons, sessionId])
+  }, [comparisons, sessionId, storageKey, isDatabase])
+
+  // Main Database filters (Make, Model, MSRP, Year, Groups), saved per browser
+  const [dbFilters, setDbFilters] = useState<DatabaseFilters>(readDatabaseFilters)
+  const dbFiltersOn = Object.values(dbFilters).some(list => list.length > 0)
+  const setDbFilter = (key: keyof DatabaseFilters, values: string[]) => setDbFilters(current => ({
+    ...current,
+    [key]: values,
+    // Models cascade from makes: drop picked models whose make is no longer selected
+    ...(key === 'maker' && values.length ? { model: current.model.filter(model => rows.some(row => values.includes(String(row.maker ?? '')) && String(row.model ?? '') === model)) } : {}),
+  }))
+  useEffect(() => {
+    if (!isDatabase) return
+    try { localStorage.setItem(DATABASE_FILTERS_KEY, JSON.stringify(dbFilters)) } catch { /* private window: kept for this visit only */ }
+  }, [dbFilters, isDatabase])
+
+  // Database opened for one make (e.g. from Adam): once records load, set the Make filter to it (matching
+  // the data's spelling, ignoring case), where it shows and can be cleared. Applied once per opening.
+  const focusApplied = useRef(false)
+  useEffect(() => {
+    if (!isDatabase || !focusMaker || focusApplied.current || !rows.length) return
+    focusApplied.current = true
+    const maker = rows.map(row => String(row.maker ?? '')).find(value => value.toLowerCase() === focusMaker.toLowerCase())
+    if (maker) setDbFilters(current => ({ ...current, maker: [maker], model: [] }))
+  }, [isDatabase, focusMaker, rows])
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
@@ -297,7 +404,15 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
 
   const globalMaker = globalFilters?.maker ?? ''
   const globalYear = globalFilters?.year ?? ''
-  const results = useMemo(() => rows.filter(row =>
+  const msrpBandTests = MSRP_BANDS.filter(band => dbFilters.msrp.includes(band.id)).map(band => band.test)
+  const results = useMemo(() => rows.filter(row => isDatabase
+    // Main Database: the side bar's global filters, then its own filters (each empty = all)
+    ? (!globalMaker || String(row.maker ?? '') === globalMaker) && (!globalYear || String(row.my ?? '') === globalYear) &&
+      (!dbFilters.maker.length || dbFilters.maker.includes(String(row.maker ?? ''))) &&
+      (!dbFilters.model.length || dbFilters.model.includes(String(row.model ?? ''))) &&
+      (!dbFilters.my.length || dbFilters.my.includes(String(row.my ?? ''))) &&
+      (!msrpBandTests.length || msrpBandTests.some(test => Number(row.msrp) > 0 && test(Number(row.msrp))))
+    : // SubSet: global filters, then its Add section selections
     (!globalMaker || String(row.maker ?? '') === globalMaker) && (!globalYear || String(row.my ?? '') === globalYear) &&
     (includeAllUnits.make || !unitSelections.maker?.length || unitSelections.maker.includes(String(row.maker ?? ''))) &&
     (includeAllUnits.model || !unitSelections.model?.length || unitSelections.model.includes(String(row.model ?? ''))) &&
@@ -308,7 +423,7 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
     (includeAllUnits.year || !yearRange.min || Number(row.my) >= Number(yearRange.min)) && (includeAllUnits.year || !yearRange.max || Number(row.my) <= Number(yearRange.max)) &&
     (includeAllUnits.msrp || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) && (includeAllUnits.msrp || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max)) &&
     contains(Object.values(row).map(display).join(' '), params.other)
-  ), [rows, params.other, unitSelections, includeAllUnits, yearRange, msrpRange, globalMaker, globalYear])
+  ), [rows, params.other, unitSelections, includeAllUnits, yearRange, msrpRange, globalMaker, globalYear, isDatabase, dbFilters])
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
     setIncludeAllUnits(current => ({ ...current, [sectionId]: false }))
@@ -389,7 +504,13 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
   const effectiveYAxis = yAxis === '__count' || (selectedDataPoints.includes(yAxis) && dataKeys.includes(yAxis)) ? yAxis : ''
   const selectedMeasures = effectiveYAxis ? [effectiveYAxis] : []
   const effectiveColorBy = colorBy.filter(key => selectedDataPoints.includes(key) && dataKeys.includes(key))
-  const tableFields = [...new Set(selectedDataPoints)].filter(key => dataKeys.includes(key))
+  // The chosen sections (used by the graphs, as before)
+  const sectionFields = [...new Set(selectedDataPoints)].filter(key => dataKeys.includes(key))
+  // All columns, identity first: shown in the Database (narrowed by its Groups filter) and in a SubSet with no sections
+  const allColumns = [...new Set([...DATABASE_COLUMNS, ...dataKeys])].filter(key => dataKeys.includes(key))
+  const tableFields = isDatabase
+    ? (dbFilters.groups.length ? allColumns.filter(key => DATABASE_COLUMNS.includes(key) || dbFilters.groups.some(group => inColumnGroup(key, group))) : allColumns)
+    : selectedDataPoints.length ? [...new Set(selectedDataPoints)].filter(key => dataKeys.includes(key)) : allColumns
 
   const graphAxisSections = [
     { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class'].filter(key => dataKeys.includes(key)) },
@@ -412,7 +533,7 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
     { title: 'Other columns', keys: otherFieldKeys },
   ].filter(section => section.keys.length > 0)
   const chartFieldValue = (row: FeatureRow, key: string) => isFeatureKey(key) ? valueText(row, key) : display(row[key])
-  const axisValues = Object.fromEntries(tableFields.map(key => [key, [...new Set(results.map(row => chartFieldValue(row, key)).filter(value => value !== '—'))]]))
+  const axisValues = Object.fromEntries(sectionFields.map(key => [key, [...new Set(results.map(row => chartFieldValue(row, key)).filter(value => value !== '—'))]]))
 
   const chartData = useMemo(() => {
     const grouped = new Map<string, FeatureRow[]>()
@@ -471,7 +592,7 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
     })
   }, [results, effectiveXAxis, effectiveYAxis, effectiveColorBy, axisRanges, axisExcluded, variableValueExcluded, axisValues])
   const colorValueColors = Object.fromEntries([...new Set(chartData.map(point => String(point.colorCategory ?? '')))].filter(Boolean).map((value, index) => [value, variableColorPalette[index % variableColorPalette.length]]))
-  const selectedColorValues = Object.fromEntries(effectiveColorBy.filter(key => tableFields.includes(key)).map(key => [key, [...new Set(results.map(row => isFeatureKey(key) ? valueText(row, key) : display(row[key])).filter(value => value !== '—'))]]))
+  const selectedColorValues = Object.fromEntries(effectiveColorBy.filter(key => sectionFields.includes(key)).map(key => [key, [...new Set(results.map(row => isFeatureKey(key) ? valueText(row, key) : display(row[key])).filter(value => value !== '—'))]]))
   const colorValueMap = Object.fromEntries([...new Set(chartData.map(point => String(point.colorCategory ?? '')))].filter(Boolean).map((value, index) => {
     const firstValue = value.split(' / ')[0]
     const key = effectiveColorBy[0]
@@ -523,6 +644,20 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
     return [category, categoryColors[colorKey] ?? categoryColors[category] ?? (effectiveColorBy.length ? colorValueMap[colorKey] ?? colorValueColors[colorKey] : chartColors[0]) ?? chartColors[0]]
   }))
 
+  // Thumbnail for this graph's card on the Graphs page: the plotted values (stacks summed) and their colors
+  const previewJson = isDatabase || loading ? '' : JSON.stringify({
+    kind: chartKind,
+    points: visibleChartData.slice(0, 24).map(point => ({
+      value: stackKeys.length
+        ? stackKeys.reduce((sum, key) => sum + Number(point[key] ?? 0), 0)
+        : Number(point[visibleMeasures[0]] ?? 0) || 0,
+      color: categoryColorMap[String(point.category)] ?? chartColors[0],
+    })),
+  })
+  useEffect(() => {
+    if (previewJson) saveGraphPreview(sessionId, JSON.parse(previewJson))
+  }, [previewJson, sessionId])
+
   const displayTitle = activeTab === 'graphs'
     ? `${variableLabel(effectiveXAxis)} by ${selectedMeasures.length ? selectedMeasures.map(variableLabel).join(' + ') : 'selected data'}`
     : `${[params.manufacturer, params.model, params.year, params.grade].filter(Boolean).join(' ') || 'All makes'} data`
@@ -561,18 +696,69 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
     setChartSort('manual')
   }
 
+  // Database filter choices from the records (Model cascades from the chosen makes; years newest first)
+  const distinct = (list: FeatureRow[], key: string) => [...new Set(list.map(row => String(row[key] ?? '')).filter(Boolean))]
+  const asOptions = (values: string[]) => values.map(value => ({ value, label: value }))
+  const dbMakeOptions = isDatabase ? asOptions(distinct(rows, 'maker').sort()) : []
+  const dbModelOptions = isDatabase ? asOptions(distinct(dbFilters.maker.length ? rows.filter(row => dbFilters.maker.includes(String(row.maker ?? ''))) : rows, 'model').sort()) : []
+  const dbYearOptions = isDatabase ? asOptions(distinct(rows, 'my').sort().reverse()) : []
+
   return (
-    <div className="database-workspace">
-      {/* Toolbar shared with the main Database page: back button in place of its icon, then the SubSet name */}
+    <div className={`database-workspace${isDatabase ? ' is-database' : ''}`}>
+      {isDatabase ? (
+        /* Main Database: same toolbar, with the blue database mark, no Data / Graphs switch, and the Database's own actions */
+        <SheetHeader
+          leading={{ icon: <Database className="h-4 w-4" aria-hidden="true" />, label: 'FCRI Database', tone: 'brand' }}
+          title="FCRI Database"
+          subtitle={loading ? 'Loading records…' : sortedResults.length === rows.length ? `Showing all ${rows.length.toLocaleString()} records` : `Showing ${sortedResults.length.toLocaleString()} of ${rows.length.toLocaleString()} records`}
+          actions={<>
+            <SheetZoomControls {...sheetZoom} />
+            <SheetDownloadButton onClick={() => downloadCsv('fcri_database', tableFields.filter((field, index) => tableFields.indexOf(field) === index), sortedResults)} />
+            <button
+              type="button"
+              className="sheet-action is-blue"
+              onClick={() => {
+                const like = sortedResults[0] ?? rows[0]
+                openRowEditor(null, {}, like ? editableColumns(like) : [])
+              }}
+              title="Add a record by hand"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Add Data</span>
+            </button>
+            {onOpenGraphs && (
+              <button type="button" className="sheet-action is-blue" onClick={onOpenGraphs} title="Open Graphs to build and compare graphs">
+                <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Graphs</span>
+              </button>
+            )}
+          </>}
+        >
+          {/* Filters, in the header between the title and the actions (always shown, so a filter that matches nothing can be undone) */}
+          <div className="database-filter-row" aria-label="Database filters">
+            <span className="database-filter-heading">Filters</span>
+            <MultiFilter label="Make" options={dbMakeOptions} selected={dbFilters.maker} onChange={values => setDbFilter('maker', values)} />
+            <MultiFilter label="Model" options={dbModelOptions} selected={dbFilters.model} onChange={values => setDbFilter('model', values)} />
+            <MultiFilter label="MSRP" options={MSRP_BANDS.map(band => ({ value: band.id, label: band.label }))} selected={dbFilters.msrp} onChange={values => setDbFilter('msrp', values)} />
+            <MultiFilter label="Year" options={dbYearOptions} selected={dbFilters.my} onChange={values => setDbFilter('my', values)} />
+            <MultiFilter label="Groups" options={COLUMN_GROUPS.map(title => ({ value: title, label: title }))} selected={dbFilters.groups} onChange={values => setDbFilter('groups', values)} />
+            <button type="button" className="database-filter-reset" onClick={() => setDbFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Show every make, model, price, year and column">
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>Reset filters</span>
+            </button>
+          </div>
+        </SheetHeader>
+      ) : (
+      /* Toolbar shared with the main Database page: back button in place of its icon, then the SubSet name */
       <SheetHeader
-        leading={{ icon: <ArrowLeft className="h-4 w-4" aria-hidden="true" />, label: 'Back to Data Isolation', onClick: onDashboard }}
+        leading={{ icon: <ArrowLeft className="h-4 w-4" aria-hidden="true" />, label: 'Back to Graphs', onClick: onDashboard }}
         title={<input
           className="sheet-title sheet-title-input"
-          aria-label="SubSet name"
+          aria-label="Graph name"
           style={{ width: `${Math.max(8, Math.min(32, workspace.title.length + 2))}ch` }}
           value={workspace.title}
           onChange={event => updateWorkspace('title', event.target.value)}
-          onBlur={event => updateWorkspace('title', event.target.value.trim() || 'Untitled SubSet')}
+          onBlur={event => updateWorkspace('title', event.target.value.trim() || 'Untitled Graph')}
         />}
         subtitle={loading ? 'Loading records…' : `${sortedResults.length} records · ${tableFields.length} fields`}
         view={activeTab}
@@ -582,6 +768,7 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
           <SheetDownloadButton onClick={() => downloadCsv(workspace.title, tableFields.filter((field, index) => tableFields.indexOf(field) === index), sortedResults)} />
         </>}
       />
+      )}
 
       <main className="workspace-content">
         {error && <div role="alert" className="workspace-error">{error} <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button></div>}
@@ -590,7 +777,9 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
           <section className="workspace-main" role="tabpanel" aria-label={activeTab === 'data' ? 'Vehicle database' : 'Vehicle graphs'}>
             {activeTab === 'data' ? (
               loading ? <p className="workspace-empty">Loading vehicle records…</p>
-                : results.length ? <>
+                : <>
+                  {/* The main Database's filters live in its header; SubSets keep the Add section bar here */}
+                  {!isDatabase && results.length > 0 && (
                   <div className="data-column-toolbar" ref={dataToolbarRef}>
                     <button type="button" className="add-column-button" onClick={() => setVariableMenuOpen(open => !open)}>+ Add section</button>
                     {selectedDataPoints.map(field => <button type="button" className={`data-column-chip${draggedField === field ? ' is-dragging' : ''}${dragOverField === field ? ' is-drag-over' : ''}`} key={field} draggable onDragStart={event => { setDraggedField(field); event.dataTransfer.effectAllowed = 'move' }} onDragOver={event => {
@@ -625,9 +814,16 @@ export default function GraphsPage({ sessionId, onDashboard, globalFilters }: { 
                       resetVariableColors={resetVariableColorScheme}
                     />}
                   </div>
-                  <DatabaseTable rows={sortedResults} fields={tableFields} sort={tableSort} setSort={setTableSort} zoom={sheetZoom.zoom} wheelRef={sheetZoom.wheelRef} />
+                  )}
+                  {results.length
+                    ? <DatabaseTable rows={sortedResults} fields={tableFields} sort={tableSort} setSort={setTableSort} zoom={sheetZoom.zoom} wheelRef={sheetZoom.wheelRef} editable={isDatabase} />
+                    : <p className="workspace-empty">No vehicle records match these filters.</p>}
+                  {/* Main Database: the original record-count footer */}
+                  {isDatabase && <div className="database-footer">
+                    <span>{sortedResults.length === rows.length ? `${rows.length} records` : `${sortedResults.length} of ${rows.length} records`}</span>
+                    <span className="database-footer-hint">Scroll to see every record</span>
+                  </div>}
                 </>
-                  : <p className="workspace-empty">No vehicle records match these filters.</p>
             ) : (
               <div className="graph-view">
                 <div className="graph-toolbar">
@@ -740,50 +936,85 @@ function chartValue(row: FeatureRow, key: string): number | null {
   return isAvailable(row, key) ? 100 : 0
 }
 
-function DatabaseTable({ rows, fields, sort, setSort, zoom, wheelRef }: { rows: FeatureRow[], fields: string[], sort: { key: string, direction: 'asc' | 'desc' } | null, setSort: (value: { key: string, direction: 'asc' | 'desc' } | null) => void, zoom: number, wheelRef: (el: HTMLElement | null) => void }) {
+const columnLabel = (field: string) => identityLabels[field] ?? featureLabel(field)
+/** Plain (non-badge) cell text: MSRP as dollars, everything else as stored. */
+const cellText = (row: FeatureRow, field: string) => {
+  const value = row[field]
+  return field === 'msrp' && value != null && value !== '' && !Number.isNaN(Number(value)) ? `$${Number(value).toLocaleString()}` : display(value)
+}
+/** Seat features show as Standard / Option badges; vehicle specs (MSRP, seats, weight…) and identity fields as plain text. */
+const isBadgeField = (field: string) => isFeatureKey(field) && groupOf(field) !== 'Vehicle'
+/** Emphasis carried over from the original Database: make and model bold, MSRP green, empty values muted. */
+const cellTone = (row: FeatureRow, field: string, plain = false) =>
+  !plain && isBadgeField(field) ? '' : row[field] == null || row[field] === '' ? 'is-empty' : field === 'maker' || field === 'model' ? 'is-key' : field === 'msrp' ? 'is-price' : ''
+
+/** `editable` (main Database): double-click a cell to edit its value; click a row number to edit the trim. */
+function DatabaseTable({ rows, fields, sort, setSort, zoom, wheelRef, editable = false }: { rows: FeatureRow[], fields: string[], sort: { key: string, direction: 'asc' | 'desc' } | null, setSort: (value: { key: string, direction: 'asc' | 'desc' } | null) => void, zoom: number, wheelRef: (el: HTMLElement | null) => void, editable?: boolean }) {
   const columns = fields.filter((field, index) => fields.indexOf(field) === index)
   const toggleSort = (field: string) => setSort(sort?.key === field ? (sort.direction === 'asc' ? { key: field, direction: 'desc' } : null) : { key: field, direction: 'asc' })
-  // Spreadsheet look shared with the main Database page: column letters, row numbers, and a formula bar.
+  // One continuous list: only the rows scrolled into view are drawn (zoom-aware). Column widths are set once
+  // from every row so they stay put while rows scroll in and out; badges get a little extra room.
+  const virtual = useVirtualRows(rows.length, { scale: zoom })
+  const scrollRef = useCallback((el: HTMLElement | null) => {
+    virtual.scrollRef(el)
+    return wheelRef(el)
+  }, [virtual.scrollRef, wheelRef])
+  // The main Database (editable) shows stored values and field names, as the original Database did; SubSets show badges and labels
+  const widths = useMemo(() => columnWidths(rows, columns, (row, field) => (!editable && isBadgeField(field) ? `${valueText(row, field)}xxx` : `${cellText(row, field)}${isManual(row, field) ? 'xxxxxxxx' : ''}`), { padding: 0, max: 36, headerExtra: 3, label: editable ? (field => field) : columnLabel }), [rows, columns.join('|'), editable])
+  // Selection: the clicked cell is outlined and its row number highlighted.
   const [selected, setSelected] = useState<{ row: number, col: number } | null>(null)
-  const selectedField = selected ? columns[selected.col] : undefined
-  const selectedRow = selected ? rows[selected.row] : undefined
-  const selectedText = selectedRow && selectedField ? (isFeatureKey(selectedField) ? valueText(selectedRow, selectedField) : display(selectedRow[selectedField])) : ''
+  // Main Database: clicking a cell also shows where its value came from (quote and source page)
+  const [proof, setProof] = useState<{ row: FeatureRow, field: string, anchor: DOMRect } | null>(null)
+  const closeProof = useCallback(() => setProof(null), [])
   return <div className="subset-sheet">
-    <div className="subset-formula-bar">
-      <span className="subset-cell-ref">{selected ? `${columnLetter(selected.col)}${selected.row + 1}` : ''}</span>
-      <span className="subset-fx" aria-hidden="true">fx</span>
-      <span className="subset-cell-value" title={selectedText}>
-        {selectedField && <span className="subset-cell-key">{selectedField}:</span>}
-        {selectedText}
-      </span>
-    </div>
-    <div ref={wheelRef} className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
+    <div ref={scrollRef} className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
       <table className="database-table subset-table" style={{ zoom }}>
         <thead>
-          <tr className="subset-letters">
-            <th className="subset-corner" aria-hidden="true" />
-            {columns.map((field, index) => <th key={field} aria-hidden="true" className={selected?.col === index ? 'is-selected' : ''}>{columnLetter(index)}</th>)}
-          </tr>
           <tr>
-            <th className="subset-corner" aria-hidden="true" />
-            {columns.map(field => <th scope="col" key={field}><button type="button" className="database-sort-button" onClick={() => toggleSort(field)}><span>{identityLabels[field] ?? featureLabel(field)}</span><span className="database-sort-arrows" aria-hidden="true"><span className={sort?.key === field && sort.direction === 'asc' ? 'active' : ''}>▲</span><span className={sort?.key === field && sort.direction === 'desc' ? 'active' : ''}>▼</span></span></button></th>)}
+            <th className="subset-corner">{editable ? '# / Edit' : '#'}</th>
+            {columns.map(field => <th scope="col" key={field} aria-sort={sort?.key === field ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}>
+              <button type="button" className={`database-sort-button${sort?.key === field ? ' is-sorted' : ''}`} style={{ width: widths[field] }} onClick={() => toggleSort(field)}>
+                <span className="min-w-0 truncate">{editable ? field : columnLabel(field)}</span>
+                <ArrowUpDown className="subset-sort-icon" aria-hidden="true" />
+              </button>
+            </th>)}
           </tr>
         </thead>
-        <tbody>{rows.map((row, index) => <tr key={String(row.id ?? `${row.maker}-${row.model}-${row.my}-${row.trim}-${row.pt}-${index}`)}>
-          <th scope="row" className={`subset-row-number${selected?.row === index ? ' is-selected' : ''}`}>{index + 1}</th>
-          {columns.map((field, col) => <td key={field} onClick={() => setSelected({ row: index, col })} className={selected?.row === index && selected?.col === col ? 'is-selected' : ''}>{isFeatureKey(field) ? <Badge row={row} field={field} /> : display(row[field])}</td>)}
-        </tr>)}</tbody>
+        <tbody>
+          {virtual.padTop > 0 && <tr aria-hidden="true" style={{ height: virtual.padTop }}><td colSpan={columns.length + 1} /></tr>}
+          {rows.slice(virtual.start, virtual.end).map((row, offset) => {
+            const index = virtual.start + offset
+            return <tr key={String(row.id ?? `${row.maker}-${row.model}-${row.my}-${row.trim}-${row.pt}-${index}`)} ref={offset === 0 ? virtual.measureRow : undefined}>
+              <th scope="row" className={`subset-row-number${selected?.row === index ? ' is-selected' : ''}`}>
+                <span className="subset-row-index">{index + 1}</span>
+                {editable && <button type="button" className="subset-row-edit" onClick={() => openRowEditor(row)} title="Edit this trim" aria-label={`Edit ${String(row.model ?? '')} ${String(row.trim ?? '')}`}>✎</button>}
+              </th>
+              {columns.map((field, col) => <td
+                key={field}
+                onMouseDown={event => { if (proof?.row === row && proof.field === field) event.stopPropagation() }}
+                onClick={event => {
+                  setSelected({ row: index, col })
+                  if (editable) setProof(proof?.row === row && proof.field === field ? null : { row, field, anchor: event.currentTarget.getBoundingClientRect() })
+                }}
+                onDoubleClick={editable ? () => { if (editableColumns(row).includes(field)) openValueEditor(row, field) } : undefined}
+                title={editable ? `${cellText(row, field)} · click for source, double-click to edit` : undefined}
+                className={selected?.row === index && selected?.col === col ? 'is-selected' : ''}
+              >
+                <div className={`truncate ${cellTone(row, field, editable)}`} style={{ width: widths[field] }}>
+                  {editable
+                    ? <>{cellText(row, field)}{isManual(row, field) && <ManualTag />}</>
+                    : isBadgeField(field) ? <Badge row={row} field={field} /> : cellText(row, field)}
+                </div>
+              </td>)}
+            </tr>
+          })}
+          {virtual.padBottom > 0 && <tr aria-hidden="true" style={{ height: virtual.padBottom }}><td colSpan={columns.length + 1} /></tr>}
+        </tbody>
       </table>
       {!columns.length && <p className="workspace-empty">Select data points to show columns.</p>}
     </div>
+    {proof && <EvidencePopover row={proof.row} field={proof.field} anchor={proof.anchor} onClose={closeProof} />}
   </div>
-}
-
-/** Spreadsheet column letters: 0 → A, 25 → Z, 26 → AA. */
-function columnLetter(index: number) {
-  let s = ''
-  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
-  return s
 }
 
 type VariableSection = {

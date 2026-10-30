@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, Sheet, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, TrendingUp, Trophy } from 'lucide-react'
 import type { TabItem } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -10,6 +10,13 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'C-Suite intelligence & market adoption curves',
     badge: 'Industry Benchmark',
     presetConfig: { maker: '', year: '2025' },
+  },
+  {
+    id: 'market',
+    title: 'Market & Trends',
+    Icon: TrendingUp,
+    description: 'Market-wide seat feature adoption, trends by model year, brand positioning, and gaps',
+    badge: 'Market Intelligence',
   },
   {
     id: 'winloss',
@@ -31,11 +38,11 @@ export const ALL_WINDOWS: TabItem[] = [
   },
   {
     id: 'raw',
-    title: 'Raw Data Explorer',
+    title: 'Database',
     Icon: Database,
     shortcut: 'Ctrl+8',
-    description: 'Inspect live Supabase 2025_data records and CSV export',
-    badge: 'Supabase Live',
+    description: 'Every collected record, all years: search, filter, edit, export, and graph',
+    badge: 'All Records',
     presetConfig: { searchTerm: '' },
   },
   {
@@ -55,18 +62,11 @@ export const ALL_WINDOWS: TabItem[] = [
   },
   {
     id: 'graphdashboard',
-    title: 'Data Isolation',
+    title: 'Graphs',
     Icon: LineChart,
     shortcut: 'Ctrl+9',
-    description: 'Focus on parts of the data as sub data sets, compare them, and graph the results',
-    badge: 'Sub Data Sets',
-  },
-  {
-    id: 'database',
-    title: 'Database',
-    Icon: Sheet,
-    description: 'Spreadsheet of every collected record; create sections to build graphs',
-    badge: 'All Records',
+    description: 'Build graphs from parts of the data and compare them',
+    badge: 'Graphs',
   },
   {
     id: 'verbatims',
@@ -143,8 +143,8 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   },
   {
     id: 'raw',
-    title: 'Supabase 2025_data Records Explorer',
-    subtitle: 'Direct tabular query interface to all 710+ extracted vehicle records for inspection and editing.',
+    title: 'FCRI Database',
+    subtitle: 'Every collected vehicle record across all years, for searching, inspection and editing.',
     badge: 'Live Data',
     tagColor: 'bg-teal-500/10 text-teal-400 border-teal-500/30',
     Icon: Database,
