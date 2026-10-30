@@ -7,12 +7,11 @@ import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistr
 import GraphsPage from './GraphsPage'
 import GraphDashboard, { GRAPH_SESSIONS_EVENT, getGraphSession } from './GraphDashboard'
 import GraphBuilderPage from './GraphBuilderPage'
-import DatabaseView from './DatabaseView'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
+import MarketTrends from './MarketTrends'
 import PriceTierAnalysis from './PriceTierAnalysis'
 import VerbatimsPage from './VerbatimsPage'
-import RawDataView from './components/windows/RawDataView'
 
 // Shell UI Components
 import TitleBar from './components/workspace/TitleBar'
@@ -31,6 +30,16 @@ import ExplorerSidebar from './components/sidebar/ExplorerSidebar'
 import FiltersSidebar from './components/sidebar/FiltersSidebar'
 
 import type { Row } from './features'
+
+const GLOBAL_FILTERS_KEY = 'fcri.globalFilters'
+function readGlobalFilters(): { maker: string; year: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GLOBAL_FILTERS_KEY) ?? 'null')
+    return { maker: typeof saved?.maker === 'string' ? saved.maker : '', year: typeof saved?.year === 'string' ? saved.year : '' }
+  } catch {
+    return { maker: '', year: '' }
+  }
+}
 
 /** One open tab. SubSets get one tab each (keyed by session); other windows have one tab per pane. */
 type Tab = {
@@ -127,8 +136,12 @@ export default function VSCodeWorkspace() {
   }, [chatHint])
 
   // Global Filter State
-  const [globalMaker, setGlobalMaker] = useState('')
-  const [globalYear, setGlobalYear] = useState('')
+  // Global filters: kept per browser so they survive a reload
+  const [globalMaker, setGlobalMaker] = useState(() => readGlobalFilters().maker)
+  const [globalYear, setGlobalYear] = useState(() => readGlobalFilters().year)
+  useEffect(() => {
+    try { localStorage.setItem(GLOBAL_FILTERS_KEY, JSON.stringify({ maker: globalMaker, year: globalYear })) } catch { /* private window: kept for this visit only */ }
+  }, [globalMaker, globalYear])
 
   // Fetch dataset rows from /api/features with automated retry
   useEffect(() => {
@@ -420,13 +433,13 @@ export default function VSCodeWorkspace() {
     updatePane(paneIndex(pane), cur => ({ ...cur, tabs, active: 'insights' }))
   }
 
-  /** Tab strip label and icon: SubSets show their own name ("SubSet 1"), other windows their title. */
+  /** Tab strip label and icon: SubSets show their own name ("Graph 1"), other windows their title. */
   function tabView(tab: Tab): PaneTab {
     const win = ALL_WINDOWS.find(w => w.id === tab.windowId)
     const sessionId = tab.windowId === 'builder' ? tab.config?.graphSessionId : undefined
     return {
       key: tab.key,
-      title: sessionId ? getGraphSession(sessionId)?.title || 'SubSet' : win?.title ?? tab.windowId,
+      title: sessionId ? getGraphSession(sessionId)?.title || 'Graph' : win?.title ?? tab.windowId,
       Icon: sessionId ? Database : win?.Icon,
     }
   }
@@ -454,8 +467,17 @@ export default function VSCodeWorkspace() {
         )
       case 'graphdashboard':
         return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
-      case 'database':
-        return <DatabaseView key={compKey} rows={filteredRows} onCreateSections={() => openWindow('graphdashboard', paneNumber, false)} />
+      case 'market':
+        return (
+          <MarketTrends
+            key={compKey}
+            rows={rows}
+            globalMaker={globalMaker}
+            globalYear={globalYear}
+            onOpenDatabase={maker => openWindow('raw', paneNumber, false, { maker })}
+            onOpenWinLoss={() => openWindow('winloss', paneNumber, false, ALL_WINDOWS.find(w => w.id === 'winloss')?.presetConfig)}
+          />
+        )
       case 'winloss':
         return (
           <WinLossBenchmark
@@ -476,12 +498,13 @@ export default function VSCodeWorkspace() {
         )
       case 'raw':
         return (
-          <RawDataView
+          // The Database is the SubSet page's data view over every record, with the same Add section system
+          <GraphBuilderPage
             key={compKey}
-            rows={yearRows}
-            initialSearch={cfg.searchTerm}
-            initialMaker={globalMaker || cfg.maker}
-            initialModel={cfg.model}
+            mode="database"
+            focusMaker={cfg.maker}
+            globalFilters={{ maker: globalMaker, year: globalYear }}
+            onOpenGraphs={() => openWindow('graphdashboard', paneNumber, false)}
           />
         )
       case 'builder':

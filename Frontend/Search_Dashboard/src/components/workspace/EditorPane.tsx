@@ -88,7 +88,7 @@ export default function EditorPane({
           setDropAt(null)
         }}
       >
-        <div className="flex items-stretch min-w-0 overflow-x-auto">
+        <div className="tab-strip-tabs flex items-stretch min-w-0 overflow-x-auto">
           {tabs.map((tab, index) => {
             const active = activeKey === tab.key
             const Icon = tab.Icon ?? FileText
@@ -110,15 +110,13 @@ export default function EditorPane({
                 onDragEnd={() => { setDropAt(null); onTabDragEnd() }}
                 onClick={() => onSelectTab(tab.key)}
                 title={`${tab.title} (drag to reorder or move to another pane)`}
-                className={`shrink-0 px-3 flex items-center gap-2 border-r border-slate-800 cursor-pointer text-xs relative group transition-colors ${
-                  active
-                    ? 'theme-active-tab bg-slate-900 text-white font-medium'
-                    : 'bg-slate-950 text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+                className={`workspace-tab shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 cursor-pointer text-xs relative group transition-colors ${
+                  active ? 'is-active font-medium' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {/* Drop marker: the dragged tab lands before this one */}
                 {isDragging && dropAt === index && <span aria-hidden="true" className="absolute top-1 bottom-1 left-0 w-0.5 bg-blue-500" />}
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-blue-400' : 'text-slate-500'}`} />
+                <Icon className={`w-3.5 h-3.5 shrink-0${active ? '' : ' text-slate-500'}`} />
                 <span className="whitespace-nowrap">{tab.title}</span>
                 <button
                   onClick={e => {
@@ -207,8 +205,8 @@ export default function EditorPane({
                 {(
                   [
                     { id: 'insights', title: 'Insights', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
-                    { id: 'winloss', title: 'Wins and Losses', label: 'Comparisons', Icon: Trophy, tone: 'home-card-wins', config: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' } },
-                    { id: 'database', title: 'Database', label: 'All Records', Icon: Database, tone: 'home-card-database', config: undefined },
+                    { id: 'market', title: 'Wins and Losses', label: 'Market & Trends', Icon: Trophy, tone: 'home-card-wins', config: undefined },
+                    { id: 'raw', title: 'Database', label: 'All Records', Icon: Database, tone: 'home-card-database', config: undefined },
                   ] satisfies { id: WindowId; title: string; label: string; Icon: typeof BarChart3; tone: string; config?: WindowConfig }[]
                 ).map(({ id, title, label, Icon, tone, config }) => (
                   <button

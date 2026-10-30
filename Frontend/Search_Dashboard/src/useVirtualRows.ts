@@ -61,17 +61,17 @@ export function useVirtualRows(count: number, { estimate = 36, overscan = 12, sc
 /**
  * Fixed column widths for a windowed table. A table sizes columns from the rows it draws, so with only
  * some rows drawn the columns would shift while scrolling; instead each column is sized once from its
- * longest value in every row (and its header), within [min, max] characters, plus `padding` pixels.
+ * longest value in every row (and its header label), within [min, max] characters, plus `padding` pixels.
  */
 export function columnWidths(
   rows: Record<string, unknown>[],
   columns: string[],
   text: (row: Record<string, unknown>, column: string) => string,
-  { min = 4, max = 32, padding = 16, headerExtra = 2 }: { min?: number; max?: number; padding?: number; headerExtra?: number } = {},
+  { min = 4, max = 32, padding = 16, headerExtra = 2, label = (column: string) => column }: { min?: number; max?: number; padding?: number; headerExtra?: number; label?: (column: string) => string } = {},
 ): Record<string, string> {
   const widths: Record<string, string> = {}
   for (const column of columns) {
-    let longest = column.length + headerExtra
+    let longest = label(column).length + headerExtra
     for (const row of rows) {
       const length = text(row, column).length
       if (length > longest) longest = length

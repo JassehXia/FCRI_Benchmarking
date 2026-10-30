@@ -3,11 +3,11 @@ import type { ComponentType } from 'react'
 export type WindowId =
   | 'insights'
   | 'winloss'
+  | 'market'
   | 'pricetier'
   | 'raw'
   | 'builder'
   | 'graphdashboard'
-  | 'database'
   | 'verbatims'
 
 export interface WindowConfig {
