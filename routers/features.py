@@ -80,3 +80,126 @@ def list_features(offset: int = Query(0, ge=0), limit: int = Query(500, ge=1, le
     except Exception:
         logger.exception("Unable to read %s", ", ".join(tables()))
         raise HTTPException(status_code=502, detail="Unable to load vehicle data from Supabase. Check the backend connection.")
+
+
+# ---- Manual edits ------------------------------------------------------------------------------------------
+# Corrections and new trims entered in the dashboard. Each changed field is marked status "manual" in the row's
+# provenance with the previous value, who, when and a note; the note doubles as the quote, so a later scraper
+# run keeps the manual value (see services/agent/reuse.py). Anyone who can open the dashboard can edit.
+from datetime import datetime, timezone
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+TABLE_OF = {source: table for table, source in SOURCES.items()}
+PROTECTED = {"id", "staging_id", "created_at", "updated_at", "provenance", "verbatim_citations", "data_source"}
+NUMERIC = {"msrp", "total_weight"}
+NEW_ROW_TABLE = "fcri_features"
+NEW_ROW_REQUIRED = ("maker", "model", "my", "trim")
+
+
+class RowChanges(BaseModel):
+    changes: Dict[str, Any] = Field(..., description="Column -> new value; empty string clears it")
+    note: str = Field("", max_length=500, description="Why / where from, shown as the value's proof")
+    editor: str = Field("", max_length=80)
+
+
+class NewRow(BaseModel):
+    row: Dict[str, Any]
+    note: str = Field("", max_length=500)
+    editor: str = Field("", max_length=80)
+
+
+def clean_value(column: str, value: Any):
+    if isinstance(value, str):
+        value = value.strip()
+    if value in ("", None):
+        return None
+    if column in NUMERIC:
+        try:
+            return float(str(value).replace("$", "").replace(",", ""))
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"{column} must be a number.")
+    return value
+
+
+def manual_proof(value, previous, note, editor, now):
+    proof = {"status": "manual", "value": value, "previous_value": previous, "quote": note or "Entered manually",
+             "editor": editor or None, "edited_at": now, "review_status": "manual"}
+    if value in ("NA", None):
+        proof["na_reason"] = "explicitly_unavailable"  # a manual "not available" is kept like a documented one
+    return proof
+
+
+def as_served(table_name, row):
+    source = SOURCES.get(table_name, table_name)
+    return {**row, "data_source": source, "id": f"{source}-{row.get('id')}"}
+
+
+def split_row_id(row_id: str):
+    source, _, number = row_id.rpartition("-")
+    table_name = TABLE_OF.get(source)
+    if not table_name or not number.isdigit():
+        raise HTTPException(status_code=404, detail="Unknown row.")
+    return table_name, int(number)
+
+
+@router.patch("/{row_id}")
+def update_row(row_id: str, body: RowChanges):
+    table_name, number = split_row_id(row_id)
+    found = supabase.table(table_name).select("*").eq("id", number).execute().data
+    if not found:
+        raise HTTPException(status_code=404, detail="Row not found; it may have been replaced by a newer collection run.")
+    current = found[0]
+    unknown = [c for c in body.changes if c in PROTECTED or c not in current]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"These columns cannot be edited: {', '.join(unknown)}")
+    now = datetime.now(timezone.utc).isoformat()
+    update, provenance, citations = {}, dict(current.get("provenance") or {}), dict(current.get("verbatim_citations") or {})
+    for column, raw in body.changes.items():
+        value = clean_value(column, raw)
+        if value == current.get(column):
+            continue
+        update[column] = value
+        provenance[column] = manual_proof(value, current.get(column), body.note.strip(), body.editor.strip(), now)
+        citations[column] = provenance[column]["quote"]
+    if not update:
+        return as_served(table_name, current)
+    update.update(provenance=provenance, verbatim_citations=citations, updated_at=now)
+    try:
+        saved = supabase.table(table_name).update(update).eq("id", number).execute().data[0]
+    except APIError as exc:
+        raise HTTPException(status_code=409 if exc.code == "23505" else 400, detail=exc.message)
+    invalidate_features_cache()
+    logger.info("Manual edit %s %s: %s", table_name, number, sorted(update))
+    return as_served(table_name, saved)
+
+
+@router.post("", status_code=201)
+def create_row(body: NewRow):
+    sample = supabase.table(NEW_ROW_TABLE).select("*").limit(1).execute().data
+    columns = set(sample[0]) - PROTECTED if sample else set(body.row)
+    unknown = [c for c in body.row if c not in columns]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown columns: {', '.join(unknown)}")
+    row = {c: clean_value(c, v) for c, v in body.row.items()}
+    row = {c: v for c, v in row.items() if v is not None}
+    missing = [c for c in NEW_ROW_REQUIRED if not row.get(c)]
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Required: {', '.join(missing)}")
+    row["my"] = str(row["my"])
+    row.setdefault("pt", "UNKNOWN")
+    now = datetime.now(timezone.utc).isoformat()
+    note, editor = body.note.strip(), body.editor.strip()
+    row["provenance"] = {c: manual_proof(v, None, note, editor, now) for c, v in row.items()
+                         if c not in ("maker", "model", "my", "trim", "pt", "class")}
+    row["verbatim_citations"] = {c: p["quote"] for c, p in row["provenance"].items()}
+    try:
+        saved = supabase.table(NEW_ROW_TABLE).insert(row).execute().data[0]
+    except APIError as exc:
+        if exc.code == "23505":
+            raise HTTPException(status_code=409, detail="That make, model, year, trim and powertrain already exist; edit that row instead.")
+        raise HTTPException(status_code=400, detail=exc.message)
+    invalidate_features_cache()
+    logger.info("Manual new row %s %s", NEW_ROW_TABLE, saved.get("id"))
+    return as_served(NEW_ROW_TABLE, saved)

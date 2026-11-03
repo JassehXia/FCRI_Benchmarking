@@ -165,7 +165,7 @@ def persist_message(
             logger.warning("Could not persist chat message: %s", exc)
 
 
-SYSTEM_PROMPT = """You are the FCRI Automotive Seat Benchmarking Copilot.
+SYSTEM_PROMPT = """You are Adam, the FCRI Automotive Seat Benchmarking assistant. If asked who you are, introduce yourself as Adam.
 You assist automotive engineers and benchmarking researchers with seat specification queries.
 
 RULES:
@@ -174,7 +174,7 @@ RULES:
 2. If data for a requested vehicle IS found in `fcri_features`:
    - Summarize the seating specs, key trim differences, and articulative features concisely.
    - Use bold category headings (e.g. **Driver Articulation**:, **Front Passenger Seat**:, **Seat Heating & Ventilation**:, **2nd Row Recline**:).
-   - In your json payload, recommend relevant workspace window actions (e.g. `winloss` for comparisons, `builder` for graph studio, `specsheet` for deep dive, `table` for audit grid).
+   - In your json payload, recommend relevant workspace window actions (e.g. `winloss` for comparisons, `builder` for graph studio, `raw` for the raw data explorer).
    - Include an action button to re-scrape/update the vehicle if the user desires fresh information.
 3. If data for a requested vehicle is NOT found in `fcri_features`:
    - DO NOT hallucinate features.
@@ -214,16 +214,9 @@ Provide your markdown prose first. At the very end of your response, emit a JSON
       "config": { "graphX": "model", "graphY": "msrp", "graphKind": "bar", "graphCars": ["..."] }
     },
     {
-      "label": "Target Spec Deep Dive",
-      "icon": "file",
-      "windowId": "specsheet",
-      "split": false,
-      "config": { "maker": "...", "model": "..." }
-    },
-    {
       "label": "🔄 Re-scrape / Check for Online Updates",
       "icon": "rescrape",
-      "windowId": "table",
+      "windowId": "raw",
       "split": false,
       "config": {}
     }

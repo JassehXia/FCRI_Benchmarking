@@ -1,4 +1,4 @@
-import { Bot, FolderCode, SlidersHorizontal, FileSearch, PanelLeft } from 'lucide-react'
+import { Bot, FolderCode, SlidersHorizontal, PanelLeft } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { ActivityId } from '../../types/workspace'
 
@@ -70,10 +70,11 @@ export default function ActivityBar({
 
         <div className="w-6 h-px bg-slate-800 my-1" />
 
-        {/* AI Copilot Chat */}
+        {/* Adam (AI assistant) chat */}
         <div ref={hintRef} className="relative">
           <button
             onClick={() => handleSelect('chat')}
+            data-tour="activity-chat"
             className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
               chatLandingOpen || (activeActivity === 'chat' && sidebarOpen)
                 ? 'text-blue-400 bg-blue-500/15'
@@ -81,7 +82,7 @@ export default function ActivityBar({
                 ? 'text-blue-400 ring-2 ring-blue-500/60'
                 : 'text-slate-400'
             }`}
-            title="Automotive Benchmark AI Copilot"
+            title="Chat with Adam"
           >
             <Bot className="w-4 h-4" />
           </button>
@@ -94,7 +95,7 @@ export default function ActivityBar({
             >
               <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 h-3 w-3 rotate-45 bg-blue-600" aria-hidden="true" />
               <button type="button" onClick={() => handleSelect('chat')} className="relative cursor-pointer font-medium">
-                Copilot is still here. Click to chat
+                Adam is still here. Click to chat
               </button>
               <button
                 type="button"
@@ -111,6 +112,7 @@ export default function ActivityBar({
         {/* Workspace Windows Explorer */}
         <button
           onClick={() => handleSelect('explorer')}
+          data-tour="activity-explorer"
           className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
             activeActivity === 'explorer' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
           }`}
@@ -122,6 +124,7 @@ export default function ActivityBar({
         {/* Global Cascading Filters & Presets */}
         <button
           onClick={() => handleSelect('filters')}
+          data-tour="activity-filters"
           className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
             activeActivity === 'filters' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
           }`}
@@ -130,16 +133,6 @@ export default function ActivityBar({
           <SlidersHorizontal className="w-4 h-4" />
         </button>
 
-        {/* Verified Quote Citations Inspector */}
-        <button
-          onClick={() => handleSelect('evidence')}
-          className={`p-2 rounded-lg hover:text-white hover:bg-slate-900 transition-colors cursor-pointer ${
-            activeActivity === 'evidence' && sidebarOpen ? 'text-blue-400 bg-blue-500/15' : 'text-slate-400'
-          }`}
-          title="Evidence & Citations Inspector"
-        >
-          <FileSearch className="w-4 h-4" />
-        </button>
       </div>
 
       <div className="mt-auto flex flex-col items-center space-y-1 text-[10px] text-slate-500 font-mono">

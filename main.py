@@ -9,6 +9,7 @@ from routers.features import router as features_router
 from routers.chat import router as chat_router
 from routers.agent import router as agent_router
 from routers.vision import router as vision_router
+from routers.media import router as media_router
 
 app = FastAPI(title="Honda FCRI Benchmarking API")
 
@@ -21,11 +22,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Decoupled routers: features, chat copilot, autonomous agent, and vision
+# Decoupled routers: features, chat copilot, autonomous agent, vision, and on-demand feature pictures
 app.include_router(features_router)
 app.include_router(chat_router)
 app.include_router(agent_router)
 app.include_router(vision_router)
+app.include_router(media_router)
 
 
 @app.get("/health")

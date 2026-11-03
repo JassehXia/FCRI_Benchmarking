@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { CircleHelp, Search } from 'lucide-react'
 import type { WindowId } from '../../types/workspace'
 import { ALL_WINDOWS } from './windowRegistry'
 
@@ -8,6 +8,7 @@ interface CommandPaletteProps {
   commandSearch: string
   setCommandSearch: (q: string) => void
   onOpenWindow: (id: WindowId, pane?: 1 | 2) => void
+  onShowTutorial: () => void
 }
 
 export default function CommandPalette({
@@ -16,6 +17,7 @@ export default function CommandPalette({
   commandSearch,
   setCommandSearch,
   onOpenWindow,
+  onShowTutorial,
 }: CommandPaletteProps) {
   if (!isOpen) return null
 
@@ -23,6 +25,8 @@ export default function CommandPalette({
     w.title.toLowerCase().includes(commandSearch.toLowerCase()) ||
     (w.description && w.description.toLowerCase().includes(commandSearch.toLowerCase()))
   )
+  const query = commandSearch.trim().toLowerCase()
+  const showTutorialItem = !query || 'show tutorial help tour'.includes(query)
 
   return (
     <div
@@ -38,7 +42,7 @@ export default function CommandPalette({
           <input
             autoFocus
             type="text"
-            placeholder="Type to switch window, search make/model, or ask copilot..."
+            placeholder="Search windows, makes and models..."
             value={commandSearch}
             onChange={e => setCommandSearch(e.target.value)}
             className="w-full bg-transparent text-white focus:outline-none text-xs font-mono"
@@ -54,7 +58,7 @@ export default function CommandPalette({
               <div
                 key={win.id}
                 onClick={() => {
-                  onOpenWindow(win.id, 1)
+                  onOpenWindow(win.id)
                   onClose()
                 }}
                 className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-900 text-slate-200 hover:text-white cursor-pointer transition-colors"
@@ -67,6 +71,21 @@ export default function CommandPalette({
               </div>
             )
           })}
+          {showTutorialItem && (
+            <>
+              <p className="text-[10px] text-slate-500 uppercase font-mono px-2 py-1">Help</p>
+              <div
+                onClick={onShowTutorial}
+                className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-900 text-slate-200 hover:text-white cursor-pointer transition-colors"
+              >
+                <span className="flex items-center gap-2.5">
+                  <CircleHelp className="w-3.5 h-3.5 text-blue-400" />
+                  <span className="font-medium">Show Tutorial</span>
+                </span>
+                <span className="text-[10px] opacity-60 font-mono text-slate-400">Walkthrough</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

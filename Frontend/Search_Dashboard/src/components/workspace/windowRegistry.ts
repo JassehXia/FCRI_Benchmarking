@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, FileText, LineChart, MessageSquareQuote, Rows2, Sheet, Table2, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, TrendingUp, Trophy } from 'lucide-react'
 import type { TabItem } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -10,6 +10,13 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'C-Suite intelligence & market adoption curves',
     badge: 'Industry Benchmark',
     presetConfig: { maker: '', year: '2025' },
+  },
+  {
+    id: 'market',
+    title: 'Market & Trends',
+    Icon: TrendingUp,
+    description: 'Market-wide seat feature adoption, trends by model year, brand positioning, and gaps',
+    badge: 'Market Intelligence',
   },
   {
     id: 'winloss',
@@ -30,30 +37,12 @@ export const ALL_WINDOWS: TabItem[] = [
     presetConfig: { maker: '' },
   },
   {
-    id: 'specsheet',
-    title: 'Trim Spec Deep Dive',
-    Icon: FileText,
-    shortcut: 'Ctrl+4',
-    description: 'Granular trim-by-trim seat adjustment specs & power tiers',
-    badge: 'Honda CR-V',
-    presetConfig: { maker: 'Honda', model: 'CR-V' },
-  },
-  {
-    id: 'table',
-    title: 'Data Matrix',
-    Icon: Table2,
-    shortcut: 'Ctrl+5',
-    description: 'Compare all seating features side by side with dealer audit quotes',
-    badge: 'Full Spec Sheet',
-    presetConfig: { manufacturer: 'Toyota', feature: '' },
-  },
-  {
     id: 'raw',
-    title: 'Raw Data Explorer',
+    title: 'Database',
     Icon: Database,
     shortcut: 'Ctrl+8',
-    description: 'Inspect live Supabase 2025_data records, JSON, and CSV export',
-    badge: 'Supabase Live',
+    description: 'Every collected record, all years: search, filter, edit, export, and graph',
+    badge: 'All Records',
     presetConfig: { searchTerm: '' },
   },
   {
@@ -73,18 +62,11 @@ export const ALL_WINDOWS: TabItem[] = [
   },
   {
     id: 'graphdashboard',
-    title: 'Graph Gallery',
+    title: 'Graphs',
     Icon: LineChart,
     shortcut: 'Ctrl+9',
-    description: 'Open, search, and manage saved graph sessions',
-    badge: 'Saved Graphs',
-  },
-  {
-    id: 'database',
-    title: 'Database',
-    Icon: Sheet,
-    description: 'Spreadsheet of every collected record; create sections to build graphs',
-    badge: 'All Records',
+    description: 'Build graphs from parts of the data and compare them',
+    badge: 'Graphs',
   },
   {
     id: 'verbatims',
@@ -142,24 +124,6 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
     preset: { maker: '' },
   },
   {
-    id: 'specsheet',
-    title: 'Honda CR-V Seating Spec Deep Dive',
-    subtitle: 'Inspect lumbar, power slide, cushion tilt, and thermal specs on CR-V trims.',
-    badge: 'Deep Dive',
-    tagColor: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
-    Icon: FileText,
-    preset: { maker: 'Honda', model: 'CR-V' },
-  },
-  {
-    id: 'table',
-    title: 'Toyota Seating Features Audit Grid',
-    subtitle: 'Browse Toyota trim matrix with official manufacturer brochures and audit proof quotes.',
-    badge: 'Audit Citations',
-    tagColor: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
-    Icon: Table2,
-    preset: { manufacturer: 'Toyota' },
-  },
-  {
     id: 'verbatims',
     title: 'Seat Cushion Pain Points & Complaints',
     subtitle: 'Review driver feedback on seat numbness, thigh support deficit, and bolster fatigue.',
@@ -179,8 +143,8 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   },
   {
     id: 'raw',
-    title: 'Supabase 2025_data Records Explorer',
-    subtitle: 'Direct tabular query interface to all 710+ extracted vehicle records with JSON inspection.',
+    title: 'FCRI Database',
+    subtitle: 'Every collected vehicle record across all years, for searching, inspection and editing.',
     badge: 'Live Data',
     tagColor: 'bg-teal-500/10 text-teal-400 border-teal-500/30',
     Icon: Database,
@@ -188,5 +152,5 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   },
 ]
 
-export const MENUS = ['File', 'View', 'Terminal', 'Help'] as const
+export const MENUS = ['View'] as const
 export type MenuName = typeof MENUS[number]

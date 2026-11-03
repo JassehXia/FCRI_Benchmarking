@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EvidenceCard, FieldEvidence, sourceLabel } from './EvidencePanel'
+import { ManualTag, isManual } from './editing'
 import { GROUPS, featureLabel, fullLabel, isAvailable, isUnofficial, kindOf, provenanceOf, valueText, vehicleName, type Kind, type Row } from './features'
 
 const KIND_STYLE: Record<Kind, string> = {
@@ -23,7 +24,7 @@ const KIND_ORDER: Record<Kind, number> = { yes: 0, option: 1, no: 2, err: 3 }
 export function Badge({ row, field }: { row: Row, field: string }) {
   return <><span title={`code: ${String(row[field] ?? '—')}`} className={`inline-block rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${badgeStyle(row, field)}`}>
     {valueText(row, field)}
-  </span>{isUnofficial(row, field) && <UnofficialTag />}</>
+  </span>{isUnofficial(row, field) && <UnofficialTag />}{isManual(row, field) && <ManualTag />}</>
 }
 
 export function UnofficialTag({ what = 'value' }: { what?: string }) {
@@ -77,17 +78,27 @@ export function FeatureTable({ rows, field }: { rows: Row[], field: string }) {
 }
 
 /** The proof for one cell, floating next to it. Closes on Escape, an outside click, scrolling or resizing. */
-function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: string, anchor: DOMRect, onClose: () => void }) {
+export function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: string, anchor: DOMRect, onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ top: anchor.bottom + 8, left: anchor.left })
   useLayoutEffect(() => {
-    const box = ref.current?.getBoundingClientRect()
-    if (!box) return
-    const gap = 8, edge = 16
-    const left = Math.min(Math.max(anchor.left, edge), window.innerWidth - box.width - edge)
-    const below = anchor.bottom + gap
-    const top = below + box.height <= window.innerHeight - edge ? below : Math.max(edge, anchor.top - gap - box.height)
-    setPos({ top, left })
+    const el = ref.current
+    if (!el) return
+    // Re-fit whenever the card grows (a picture loading in), so its buttons never end up below the screen.
+    const place = () => {
+      const box = el.getBoundingClientRect()
+      const gap = 8, edge = 16
+      const left = Math.min(Math.max(anchor.left, edge), window.innerWidth - box.width - edge)
+      const below = anchor.bottom + gap, above = anchor.top - gap - box.height
+      const top = below + box.height <= window.innerHeight - edge ? below
+        : above >= edge ? above
+        : Math.max(edge, window.innerHeight - edge - box.height)
+      setPos(p => p.top === top && p.left === left ? p : { top, left })
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [anchor])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -106,7 +117,7 @@ function EvidencePopover({ row, field, anchor, onClose }: { row: Row, field: str
   }, [onClose])
   // Rendered on <body>: the page's card styles would otherwise shift a fixed element away from its cell.
   return createPortal(<div ref={ref} role="dialog" aria-label={`Source for ${fullLabel(field)}`} style={{ top: pos.top, left: pos.left }}
-    className="fixed z-50 w-[26rem] max-w-[calc(100vw-32px)] max-h-[70vh] overflow-auto rounded-xl border border-neutral-300 bg-white shadow-2xl ring-1 ring-black/5">
+    className="fixed z-50 w-[26rem] max-w-[calc(100vw-32px)] max-h-[calc(100vh-32px)] overflow-auto overscroll-contain rounded-xl border border-neutral-300 bg-white shadow-2xl ring-1 ring-black/5">
     <EvidenceCard row={row} field={field} onClose={onClose} />
   </div>, document.body)
 }

@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Send, Sparkles } from 'lucide-react'
 
 export default function ChatInputBox({
   onSend,
   isTyping,
   isLanding,
+  toolbar,
 }: {
   onSend: (query?: string) => void
   isTyping: boolean
   isLanding?: boolean
+  /** Buttons shown just above the text box, inside the same panel. */
+  toolbar?: ReactNode
 }) {
   const [input, setInput] = useState('')
 
@@ -23,12 +26,13 @@ export default function ChatInputBox({
     return (
       <div className="p-4 bg-slate-950/90 border-t border-slate-800/80 shrink-0">
         <div className="max-w-3xl mx-auto w-full">
-          <form onSubmit={handleSubmit} className="relative flex items-center">
+          {toolbar && <div className="flex items-center gap-2 mb-2.5">{toolbar}</div>}
+          <form onSubmit={handleSubmit} data-tour="chat-input" className="relative flex items-center">
             <input
               type="text"
               value={input}
               onChange={e => setInput(e.target.value)}
-              placeholder="Ask Copilot about seating, head-to-head shootouts, or market penetration..."
+              placeholder="Ask Adam about seating, head-to-head shootouts, or market penetration..."
               className="w-full bg-slate-900 text-white border border-slate-700/80 focus:border-blue-500 rounded-xl pl-4 pr-24 py-3 text-sm focus:outline-none placeholder:text-slate-500 shadow-lg focus:ring-1 focus:ring-blue-500/50"
             />
             <button
@@ -43,7 +47,7 @@ export default function ChatInputBox({
           <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2 px-1">
             <span className="flex items-center gap-1">
               <Sparkles className="w-3 h-3 text-blue-400" />
-              <span>AI Copilot queries 700+ verified vehicle trims in real time</span>
+              <span>Adam queries 700+ verified vehicle trims in real time</span>
             </span>
             <span className="font-mono text-[10px]">Press Enter to send</span>
           </div>
@@ -54,12 +58,13 @@ export default function ChatInputBox({
 
   return (
     <div className="p-2.5 bg-slate-900 border-t border-slate-800 shrink-0">
+      {toolbar && <div className="flex items-center gap-1.5 mb-2">{toolbar}</div>}
       <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
         <input
           type="text"
           value={input}
           onChange={e => setInput(e.target.value)}
-          placeholder="Ask Copilot about seats, trims, or find a vehicle..."
+          placeholder="Ask Adam about seats, trims, or find a vehicle..."
           className="flex-1 bg-slate-950 text-white border border-slate-800 focus:border-blue-500 rounded-lg px-3 py-1.5 text-xs focus:outline-none placeholder:text-slate-500"
         />
         <button

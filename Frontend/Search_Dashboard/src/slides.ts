@@ -13,8 +13,9 @@ export type SlideChart = {
 export type SlideTable = { headers: string[], rows: string[][], fills?: (string | null)[][] }
 export type SlideImage = { src: string, width: number, height: number }
 export type Slide = {
-  id: string, title: string, subtitle: string, origin: 'Seat Insights' | 'Graph builder', savedAt: string,
+  id: string, title: string, subtitle: string, origin: 'Seat Insights' | 'Graph builder' | 'Market & Trends' | 'Feature pictures', savedAt: string,
   note?: string, chart?: SlideChart, table?: SlideTable, image?: SlideImage,
+  caption?: string,         // small line under a picture: which car and feature it shows
 }
 
 const KEY = 'fcri-saved-slides'
@@ -105,10 +106,12 @@ export async function exportDeck(list: Slide[], fileName = 'Seat benchmarking') 
         autoPage: true, autoPageRepeatHeader: true, autoPageHeaderRows: 1, autoPageSlideStartY: TOP, newSlideStartY: TOP,
       })
     } else if (s.image) {
-      // Fit inside the content box, keeping the picture's proportions.
-      const scale = Math.min(box.w / s.image.width, box.h / s.image.height)
+      // Fit inside the content box (less a line for the caption), keeping the picture's proportions.
+      const room = s.caption ? box.h - 0.5 : box.h
+      const scale = Math.min(box.w / s.image.width, room / s.image.height)
       const w = s.image.width * scale, h = s.image.height * scale
       slide.addImage({ data: s.image.src, x: M + (box.w - w) / 2, y: TOP, w, h })
+      if (s.caption) slide.addText(s.caption, { x: M, y: TOP + h + 0.08, w: box.w, h: 0.4, fontSize: 12, color: INK2, align: 'center' })
     }
   }
   await pptx.writeFile({ fileName: `${fileName}.pptx` })

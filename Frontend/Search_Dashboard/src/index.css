@@ -1002,17 +1002,14 @@ input, select, textarea {
   --color-amber-600: #c0392b;
 }
 
-/* Red highlights: a thin Honda red rule under the title bar and on the active tab. */
+/* Red highlight: a thin Honda red rule under the title bar. */
 :root[data-theme="light"] .theme-titlebar { box-shadow: inset 0 -2px 0 #c0392b; }
-:root[data-theme="light"] .theme-active-tab { box-shadow: inset 0 2px 0 #c0392b; color: #111111; background-color: #fbe9e7; }
 
 /* Brand accents: blue in dark mode, Honda red in light mode (rules above). Applies to the
-   wordmark, the rule under the title bar, and the selected tab, which is tinted so it
-   stands apart from the other open tabs. */
+   wordmark and the rule under the title bar. */
 .theme-brand { color: #60a5fa; -webkit-text-stroke: 0.6px currentColor; }
 :root[data-theme="light"] .theme-brand { color: #e40521; }
 .theme-titlebar { box-shadow: inset 0 -2px 0 #3b82f6; }
-.theme-active-tab { background-color: rgba(59, 130, 246, 0.2); box-shadow: inset 0 2px 0 #3b82f6; }
 
 /* Tab views and white cards keep their own colors. */
 :root[data-theme="light"] :is(.theme-view, [class~="bg-white"]) {
@@ -1133,3 +1130,284 @@ input, select, textarea {
 :root[data-theme="light"] .home-card-insights { --hc-from: #d6402f; --hc-to: #8e2a20; --hc-glow: rgba(192, 57, 43, 0.45); }
 :root[data-theme="light"] .home-card-wins { --hc-from: #ef6a3a; --hc-to: #c0392b; --hc-glow: rgba(239, 106, 58, 0.45); }
 :root[data-theme="light"] .home-card-database { --hc-from: #3a3a3a; --hc-to: #111111; --hc-glow: rgba(17, 17, 17, 0.4); }
+
+/* Data Isolation: SubSet cards show a database picture; compact top bars on the
+   gallery and in the SubSet builder (overrides the earlier sizes at every width). */
+.preview-database { display: grid; place-items: center; }
+.preview-database-icon { width: 56px; height: 56px; color: #c0392b; }
+
+/* SubSet builder: Database-page toolbar and spreadsheet table (same slate palette as the shared toolbar). */
+.subset-sheet { display: flex; min-height: 0; flex: 1; flex-direction: column; border: 1px solid #e2e8f0; background: #fff; }
+.subset-sheet .database-table-wrap { border: 0; }
+
+/* ---- Database / Data Isolation / SubSet consistency ---- */
+
+/* Shared toolbar (SheetHeader): identical on the Database page and SubSet pages. */
+.sheet-header { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+.sheet-header-main, .sheet-header-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sheet-header-actions { flex-wrap: wrap; gap: 8px; }
+.sheet-lead { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+.sheet-lead.is-button { cursor: pointer; transition: border-color .15s, color .15s, background-color .15s; }
+.sheet-lead.is-button:hover { border-color: #c0392b; color: #c0392b; background: #fdf4f3; }
+.sheet-heading { display: flex; min-width: 0; flex-direction: column; justify-content: center; }
+.sheet-title { display: block; margin: 0; padding: 0; border: 0; background: transparent; color: #0f172a; font: 700 12px/16px var(--font-sans); outline: 0; }
+.sheet-title-input { max-width: 32ch; box-shadow: inset 0 -1px 0 transparent; transition: box-shadow .15s; }
+.sheet-title-input:hover { box-shadow: inset 0 -1px 0 #cbd5e1; }
+.sheet-title-input:focus { box-shadow: inset 0 -1px 0 #c0392b; }
+.sheet-subtitle { color: #64748b; font: 10px/14px var(--font-sans); white-space: nowrap; }
+
+/* Data / Graphs switch: the selected view is filled red with a darker underline; the other reads as a plain button. */
+.sheet-view-switch { display: flex; margin-left: 6px; border: 1px solid #cbd5e1; background: #fff; }
+.sheet-view-switch button { display: flex; height: 30px; align-items: center; gap: 6px; padding: 0 14px; border: 0; background: transparent; color: #475569; font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s, color .15s, box-shadow .15s; }
+.sheet-view-switch button + button { border-left: 1px solid #cbd5e1; }
+.sheet-view-switch button:hover:not([aria-pressed="true"]) { background: #f1f5f9; color: #0f172a; }
+.sheet-view-switch button[aria-pressed="true"] { background: #c0392b; color: #fff; box-shadow: inset 0 -3px 0 #7a2118; cursor: default; }
+.sheet-view-switch button:focus-visible { outline: 2px solid #c0392b; outline-offset: 2px; }
+
+/* Toolbar actions */
+.sheet-action { display: flex; height: 30px; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s, border-color .15s; }
+.sheet-action:hover { background: #f1f5f9; }
+.sheet-action.is-primary { border-color: #c0392b; background: #c0392b; color: #fff; }
+.sheet-action.is-primary:hover { background: #a83225; }
+.sheet-search { width: 14rem; height: 30px; padding: 0 12px 0 32px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; font: 12px var(--font-sans); outline: 0; }
+.sheet-search::placeholder { color: #94a3b8; }
+.sheet-search:focus { border-color: #c0392b; }
+
+/* Split screen: the pane you are working in gets an accent line under its tab strip. */
+.theme-focused-pane > :first-child { box-shadow: inset 0 -2px 0 rgba(59, 130, 246, 0.7); }
+:root[data-theme="light"] .theme-focused-pane > :first-child { box-shadow: inset 0 -2px 0 rgba(192, 57, 43, 0.7); }
+
+/* ---- SubSet builder controls: one button system (same as the shared toolbar) ----
+   30px tall, slate border, sans 12px; selected/open states use the Honda red outline,
+   primary actions are filled red, and the chart-type picker matches the Data / Graphs switch. */
+.database-workspace .workspace-main { padding: 16px; }
+.database-workspace :is(.add-column-button, .data-column-chip, .chart-key-toggle, .chart-sort-toggle, .trend-line-toggle, .graph-axis-picker > button) {
+  height: 30px; min-height: 30px; padding: 0 12px; border: 1px solid #cbd5e1; background: #fff; color: #334155;
+  font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s;
+}
+.database-workspace :is(.data-column-chip, .chart-key-toggle, .chart-sort-toggle, .trend-line-toggle, .graph-axis-picker > button):hover { border-color: #94a3b8; background: #f1f5f9; }
+.database-workspace :is(.chart-key-toggle[aria-expanded="true"], .chart-sort-toggle[aria-expanded="true"], .trend-line-toggle[aria-pressed="true"]) { border-color: #c0392b; background: #fdf4f3; color: #c0392b; }
+.database-workspace .add-column-button { border-color: #c0392b; background: #c0392b; color: #fff; }
+.database-workspace .add-column-button:hover { background: #a83225; }
+.database-workspace .data-column-chip { font-weight: 500; }
+.database-workspace .data-column-chip.is-drag-over { border-color: #c0392b; }
+
+/* Toolbars: consistent spacing, controls bottom-aligned with their small labels above */
+.database-workspace .data-column-toolbar { gap: 6px; margin-bottom: 12px; }
+.database-workspace .graph-toolbar { align-items: flex-end; gap: 12px; padding-bottom: 12px; border-bottom-color: #e2e8f0; }
+.database-workspace .chart-tools { align-items: flex-end; gap: 8px; }
+.database-workspace .graph-axis-row { align-items: flex-end; gap: 8px; }
+.database-workspace .graph-axis-picker { gap: 4px; }
+.database-workspace .graph-axis-picker > span { color: #64748b; font: 600 10px var(--font-sans); letter-spacing: .04em; }
+.database-workspace .graph-axis-picker > button { padding: 0 10px; font-weight: 500; text-align: left; }
+
+/* Chart type: segmented like the Data / Graphs switch */
+.database-workspace .chart-kind-options { gap: 0; padding: 0; border: 1px solid #cbd5e1; background: #fff; }
+.database-workspace .chart-kind-options button { height: 30px; min-width: 56px; padding: 0 12px; color: #475569; font: 600 12px var(--font-sans); transition: background-color .15s, color .15s; }
+.database-workspace .chart-kind-options button + button { border-left: 1px solid #cbd5e1; }
+.database-workspace .chart-kind-options button:hover:not([aria-pressed="true"]) { background: #f1f5f9; color: #0f172a; }
+.database-workspace .chart-kind-options button[aria-pressed="true"] { background: #c0392b; color: #fff; box-shadow: inset 0 -3px 0 #7a2118; }
+
+/* Pane divider: a 1px line through the tab strip and the content, with a wider invisible grab area. */
+.pane-divider { position: relative; z-index: 5; flex: 0 0 1px; background: var(--color-slate-800); cursor: col-resize; transition: background-color .15s; }
+.pane-divider::after { content: ""; position: absolute; inset: 0 -4px; }
+.pane-divider:hover, .pane-divider:active { background: #3b82f6; }
+:root[data-theme="light"] .pane-divider:hover, :root[data-theme="light"] .pane-divider:active { background: #c0392b; }
+
+/* A dragged tab hovering over empty strip space: it will move to the end of that pane. */
+.theme-drop-zone { box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.7); }
+:root[data-theme="light"] .theme-drop-zone { box-shadow: inset 0 0 0 1px rgba(192, 57, 43, 0.7); }
+
+/* Table zoom control (Database and SubSet toolbars): segmented − / % / +, same height as the other actions. */
+.sheet-zoom { display: flex; border: 1px solid #cbd5e1; background: #fff; }
+.sheet-zoom button { display: grid; height: 30px; min-width: 30px; place-items: center; padding: 0 8px; border: 0; background: transparent; color: #334155; font: 600 12px var(--font-sans); cursor: pointer; transition: background-color .15s; }
+.sheet-zoom button + button { border-left: 1px solid #cbd5e1; }
+.sheet-zoom button:hover:not(:disabled) { background: #f1f5f9; }
+.sheet-zoom button:disabled { color: #cbd5e1; cursor: default; }
+.sheet-zoom .sheet-zoom-level { min-width: 52px; font-variant-numeric: tabular-nums; }
+/* Main Database: its toolbar mark is Honda red rather than neutral. */
+.sheet-lead.is-brand { border-color: rgba(192, 57, 43, 0.4); background: #fdf4f3; color: #c0392b; }
+
+/* Main Database filter row: compact multi-select dropdowns (smaller than the toolbar actions) and Reset. */
+.database-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.database-filter-heading { margin-right: 4px; color: #94a3b8; font: 600 10px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+.multi-filter { position: relative; }
+.multi-filter-button, .database-filter-reset { display: flex; height: 26px; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font: 500 11px var(--font-sans); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.multi-filter-button:hover, .database-filter-reset:hover:not(:disabled) { border-color: #94a3b8; background: #f1f5f9; }
+.multi-filter-button[aria-expanded="true"] { border-color: #2563eb; }
+.multi-filter-label { color: #64748b; }
+.multi-filter-summary { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A filter in use is outlined in red so it stands out from the ones showing all */
+.multi-filter-button.is-active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.multi-filter-button.is-active .multi-filter-label { color: #1d4ed8; }
+.database-filter-reset:disabled { opacity: .45; cursor: default; }
+.multi-filter-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: flex; width: 240px; max-height: 320px; flex-direction: column; border: 1px solid #cbd5e1; background: #fff; box-shadow: 0 12px 28px -12px rgba(15, 23, 42, .35); }
+.multi-filter-search { margin: 6px; height: 26px; padding: 0 8px; border: 1px solid #cbd5e1; font: 11px var(--font-sans); outline: 0; }
+.multi-filter-search:focus { border-color: #2563eb; }
+.multi-filter-options { min-height: 0; flex: 1; overflow: auto; padding: 2px 0; }
+.multi-filter-option { display: flex; align-items: center; gap: 8px; padding: 5px 10px; color: #1e293b; font: 12px var(--font-sans); cursor: pointer; }
+.multi-filter-option:hover { background: #f1f5f9; }
+.multi-filter-option input { accent-color: #2563eb; }
+.multi-filter-empty { padding: 8px 10px; color: #94a3b8; font: 11px var(--font-sans); }
+.multi-filter-footer { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-top: 1px solid #e2e8f0; color: #64748b; font: 11px var(--font-sans); }
+.multi-filter-footer button { border: 0; background: transparent; color: #2563eb; font: 600 11px var(--font-sans); cursor: pointer; }
+.multi-filter-footer button:disabled { color: #cbd5e1; cursor: default; }
+
+
+/* ---- Data table (Database and SubSets) ----
+   The original Database's look (light slate header and row-number column, monospace 11px text, bold
+   make / model, green MSRP, soft row hover) with spreadsheet cells: full gridlines and an outlined clicked cell. */
+.subset-table { color: #1e293b; font: 11px var(--font-mono); }
+.subset-table th, .subset-table td { padding: 8px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+.subset-table thead th { border-color: #e2e8f0; border-bottom-color: #cbd5e1; background: #f1f5f9; color: #334155; font: 600 11px var(--font-mono); }
+.subset-table thead th .database-sort-button { gap: 6px; color: #334155; }
+.subset-table thead th .database-sort-button:hover, .subset-table thead th .database-sort-button.is-sorted { color: #c0392b; }
+.subset-table thead th:hover:not(.subset-corner) { background: #e2e8f0; }
+.subset-sort-icon { width: 12px; height: 12px; flex: 0 0 12px; opacity: .4; }
+.is-sorted .subset-sort-icon { opacity: 1; }
+.subset-table thead th.subset-corner { min-width: 5rem; background: #f1f5f9; color: #475569; font-weight: 700; text-align: center; white-space: nowrap; }
+.subset-table .subset-row-number { position: sticky; left: 0; z-index: 1; border-color: #e2e8f0; background: #f8fafc; color: #94a3b8; font: 400 11px var(--font-mono); text-align: left; white-space: nowrap; }
+.subset-row-index { display: inline-block; width: 2.25rem; margin-right: 6px; text-align: right; }
+.subset-row-edit { padding: 1px 6px; border: 1px solid #e2e8f0; background: #f1f5f9; color: #334155; font: inherit; cursor: pointer; transition: background-color .15s, color .15s; }
+.subset-row-edit:hover { border-color: #c0392b; background: #c0392b; color: #fff; }
+.subset-table .subset-row-number.is-selected { background: #fdf4f3; color: #c0392b; font-weight: 700; }
+.subset-table td { cursor: cell; }
+.subset-table tbody tr:hover td, .subset-table tbody tr:hover .subset-row-number { background: #f1f5f9; }
+.subset-table td.is-selected { outline: 2px solid #c0392b; outline-offset: -2px; background: #fdf4f3; }
+.subset-table .is-key { color: #0f172a; font-weight: 700; }
+.subset-table .is-price { color: #047857; font-weight: 700; }
+.subset-table .is-empty { color: #94a3b8; }
+
+
+/* Main Database: white header holding the filters, and the table filling the rest of the window edge to edge */
+.database-workspace.is-database { background: #fff; }
+.database-workspace.is-database .sheet-header { background: #fff; }
+.database-workspace.is-database .database-filter-row { margin: 0; }
+.database-workspace.is-database .workspace-main { padding: 0; }
+.database-workspace.is-database .subset-sheet { border: 0; }
+
+/* Optional middle content in the shared header: between the title and the actions, on the same line */
+.sheet-header-middle { display: flex; flex: 1 1 auto; min-width: 0; justify-content: center; }
+.database-workspace.is-database .database-filter-row { justify-content: center; }
+
+/* Data table: lighter gridlines, and a row-number column close to the heading row's grey */
+.subset-table th, .subset-table td { border-right-color: #eef2f6; border-bottom-color: #eef2f6; }
+.subset-table thead th { border-right-color: #e5eaf0; }
+.subset-table .subset-row-number { border-right-color: #e5eaf0; border-bottom-color: #eef2f6; background: #f3f6f9; }
+
+/* Main Database: a roomier white header, and a row-number column one step lighter than the heading row */
+.database-workspace.is-database .sheet-header { min-height: 60px; padding: 14px 16px; }
+.subset-table .subset-row-number { background: #f6f8fb; }
+
+/* ---- Rounded corners (Database, Data Isolation, SubSets) ---- */
+.sheet-lead, .sheet-action, .sheet-search { border-radius: 8px; }
+.sheet-view-switch, .sheet-zoom, .multi-filter-menu { border-radius: 8px; overflow: hidden; }
+.multi-filter-button, .database-filter-reset, .multi-filter-search { border-radius: 6px; }
+.database-workspace .chart-kind-options { border-radius: 8px; overflow: hidden; }
+.database-workspace :is(.add-column-button, .data-column-chip, .chart-key-toggle, .chart-sort-toggle, .trend-line-toggle, .graph-axis-picker > button) { border-radius: 6px; }
+
+/* ---- Main Database table: the original Database (Raw Data Explorer) look ----
+   Light slate header with field names, a "# / Edit" column with ✎ buttons, soft row dividers, bold make /
+   model, green MSRP, and a blue-outlined clicked cell. SubSets keep their own table style. */
+.database-workspace.is-database { background: #f8fafc; }
+.database-workspace.is-database .workspace-content, .database-workspace.is-database .workspace-main { background: #fff; }
+.database-workspace.is-database .subset-table { width: 100%; color: #1e293b; font: 11px var(--font-mono); }
+.database-workspace.is-database .subset-table th, .database-workspace.is-database .subset-table td { padding: 8px; border-right: 1px solid #f1f5f9; border-bottom: 1px solid #f1f5f9; }
+.database-workspace.is-database .subset-table thead th { padding: 10px; border-right-color: #e2e8f0; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; color: #334155; font: 600 11px var(--font-mono); box-shadow: 0 1px 2px rgba(15, 23, 42, .05); }
+.database-workspace.is-database .subset-table thead th:hover:not(.subset-corner) { background: #e9eef4; }
+.database-workspace.is-database .subset-table thead th .database-sort-button:hover,
+.database-workspace.is-database .subset-table thead th .database-sort-button.is-sorted { color: #2563eb; }
+.database-workspace.is-database .subset-table thead th .database-sort-button.is-sorted { font-weight: 700; }
+.database-workspace.is-database .subset-table thead th.subset-corner { background: #f1f5f9; color: #475569; font-weight: 700; }
+.database-workspace.is-database .subset-table .subset-row-number { padding: 4px 8px; border-right: 1px solid #e2e8f0; border-bottom-color: #f1f5f9; background: #f8fafc; color: #94a3b8; font: 400 11px var(--font-mono); }
+.database-workspace.is-database .subset-table tbody tr:hover td { background: #f8fafc; }
+.database-workspace.is-database .subset-table tbody tr:hover .subset-row-number { background: #f1f5f9; }
+.database-workspace.is-database .subset-row-index { width: 1.75rem; margin-right: 8px; color: #94a3b8; }
+.database-workspace.is-database .subset-row-edit { padding: 2px 6px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f1f5f9; color: #334155; }
+.database-workspace.is-database .subset-row-edit:hover { border-color: #2563eb; background: #2563eb; color: #fff; text-decoration: none; }
+.database-workspace.is-database .subset-table .subset-row-number.is-selected { background: #f8fafc; color: #94a3b8; font-weight: 400; }
+.database-workspace.is-database .subset-table td.is-selected { outline: 2px solid #93c5fd; outline-offset: -2px; background: #eff6ff; }
+.database-workspace.is-database .subset-table .is-key { color: #0f172a; font-weight: 700; }
+.database-workspace.is-database .subset-table .is-price { color: #047857; font-weight: 700; }
+.database-workspace.is-database .subset-table .is-empty { color: #94a3b8; }
+
+/* Original record-count footer */
+.database-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-top: 1px solid #e2e8f0; background: #fff; color: #64748b; font: 11px var(--font-mono); box-shadow: 0 -1px 2px rgba(15, 23, 42, .03); }
+.database-footer-hint { color: #94a3b8; font: 12px var(--font-sans); }
+
+/* Main Database: blue database mark and blue Add trim button */
+.database-workspace.is-database .sheet-lead.is-brand { border-color: rgba(37, 99, 235, 0.35); background: #eff6ff; color: #2563eb; }
+.sheet-action.is-blue { border-color: #2563eb; background: #2563eb; color: #fff; }
+.sheet-action.is-blue:hover { background: #1d4ed8; }
+.database-workspace.is-database .sheet-title { font-size: 16px; line-height: 20px; }
+.database-workspace.is-database .sheet-subtitle { font-size: 11px; line-height: 15px; }
+/* Database header stays one row: title and actions keep their place, and extra filters wrap onto a second line in the middle */
+.database-workspace.is-database .sheet-header { flex-wrap: nowrap; align-items: center; }
+.database-workspace.is-database .sheet-header-main, .database-workspace.is-database .sheet-header-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+.database-workspace.is-database .sheet-header-middle { flex: 1 1 0; }
+.database-workspace.is-database .database-filter-row { row-gap: 6px; }
+
+/* Tabs: the open tab is white and joins the (always white) page below it; the others sit a shade darker.
+   The tab row overlaps the strip's bottom line by 1px so the open tab can cover it. */
+.tab-strip-tabs { margin-bottom: -1px; }
+.workspace-tab { background-color: var(--color-slate-950); box-shadow: inset 0 -1px 0 var(--color-slate-800); }
+.workspace-tab:hover { background-color: var(--color-slate-900); }
+.workspace-tab.is-active, .workspace-tab.is-active:hover { z-index: 1; background-color: #fff; box-shadow: none; color: #0f172a; }
+:root[data-theme="light"] .workspace-tab:not(.is-active) { background-color: #eef1f4; color: #475569; }
+:root[data-theme="light"] .workspace-tab:not(.is-active):hover { background-color: #e5e9ee; color: #1e293b; }
+
+/* Graphs page: no header bar, all white, a centered search, a blue New graph card and live chart thumbnails */
+.graph-dashboard { background: #fff; }
+.graph-dashboard-content { padding-top: 24px; }
+.graph-dashboard-search { position: relative; width: min(420px, 100%); margin: 0 auto 24px; }
+.graph-dashboard-search .sheet-search { width: 100%; height: 34px; padding-left: 32px; }
+.new-graph-card, .saved-graph-card { background: #fff; }
+.new-graph-card { border-color: #2563eb; color: #1d4ed8; }
+.new-graph-card:hover { background: #eff6ff; }
+.new-graph-icon { border-color: #2563eb; }
+.saved-graph-preview { background: #fff; }
+.saved-graph-thumbnail { display: block; width: 100%; height: 100%; padding: 6px; }
+.graph-dashboard-top { display: grid; grid-template-columns: 1fr minmax(0, 420px) 1fr; align-items: center; gap: 16px; margin-bottom: 24px; }
+.graph-dashboard-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.graph-dashboard-title .sheet-title { font-size: 16px; line-height: 20px; }
+.graph-dashboard-title .sheet-subtitle { font-size: 11px; line-height: 15px; }
+.graph-dashboard-top .graph-dashboard-search { width: 100%; margin: 0; }
+.sheet-lead.is-graphs { border-color: rgba(37, 99, 235, 0.35); background: #eff6ff; color: #2563eb; }
+@media (max-width: 640px) { .graph-dashboard-top { grid-template-columns: 1fr; } }
+.new-graph-card { border-color: #94a3b8; }
+.new-graph-card:hover { border-color: #64748b; }
+.new-graph-icon { border-color: #94a3b8; }
+/* Graphs title row: full width with the Database header's padding and height, so the title sits in the same spot */
+.graph-dashboard-top { flex: 0 0 auto; min-height: 60px; margin: 0; padding: 14px 16px; gap: 12px; }
+.graph-dashboard-content { padding-top: 12px; }
+.new-graph-card, .new-graph-card:hover { color: #64748b; }
+
+/* ---- Market & Trends ---- */
+.market-trends .sheet-header { background: #fff; min-height: 60px; padding: 14px 16px; flex-wrap: nowrap; }
+.market-trends .sheet-header-main, .market-trends .sheet-header-actions { flex: 0 0 auto; }
+.market-trends .sheet-header-middle { flex: 1 1 0; }
+.market-trends .sheet-title { font-size: 16px; line-height: 20px; }
+.market-trends .sheet-subtitle { font-size: 11px; line-height: 15px; }
+.market-trends .database-filter-row { margin: 0; justify-content: center; }
+.market-trends .sheet-view-switch button { padding: 0 10px; font-size: 11px; }
+.market-pick { display: flex; height: 26px; align-items: center; gap: 4px; padding: 0 4px 0 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #64748b; font: 500 11px var(--font-sans); }
+.market-pick:focus-within { border-color: #2563eb; }
+.market-pick select { border: 0; background: transparent; color: #0f172a; font: 600 11px var(--font-sans); outline: 0; cursor: pointer; }
+
+.market-heatmap { width: 100%; border-collapse: separate; border-spacing: 2px; font: 11px var(--font-sans); }
+.market-heatmap thead th { height: 92px; padding: 0 2px 6px; color: #475569; font-weight: 600; vertical-align: bottom; }
+.market-heatmap thead th span { display: inline-block; max-height: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
+.market-heatmap th.is-make { min-width: 120px; padding: 4px 8px; color: #0f172a; text-align: left; vertical-align: middle; white-space: nowrap; }
+.market-heatmap thead th.is-make { vertical-align: bottom; }
+.market-heatmap tbody th.is-make span { display: block; color: #94a3b8; font-size: 10px; font-weight: 400; }
+.market-heatmap td { min-width: 42px; padding: 6px 4px; border-radius: 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.market-heatmap td.is-score { background: #f1f5f9; color: #0f172a; font-weight: 700; }
+.market-heatmap tbody tr { cursor: pointer; }
+.market-heatmap tbody tr:hover th.is-make { color: #2563eb; }
+.market-heatmap tbody tr.is-focus th.is-make { color: #c0392b; box-shadow: inset 3px 0 0 #c0392b; }
+.market-heatmap tbody tr.is-focus td { box-shadow: inset 0 0 0 1.5px #c0392b; }
+
+.market-entry { width: 100%; border-collapse: collapse; font: 12px var(--font-sans); }
+.market-entry th { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; color: #475569; font-weight: 600; text-align: left; background: #f8fafc; }
+.market-entry td { padding: 7px 10px; border-bottom: 1px solid #f1f5f9; color: #0f172a; font-variant-numeric: tabular-nums; }
+.market-entry tbody tr:hover td { background: #f8fafc; }

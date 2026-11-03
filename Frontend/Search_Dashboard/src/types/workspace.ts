@@ -3,13 +3,11 @@ import type { ComponentType } from 'react'
 export type WindowId =
   | 'insights'
   | 'winloss'
+  | 'market'
   | 'pricetier'
-  | 'specsheet'
-  | 'table'
   | 'raw'
   | 'builder'
   | 'graphdashboard'
-  | 'database'
   | 'verbatims'
 
 export interface WindowConfig {
@@ -49,6 +47,6 @@ export type TabItem = {
 
 export type SplitMode = 'none' | 'horizontal' | 'vertical'
 
-export type ActivityId = 'chat' | 'filters' | 'explorer' | 'evidence'
+export type ActivityId = 'chat' | 'filters' | 'explorer'
 
 export type BottomPanelTab = 'evidence' | 'health' | 'terminal'
