@@ -27,7 +27,7 @@ const host = (url: string) => { try { return new URL(url).hostname.replace(/^www
 const sourceName = (m: Media) => m.source_type === 'web' && m.source_url ? host(m.source_url) : SOURCE_NAME[text(m.source_type)] ?? 'Source'
 
 /** The picture as a JPEG data URL (at most 1600 px) so the saved slide works offline and fits browser storage. */
-async function asSlideImage(url: string) {
+export async function asSlideImage(url: string) {
   const blob = await fetch(url).then(r => { if (!r.ok) throw new Error('Could not load the picture.'); return r.blob() })
   const bitmap = await createImageBitmap(blob)
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
@@ -45,7 +45,9 @@ async function call(path: string, init?: RequestInit): Promise<{ media: Media | 
 }
 
 export function FeatureImage({ row, field }: { row: Row, field: string }) {
-  const vehicle = { maker: text(row.maker), model: text(row.model), my: text(row.my), field, value: text(row[field]) }
+  // trim and pt let the backend tell power from manual seats, cloth from leather (see finder.variant_of).
+  const vehicle = { maker: text(row.maker), model: text(row.model), my: text(row.my), field, value: text(row[field]),
+    trim: text(row.trim), pt: text(row.pt) }
   const [media, setMedia] = useState<Media | null>(null)
   const [group, setGroup] = useState<Group | null>(null)
   const [state, setState] = useState<'checking' | 'idle' | 'searching'>('checking')
@@ -59,13 +61,13 @@ export function FeatureImage({ row, field }: { row: Row, field: string }) {
       .catch(e => { if (live) setError(e instanceof Error ? e.message : String(e)) })
       .finally(() => { if (live) setState('idle') })
     return () => { live = false }
-  }, [vehicle.maker, vehicle.model, vehicle.my, field, vehicle.value])
+  }, [vehicle.maker, vehicle.model, vehicle.my, field, vehicle.value, vehicle.trim, vehicle.pt])
 
   async function find(retry: boolean) {
     setState('searching'); setError('')
     const sources = [provenanceOf(row, field).source_url, row.source_url].map(text).filter(u => /^https?:\/\//i.test(u))
     try {
-      const r = await call('/api/media/find', { method: 'POST', body: JSON.stringify({ ...vehicle, trim: text(row.trim), source_urls: [...new Set(sources)], retry }) })
+      const r = await call('/api/media/find', { method: 'POST', body: JSON.stringify({ ...vehicle, source_urls: [...new Set(sources)], retry }) })
       setMedia(r.media); setGroup(r.group)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

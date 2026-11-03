@@ -37,7 +37,11 @@ lumbar together. A picture found for one feature covers the **whole group** and 
 
 - **Control** groups show a button, lever or switch, so they are best seen in an owner's manual diagram.
 - **Look** groups show the seats themselves (material, layout), so they are best seen in a photo.
-- **Power vs manual:** power and manual seat controls look different, so each has its own picture.
+- **Power vs manual:** power and manual controls look different, so each has its own picture. This applies to front,
+  2nd row and 3rd row seat controls, and to remote fold. The standard value decides: "MAN (PWR OPTION)" is manual.
+  A cell that doesn't say, like lumbar "4WAY", takes it from the trim's row, its own seat first.
+- **One picture per value:** seat material and 2nd row layout differ by trim, so each value gets its own picture:
+  cloth, leather and Softex; captain's chairs and bench. "LEATHER" and "LEATHER OPTION" share one picture.
 
 To add or change a group, edit `GROUPS` in `services/media/finder.py`.
 
@@ -61,7 +65,10 @@ To add or change a group, edit `GROUPS` in `services/media/finder.py`.
 
 1. **Official site.** This step opens the page the trim's data came from, plus the model's main page. A headless
    browser scrolls the page and clicks the Interior tab, then collects the pictures.
-2. **Owner's manual.** This step finds the PDF manual with one web search **per car**, then reuses it for every group.
+2. **Owner's manual.** This step uses the manual link saved while the car was scraped, if there is one. The scraper's
+   source search (Phase 0) also asks for the owner's manual PDF and saves only its link, at no extra cost. Without a
+   saved link, it finds the PDF with one web search **per car**, then reuses it for every group.
+   - A saved link that turns out not to be a full owner's manual is dropped, and a search runs instead.
    - Navigation, multimedia, quick-start, warranty and brochure PDFs are rejected. A real owner's manual has many
      "seat" mentions.
    - Marketplace listings (eBay, Poshmark, Amazon and similar) are skipped.
@@ -92,7 +99,8 @@ Gateway-reported cost from live tests:
 | Web search (manual, other websites) | about $0.15–0.23 each |
 | Gemini picture pick | about $0.001–0.005 |
 
-- A car's first picture costs about $0.15–0.23, because it searches for the manual.
+- A car's first picture costs about $0.15–0.23, because it searches for the manual. If the scraper saved the
+  manual link, it costs about $0.003.
 - Every other group for that car costs about $0.003.
 - A deeper search costs about $0.15–0.22.
 - A saved picture costs nothing.

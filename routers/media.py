@@ -2,6 +2,7 @@
 
 GET  /api/media        the feature's picture group and its saved picture, if any (no LLM, no browsing).
                        group is null for features a photo cannot show; the dashboard then shows no picture button.
+GET  /api/media/gallery every saved picture with its group, for the Feature Pictures window.
 POST /api/media/find   search once now when nothing is saved (or retry=true); see services/media/finder.py
 """
 import asyncio
@@ -28,6 +29,7 @@ class FindRequest(BaseModel):
     field: str
     value: str = Field("", max_length=120, description="The cell's value; PWR / MAN pick the power or manual seat picture")
     trim: str = Field("", max_length=120)
+    pt: str = Field("", max_length=60)
     source_urls: List[str] = Field(default_factory=list, max_length=5)
     retry: bool = False
 
@@ -54,22 +56,36 @@ def database_error(exc: Exception):
 
 @router.get("")
 async def saved_media(maker: str = Query(...), model: str = Query(...), my: str = Query(...), field: str = Query(...),
-                      value: str = Query("")):
+                      value: str = Query(""), trim: str = Query(""), pt: str = Query("")):
     group = finder.GROUP_OF.get(field)
     if not group:
         return {"media": None, "group": None}
     try:
-        media = await asyncio.to_thread(finder.cached, maker, model, my, group.key, finder.seat_type(group, value))
+        # Power vs manual, cloth vs leather: a cell like lumbar '4WAY' does not say, the trim's other values do.
+        row = await asyncio.to_thread(finder.trim_row, maker, model, my, trim, pt) if finder.needs_row(group) and trim else {}
+        media = await asyncio.to_thread(finder.cached, maker, model, my, group.key, finder.variant_of(group, field, value, row))
     except Exception as exc:
         raise database_error(exc)
     return {"media": media, "group": group_view(field)}
+
+
+@router.get("/gallery")
+async def picture_gallery():
+    """Every saved picture with its group, for the Feature Pictures window. Reads Supabase only."""
+    try:
+        pictures = await asyncio.to_thread(finder.gallery)
+    except Exception as exc:
+        raise database_error(exc)
+    groups = [{"key": g.key, "title": g.title, "members": list(g.members)} for g in finder.GROUPS]
+    return {"pictures": pictures, "groups": groups}
 
 
 @router.post("/find")
 async def find_media(body: FindRequest):
     check_field(body.field)
     try:
-        record = await finder.find(body.maker, body.model, body.my, body.field, body.value, body.trim, body.source_urls, body.retry)
+        record = await finder.find(body.maker, body.model, body.my, body.field, body.value, body.trim, body.source_urls,
+                                   body.retry, body.pt)
     except RuntimeError as exc:
         if "budget" in str(exc).lower():
             raise HTTPException(status_code=429, detail="Picture search hit its model-call limit; try again later.")

@@ -62,12 +62,60 @@ class GroupTests(unittest.TestCase):
             self.assertFalse(finder.has_picture(field), field)
 
     def test_power_and_manual_seats_get_their_own_picture(self):
-        self.assertEqual(finder.seat_type(FRONT, 'PWR'), 'power')
-        self.assertEqual(finder.seat_type(FRONT, 'MAN OPTION'), 'manual')
-        self.assertEqual(finder.seat_type(finder.GROUP_OF['fr_heat'], 'PWR'), '')  # buttons look the same either way
+        self.assertEqual(finder.variant_of(FRONT, 'dr_recline', 'PWR'), 'power')
+        self.assertEqual(finder.variant_of(FRONT, 'dr_recline', 'MAN OPTION'), 'manual')
+        self.assertEqual(finder.variant_of(finder.GROUP_OF['fr_heat'], 'fr_heat', 'PWR'), '')  # buttons look the same either way
+
+    def test_material_and_layout_get_one_picture_per_value(self):
+        material, layout = finder.GROUP_OF['trim_matl'], finder.GROUP_OF['mid_arrangement']
+        self.assertEqual(finder.variant_of(material, 'trim_matl', 'LEATHER OPTION'), 'leather')
+        self.assertEqual(finder.variant_of(material, 'trim_matl', 'LEATHER'), 'leather')
+        self.assertEqual(finder.variant_of(material, 'trim_matl', 'CLOTH'), 'cloth')
+        self.assertEqual(finder.variant_of(material, 'trim_matl', 'SOFTEX/SYNTHETIC SUEDE'), 'softex-synthetic-suede')
+        self.assertEqual(finder.variant_of(layout, 'mid_arrangement', 'CAPTAIN OPTION'), 'captain')
+        self.assertEqual(finder.variant_of(layout, 'mid_row_removable', 'STD'), '')  # its value is not the look
+        self.assertEqual(finder.variant_of(layout, 'mid_row_removable', 'STOW N GO', {'mid_arrangement': 'BENCH'}), 'bench')
+
+    def test_a_cell_that_does_not_say_power_or_manual_takes_it_from_the_trim(self):
+        row = {'dr_recline': 'PWR', 'as_recline': 'MAN', 'rr_recline': 'PWR'}
+        self.assertEqual(finder.variant_of(FRONT, 'dr_recline', 'MAN (PWR OPTION)'), 'manual')  # the standard seat
+        self.assertEqual(finder.variant_of(FRONT, 'dr_lumbar', '4WAY', row), 'power')
+        self.assertEqual(finder.variant_of(FRONT, 'as_lumbar', '4WAY', row), 'manual')  # the passenger's own seat first
+        self.assertEqual(finder.variant_of(finder.GROUP_OF['rr_recline'], 'rr_recline', 'PWR'), 'power')
+        self.assertEqual(finder.variant_of(finder.GROUP_OF['rr_remote_fold'], 'rr_remote_fold', 'MAN'), 'manual')
 
 
 class HelperTests(unittest.TestCase):
+    def test_manual_page_with_many_keywords_beats_rear_seat_page_repeating_one(self):
+        front = 'front seat adjustment for power seat. adjust the seat cushion, recline and lumbar. ' * 2
+        rear = 'rear seat (3rd row seat): fold the seatback. the seatback ' * 6
+        index = 'seat warmer 436 seatback pocket 295 seat belt 327 sun visor 440 usb charger 441 lumbar 290'
+        terms, avoid = FRONT.keywords, FRONT.avoid
+        self.assertGreater(finder.page_score(front, terms, avoid), finder.page_score(rear, terms, avoid))
+        self.assertEqual(finder.page_score(index, terms, avoid), 0)
+        self.assertEqual(finder.page_score('fuse name fuse rating 20a 2nd seat warmer front seat', terms), 0)
+
+    def test_manual_seat_trim_gets_the_lever_page_not_the_switch_page(self):
+        power = 'front seat adjustment for power seat: switch for recline, slide, lumbar and cushion tilt.'
+        manual = 'front seat adjustment for manual seat: lever for recline, slide and cushion height.'
+        terms = FRONT.keywords
+        def best(variant):
+            prefer = finder.SEAT_KIND_WORDS.get(variant, ())
+            against = tuple(w for k, ws in finder.SEAT_KIND_WORDS.items() if prefer and k != variant for w in ws)
+            return max((power, manual), key=lambda t: finder.page_score(t, terms, (), prefer, against))
+        self.assertIs(best('manual'), manual)
+        self.assertIs(best('power'), power)
+
+    def test_manual_page_crop_keeps_a_small_diagram_but_a_photo_does_not(self):
+        page = picture(1000, 1400)
+        self.assertEqual(finder.crop(page, [100, 100, 300, 600], pad=0.06, smallest=0.15).size[1] < 400, True)
+        self.assertEqual(finder.crop(page, [100, 100, 300, 600]).size, page.size)
+
+    def test_model_page_keeps_country_and_language_parts(self):
+        self.assertEqual(finder.model_page('https://www.kia.com/us/en/carnival-mpv/specs-compare'), 'https://www.kia.com/us/en/carnival-mpv')
+        self.assertEqual(finder.model_page('https://www.toyota.com/camry/features/mpg_other_price/1/2'), 'https://www.toyota.com/camry')
+        self.assertIsNone(finder.model_page('https://www.toyota.com/camry'))
+
     def test_site_that_timed_out_is_skipped_without_opening_a_browser(self):
         finder._blocked['www.toyota.com'] = finder.time.monotonic() + 60
         try:
@@ -188,6 +236,30 @@ class ManualCacheTests(unittest.TestCase):
                  'https://www.toyota.com/owners/manuals/om0e154u.pdf']
         _, _, log = self.run_manual((None, False), cited=cited)
         self.assertEqual(log['search_results'], cited[2:])
+
+    def test_a_manual_link_saved_by_the_scraper_is_used_without_a_web_search(self):
+        async def fake_first(queue, log):
+            return (queue[0], 'doc') if queue == ['https://www.toyota.com/owners/om0e154u.pdf'] else (None, None)
+        with patch.object(finder, 'first_owners_manual', side_effect=fake_first):
+            result, searches, _ = self.run_manual(('https://www.toyota.com/owners/om0e154u.pdf', False))
+        self.assertEqual(result, ('https://www.toyota.com/owners/om0e154u.pdf', 'doc'))
+        self.assertEqual(searches, [])
+
+    def test_a_saved_link_that_is_not_an_owners_manual_falls_back_to_the_search(self):
+        result, searches, log = self.run_manual(('https://www.toyota.com/owners/om0e154u.pdf', False))
+        self.assertEqual(len(searches), 1)
+        self.assertEqual(log['manual_rejected'], ['https://www.toyota.com/owners/om0e154u.pdf'])
+
+    def test_scraper_keeps_only_owners_manual_pdfs(self):
+        urls = ['https://www.toyota.com/camry/features', 'https://assets.sia.toyota.com/publications/en/om-s/OM0R063U/pdf/OM0R063U.pdf',
+                'https://assets.sia.toyota.com/publications/en/omnav-s/OM0E285U/pdf/OM0E285U.pdf',
+                'https://www.toyota.com/content/dam/2026-camry-order-guide.pdf', 'https://www.ebay.com/itm/owners-manual.pdf']
+        self.assertEqual(finder.manual_links(urls), [urls[1]])
+        with patch.object(finder, 'known_manual', return_value=(None, False)), patch.object(finder, 'save', side_effect=lambda r: r) as save:
+            finder.remember_manual('toyota', 'camry', 2026, urls)
+        row = save.call_args.args[0]
+        self.assertEqual((row['maker'], row['field'], row['my'], row['searched']['manual_url']), ('TOYOTA', 'owners_manual', '2026', urls[1]))
+        self.assertNotIn('picture_group', row)  # never shown as a picture
 
 
 class SearchTests(unittest.TestCase):

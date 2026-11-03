@@ -691,6 +691,16 @@ def keep_supported_values(row, old):
                 row['verbatim_citations'][field] = old['verbatim_citations'][field]
 
 
+async def remember_manual(request, year, urls):
+    """Keep the owner's manual link the source search came across, so the dashboard's seat pictures need no paid
+    search for it later. Only the link is saved, never the PDF."""
+    try:
+        from services.media.finder import remember_manual as save_link
+        await asyncio.to_thread(save_link, request['brand'], request['model'], str(year), urls)
+    except Exception as exc:
+        logger.warning('Could not save the owner\'s manual link: %s', exc)
+
+
 async def collect(run_id, request, reuse_sources=None):
     from services.llm.tracker import TokenUsageTracker, set_tracker
     tracker = TokenUsageTracker(max_calls=request.get('max_model_calls', 20) if request.get('allow_paid_calls', True) else 0)
@@ -732,6 +742,7 @@ async def collect(run_id, request, reuse_sources=None):
                     consumer_url=request.get('site_url')
                 )
                 run.data['source_plan'] = plan.model_dump()
+                await remember_manual(request, collector.year, [u for d in plan.sources for u in (d.final_url, d.url)])
                 await recon.ingest_plan(plan, collector)
                 coverage = collector.update_coverage()
                 await run.save()
