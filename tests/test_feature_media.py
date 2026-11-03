@@ -68,6 +68,15 @@ class GroupTests(unittest.TestCase):
 
 
 class HelperTests(unittest.TestCase):
+    def test_site_that_timed_out_is_skipped_without_opening_a_browser(self):
+        finder._blocked['www.toyota.com'] = finder.time.monotonic() + 60
+        try:
+            self.assertTrue(finder.blocked('https://www.toyota.com/sienna/features/'))
+            self.assertFalse(finder.blocked('https://www.honda.com/cr-v'))
+            self.assertEqual(asyncio.run(finder.page_images(['https://www.toyota.com/sienna'], ())), ([], []))
+        finally:
+            finder._blocked.clear()
+
     def test_choose_images_drops_icons_and_small_pictures_and_ranks_by_group(self):
         found = [
             {'url': 'https://www.honda.com/logo.png', 'width': 900, 'height': 900, 'text': ''},

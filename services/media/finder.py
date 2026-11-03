@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -267,20 +268,40 @@ async def download(client, url, limit):
         return data, res.headers.get('content-type', '')
 
 
+# Some sites (toyota.com) stall requests from cloud servers. A site that timed out is skipped for a while, so the
+# search goes on to the manual instead of waiting on every page of it.
+PAGE_TIMEOUT_MS = 12000
+BLOCKED_FOR_S = 30 * 60
+_blocked: dict = {}
+
+
+def _host(url):
+    return (urlparse(url).hostname or '').lower()
+
+
+def blocked(url):
+    return time.monotonic() < _blocked.get(_host(url), 0)
+
+
 async def page_images(urls, terms):
     """Open each page with Playwright, scroll so lazy galleries load, and collect its pictures."""
+    urls = [u for u in urls if not blocked(u)]
+    found, opened = [], []
+    if not urls:
+        return [], opened
     from playwright.async_api import async_playwright
     from services.browser.runtime import browser_profile
     profile = await browser_profile()
-    found, opened = [], []
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True, executable_path=profile.executable_path,
                                                    args=['--disable-blink-features=AutomationControlled'])
         page = await browser.new_page(viewport={'width': 1500, 'height': 1000}, user_agent=USER_AGENT)
         try:
             for url in urls:
+                if blocked(url):
+                    continue
                 try:
-                    res = await page.goto(url, wait_until='domcontentloaded', timeout=30000)
+                    res = await page.goto(url, wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
                     if res and res.status >= 400:
                         continue
                     for _ in range(8):
@@ -294,7 +315,9 @@ async def page_images(urls, terms):
                     found += [{**i, 'page': page.url} for i in items]
                     opened.append(page.url)
                 except Exception as exc:
-                    logger.warning('Could not open %s for images: %s', url, exc)
+                    if 'Timeout' in str(exc):
+                        _blocked[_host(url)] = time.monotonic() + BLOCKED_FOR_S
+                    logger.warning('Could not open %s for images: %s', url, str(exc).splitlines()[0])
         finally:
             await browser.close()
     return choose_images(found, terms), opened
