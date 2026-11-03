@@ -31,3 +31,6 @@ ultralytics>=8.3.0
 pillow>=10.4.0
 opencv-python>=4.8.0
 
+# Owner's manual pages rendered as pictures (feature images)
+pymupdf>=1.24
+
