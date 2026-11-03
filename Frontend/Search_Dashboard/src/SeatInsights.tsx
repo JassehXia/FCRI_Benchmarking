@@ -672,7 +672,6 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </>}
 
       <section className="rounded-xl mb-6 px-6 py-5" style={{ background: T.card, border: `1px solid ${T.line}` }} aria-label="Next steps">
-        <p className="text-[11px] uppercase tracking-wider mb-3" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Next</p>
         <div className="flex flex-wrap gap-3">
           {onOpenTable && <button type="button" className="rounded-md px-4 py-2 text-sm font-medium cursor-pointer text-white" style={{ background: T.red }} onClick={openTable}>See these {data.length} trims in a table →</button>}
           {question === 'feature' && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion('compare')}>Compare a model on this</button>}

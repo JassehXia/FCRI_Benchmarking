@@ -1,5 +1,6 @@
 import { fullLabel, kindOf, provenanceOf, valueText, type Row } from './features'
 import { openValueEditor } from './editing'
+import { FeatureImage, hasPicture } from './FeatureImage'
 
 const text = (v: unknown) => v == null ? '' : String(v)
 const SOURCE: Record<string, string> = {
@@ -85,6 +86,7 @@ export function EvidenceCard({ row, field, onClose }: { row: Row, field: string,
       {candidates.length > 1 && <details className="text-xs"><summary className="cursor-pointer text-neutral-600">All {candidates.length} sources</summary>
         {candidates.map((c, i) => <div key={i} className="border-t border-neutral-200 py-1.5"><p>{text(c.value)} · {sourceLabel(c.status)} · {text(c.availability)}</p><p className="text-neutral-600">“{text(c.quote)}”</p><Link url={c.source_url} /></div>)}
       </details>}
+      {hasPicture(row, field) && <FeatureImage row={row} field={field} />}
     </div>
     <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-neutral-200">
       <span className="text-xs text-neutral-500">{p.retrieved_at != null && `Collected ${text(p.retrieved_at).slice(0, 10)}`}</span>
