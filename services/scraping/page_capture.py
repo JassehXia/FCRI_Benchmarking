@@ -7,8 +7,10 @@ import asyncio
 import json
 import re
 from datetime import datetime, timezone
+from functools import lru_cache
+from types import SimpleNamespace
 
-from services.interpretation.locales import extend, words, words_by_code
+from services.interpretation.locales import extend, market_languages, words, words_by_code
 
 CAPTURE_JS = r'''() => {
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
@@ -23,6 +25,12 @@ CAPTURE_JS = r'''() => {
     }
     const own = clean(c.textContent);
     if (own && !parts.includes(own)) parts.push(own);
+    // Unlabelled icon fonts (automobiles.honda.com: <i class="mi-circle-check">, <i class="mi-dash">) carry it in the class.
+    if (!parts.length) {
+      const icons = [...c.querySelectorAll('i,svg,span')].map(e => e.getAttribute('class') || '').join(' ');
+      if (/(^|[-_ ])(check|checkmark|tick)([-_ ]|$)/i.test(icons)) parts.push('standard');
+      else if (/(^|[-_ ])(dash|cross|times|x-mark)([-_ ]|$)/i.test(icons)) parts.push('not available');
+    }
     return parts.join(' | ');
   };
   // Row labels: the visible words only (not "... More" links or footnote markers).
@@ -68,30 +76,46 @@ CAPTURE_JS = r'''() => {
     label: clean(s.getAttribute('aria-label') || s.name || s.id),
     options: [...s.options].slice(0, 30).map(o => clean(o.textContent)).filter(Boolean)
   }));
-  return JSON.stringify({title: document.title, url: location.href, text: text.slice(0, 60000), grids, selects});
+  return JSON.stringify({title: document.title, url: location.href, lang: document.documentElement.lang || '',
+                         text: text.slice(0, 60000), grids, selects});
 }'''
 
-# English patterns, plus the words of every language in config/locales.json.
-SEAT_TERMS = re.compile(extend(
-    r'seat|lumbar|head ?rest|head restraint|upholster|leather|cloth|fabric|softex|suede|microfiber|vinyl|'
-    r'massage|ventilat|heated|memory|reclin|fold|bench|captain|ottoman|cushion|bolster|\brows?\b|'
-    r'\d+-way|passenger capacity|seating|msrp|curb weight', words('seat_terms')), re.I)
-SAFETY_ONLY = re.compile(extend(r'seat ?belt|airbag|seat reminder|latch|child seat anchor', words('safety_only')), re.I)
+SEAT_TERMS = (r'seat|lumbar|head ?rest|head restraint|upholster|leather|cloth|fabric|softex|suede|microfiber|vinyl|'
+              r'massage|ventilat|heated|memory|reclin|fold|bench|captain|ottoman|cushion|bolster|\brows?\b|'
+              r'\d+-way|passenger capacity|seating|msrp|curb weight')
+SAFETY_ONLY = r'seat ?belt|airbag|seat reminder|latch|child seat anchor'
 # Other equipment that shares seat words ("leather-trimmed heated steering wheel", "rear-seat vents").
-NOT_SEAT = re.compile(extend(
-    r'steering wheel|shift (knob|lever)|gear ?(knob|selector)|pedals?|climate control|'
-    r'\b(rear|front|2nd|3rd|second|third)[- ](row|seat)[- ](vents?|air|climate|usb|charging|ports?|entertainment|cup ?holders?)',
-    words('not_seat')), re.I)
-SEAT_OBJECT = re.compile(extend(r'seat|lumbar|head ?rest|head restraint|cushion|bolster|massage|reclin|bench|captain|ottoman|\d+-way',
-                                words('seat_objects')), re.I)
-CELL_WORDS = {status: '|'.join(map(re.escape, words(status))) for status in ('standard', 'optional', 'not_available')}
+NOT_SEAT = (r'steering wheel|shift (knob|lever)|gear ?(knob|selector)|pedals?|climate control|'
+            r'\b(rear|front|2nd|3rd|second|third)[- ](row|seat)[- ](vents?|air|climate|usb|charging|ports?|entertainment|cup ?holders?)')
+SEAT_OBJECT = r'seat|lumbar|head ?rest|head restraint|cushion|bolster|massage|reclin|bench|captain|ottoman|\d+-way'
+STATUS_WORDS = r'standard|std|not available|unavailable|available|optional|opt|included|n/?a|[-–—✓✔●○]'
+# Year, price and powertrain lines ("2026款", "¥439,800" and "纯电" only through a market's own languages).
+KEEP_LINE = r'\b20\d\d\b|msrp|\$\d|curb weight|hybrid|electric|plug-in|20\d\d(?=[^\x00-\x7f])|[¥￥€£]\s?\d'
 
 
-def is_seat_row(label):
-    rest = NOT_SEAT.sub(' ', label)
-    if rest != label and not SEAT_OBJECT.search(rest):
+@lru_cache(maxsize=None)
+def vocab(market='US'):
+    """The English patterns above plus the words of the market's own languages (config/locales.json). Other languages'
+    words are left out, so a US run reads pages exactly as before and a German "Option" never touches a Chinese run."""
+    languages = market_languages(market)
+    w = lambda kind: words(kind, languages)
+    cells = {status: '|'.join(map(re.escape, w(status))) for status in ('standard', 'optional', 'not_available')}
+    return SimpleNamespace(
+        seat_terms=re.compile(extend(SEAT_TERMS, w('seat_terms')), re.I),
+        safety_only=re.compile(extend(SAFETY_ONLY, w('safety_only')), re.I),
+        not_seat=re.compile(extend(NOT_SEAT, w('not_seat')), re.I),
+        seat_object=re.compile(extend(SEAT_OBJECT, w('seat_objects')), re.I),
+        cells={status: re.compile(pattern, re.I) for status, pattern in cells.items() if pattern},
+        status_line=re.compile(r'(' + extend(STATUS_WORDS, [x for s in cells for x in w(s)]) + r')\*?', re.I),
+        keep_line=re.compile(extend(KEEP_LINE, [x for xs in words_by_code('powertrain', languages).values() for x in xs]), re.I))
+
+
+def is_seat_row(label, market='US'):
+    v = vocab(market)
+    rest = v.not_seat.sub(' ', label)
+    if rest != label and not v.seat_object.search(rest):
         return False
-    return bool(SEAT_TERMS.search(rest)) and not (SAFETY_ONLY.search(label) and not re.search(r'heated|power|lumbar', label, re.I))
+    return bool(v.seat_terms.search(rest)) and not (v.safety_only.search(label) and not re.search(r'heated|power|lumbar', label, re.I))
 
 
 def package_name(cell):
@@ -104,18 +128,19 @@ def package_name(cell):
     return None
 
 
-def cell_status(text):
+def cell_status(text, market='US'):
     """standard / optional / not_available / unknown, or 'value' for a spelled-out value such as 'Cloth'."""
     t = ' '.join(text.casefold().split())
     if not t:
         return 'unknown'
+    cells = vocab(market).cells
     if (re.search(r'\bnot (available|offered|equipped|applicable)\b|\bunavailable\b', t) or re.fullmatch(r'(n/?a|none|no|[-–—])', t)
-            or CELL_WORDS['not_available'] and re.fullmatch(CELL_WORDS['not_available'], t)):
+            or 'not_available' in cells and cells['not_available'].fullmatch(t)):
         return 'not_available'
     if (re.search(r'\boption|\bpackage\b|\bpkg\b|\bavailable\b', t) or re.fullmatch(r'(o|○|opt)', t)
-            or CELL_WORDS['optional'] and re.search(CELL_WORDS['optional'], t)):
+            or 'optional' in cells and cells['optional'].search(t)):
         return 'optional'
-    if re.match(r'(standard|std\b|s$|yes\b|✓|✔|●|included)', t) or CELL_WORDS['standard'] and re.match(CELL_WORDS['standard'], t):
+    if re.match(r'(standard|std\b|s$|yes\b|✓|✔|●|included)', t) or 'standard' in cells and cells['standard'].match(t):
         return 'standard'
     return 'value'
 
@@ -125,6 +150,11 @@ def cell_status(text):
 EXPAND_JS = r'''() => {
   const SECTION = /interior|seat|dimension|weight|capacit|package|spec|comfort|convenience|option|feature|price|msrp/i;
   let opened = 0;
+  const outside = b => b.closest('nav,header,footer,[role="navigation"],[role="dialog"],[aria-modal="true"]');
+  // A comparison's own "Expand all" control (automobiles.honda.com) opens sections without aria-expanded.
+  for (const b of document.querySelectorAll('button,[role="button"],a:not([href]),a[href="#"]')) {
+    if (/^\s*expand all\s*$/i.test(b.innerText || '') && !outside(b)) { b.click(); opened++; }
+  }
   for (const b of document.querySelectorAll('button[aria-expanded="false"],[role="button"][aria-expanded="false"]')) {
     const label = (b.innerText || b.getAttribute('aria-label') || '').trim();
     if (!label || label.length > 40 || !SECTION.test(label) || b.getAttribute('aria-haspopup')
@@ -136,11 +166,17 @@ EXPAND_JS = r'''() => {
 }'''
 
 # Consent banners stay in the agent's element list after closing and it keeps re-clicking them.
+# Consent words of other languages (config/locales.json) are written into the script, so it needs no arguments.
 DISMISS_JS = r'''() => {
   const BANNER = '[id*="cookie" i],[class*="cookie-banner" i],[id*="consent" i],[id*="onetrust" i],[class*="consent-banner" i]';
+  const extra = __CONSENT__.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const ACCEPT = new RegExp('^(close|reject all|decline|accept( all)?( cookies)?|i accept|agree|got it|ok'
+                            + (extra.length ? '|' + extra.join('|') : '') + ')$|close cookie', 'i');
+  // Banners without a known id or class: a consent button whose surrounding text mentions cookies.
+  const nearCookie = b => /cookie/i.test(((b.parentElement && b.parentElement.parentElement) || b).innerText || '');
   for (const b of document.querySelectorAll('button,[role="button"]')) {
     const label = (b.getAttribute('aria-label') || b.innerText || '').trim();
-    if (b.closest(BANNER) && /^(close|reject all|decline|accept( all)?( cookies)?|i accept|agree|got it|ok)$|close cookie/i.test(label)) {
+    if ((b.closest(BANNER) || nearCookie(b)) && ACCEPT.test(label)) {
       try { b.click(); } catch (e) {}
     }
   }
@@ -148,7 +184,7 @@ DISMISS_JS = r'''() => {
     if (el.closest('main,[role="main"]') || el === document.body) continue;
     el.style.setProperty('display', 'none', 'important');
   }
-}'''
+}'''.replace('__CONSENT__', json.dumps(words('consent'), ensure_ascii=False))
 
 
 async def prepare(page):
@@ -161,21 +197,18 @@ async def prepare(page):
         pass
 
 
-STATUS_LINE = re.compile(r'(' + extend(r'standard|std|not available|unavailable|available|optional|opt|included|n/?a|[-–—✓✔●○]',
-                                       [w for s in CELL_WORDS for w in words(s)]) + r')\*?', re.I)
-
-
-def text_grids(text):
+def text_grids(text, market='US'):
     """Comparison grids some sites draw with boxes instead of tables (e.g. kia.com specs-compare). In the page
     text each row is a label line followed by one status line per trim ("Standard", "Not Available", ...).
     Rows are kept only when at least three of them share the same number of trim columns."""
+    status_line = vocab(market).status_line
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     runs, i = [], 0
     while i < len(lines):
         k = 0
-        while i + 1 + k < len(lines) and STATUS_LINE.fullmatch(lines[i + 1 + k]):
+        while i + 1 + k < len(lines) and status_line.fullmatch(lines[i + 1 + k]):
             k += 1
-        if k >= 2 and not STATUS_LINE.fullmatch(lines[i]):
+        if k >= 2 and not status_line.fullmatch(lines[i]):
             runs.append((i, k))
             i += 1 + k
         else:
@@ -193,34 +226,29 @@ def text_grids(text):
     return [{'section': '', 'header': [], 'columns': columns, 'context': context, 'rows': rows, 'from_text': True}]
 
 
-def seat_grids(grids):
+def seat_grids(grids, market='US'):
     for grid in grids:
-        grid['rows'] = [r for r in grid['rows'] if is_seat_row(r['label'])]
+        grid['rows'] = [r for r in grid['rows'] if is_seat_row(r['label'], market)]
     return [g for g in grids if g['rows']]
 
 
-async def capture(page, kind='official'):
+async def capture(page, kind='official', market='US'):
     """Run CAPTURE_JS on a Playwright or browser-use page and return a source record."""
     await prepare(page)
     raw = await page.evaluate(CAPTURE_JS)
     data = json.loads(raw) if isinstance(raw, str) else raw
-    data['grids'] = seat_grids(data['grids']) or seat_grids(text_grids(data['text']))
+    data['grids'] = seat_grids(data['grids'], market) or seat_grids(text_grids(data['text'], market), market)
     data['kind'] = kind
     data['retrieved_at'] = datetime.now(timezone.utc).isoformat()
     return data
 
 
-# Year, price and powertrain lines. The additions match only non-ASCII text ("2026款", "¥439,800", "纯电"), so English
-# excerpts, and the extraction cache keys built from them, stay unchanged.
-KEEP_LINE = re.compile(extend(r'\b20\d\d\b|msrp|\$\d|curb weight|hybrid|electric|plug-in|20\d\d(?=[^\x00-\x7f])|[¥￥€£]\s?\d',
-                              [w for ws in words_by_code('powertrain').values() for w in ws]), re.I)
-
-
-def seat_text(text, limit=12000):
+def seat_text(text, limit=12000, market='US'):
     """Seat-related paragraphs of a page, with a line of context either side."""
+    v = vocab(market)
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     keep = set()
     for i, line in enumerate(lines):
-        if SEAT_TERMS.search(line) or KEEP_LINE.search(line):
+        if v.seat_terms.search(line) or v.keep_line.search(line):
             keep.update((i - 1, i, i + 1))
     return '\n'.join(lines[i] for i in sorted(keep) if 0 <= i < len(lines))[:limit]

@@ -136,12 +136,15 @@ class DiscoveryPriorityTests(unittest.IsolatedAsyncioTestCase):
             events.append('discover')
             self.assertEqual(c.run.tracker.max_calls, 5)
             c.sources['s2'] = {'text': 'new', 'grids': [], 'kind': 'official'}
-        async def tables(c, selected=None):
+        async def tables(c, selected=None, official=True):
+            if not official:
+                return  # the third-party gap-fill pass after the official text
             events.append('extract')
             self.assertEqual(selected, {'s2'})
             self.assertEqual(c.run.tracker.max_calls, 8)
         with patch.object(Collector, 'load_existing', load), patch.object(Collector, 'find_official_pages', discover), \
              patch.object(Collector, 'read_tables', tables), patch.object(Collector, 'read_official_text', AsyncMock()), \
+             patch.object(Collector, 'web_search', AsyncMock(return_value='')), \
              patch.object(Collector, 'publish'), patch.object(Run, 'save', AsyncMock()):
             await collect(1, dict(REQUEST, max_model_calls=8))
         self.assertEqual(events, ['discover', 'extract'])
@@ -168,7 +171,8 @@ class DiscoveryPriorityTests(unittest.IsolatedAsyncioTestCase):
              patch.object(Collector, 'publish'), patch.object(Run, 'save', AsyncMock()):
             await collect(1, dict(REQUEST, reuse_run_id=4))
         discover.assert_not_called()
-        tables.assert_awaited_once_with(None)
+        # Official pages are re-read once; the second call is the other-sites pass.
+        self.assertEqual([(c.args, c.kwargs) for c in tables.await_args_list], [((None,), {}), ((), {'official': False})])
 
     async def test_gap_fill_searches_saved_trims_without_browsing(self):
         async def load(c):
@@ -213,16 +217,16 @@ class EfficiencyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WebSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
-    async def test_search_leaves_one_call_to_read_results(self):
+    async def test_pages_are_looked_up_only_with_a_call_left_to_read_them(self):
         c = collector()
         c.add_config('LE', 'FWD', 'ICE')
         c.request = dict(REQUEST, web_search=True)
         c.run.tracker = TokenUsageTracker(max_calls=6)
-        c.run.tracker.model_calls = 3
+        c.run.tracker.model_calls = 5
         with patch('services.agent.web_search.find_pages', AsyncMock(return_value=[])) as find, patch.object(Run, 'save', AsyncMock()):
             await c.web_search()
-        self.assertEqual(find.call_args.kwargs['max_queries'], 2)
-        c.run.tracker.model_calls = 5
+        find.assert_called_once_with(c.run.vehicle, 'US')
+        c.run.tracker.model_calls = 6
         with patch('services.agent.web_search.find_pages', AsyncMock()) as find, patch.object(Run, 'save', AsyncMock()):
             note = await c.web_search()
         find.assert_not_called()
@@ -327,11 +331,14 @@ class SearchFirstTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_trims_from_search_still_need_the_official_selectors(self):
         c = collector()
-        c.request = dict(REQUEST, max_steps=10)
+        c.request = dict(REQUEST, max_steps=10, browser_step_limit=6)
+        c.configs.update({k: {'year': 2026, 'trim': k, 'configuration': '', 'label': k, 'pt': ''} for k in ('LE', 'SE', 'XLE')})
+        c.evidence.update({k: {} for k in c.configs})
         with patch.object(Collector, 'search_official_pages', AsyncMock(return_value=2)), \
              patch('services.agent.browsing.run_agent', AsyncMock(return_value=('done', True))) as browser, patch.object(Run, 'phase', AsyncMock()):
             await c.find_official_pages()
         browser.assert_awaited_once()
+        self.assertEqual(browser.call_args.args[3], 10)  # trims found by search alone don't cap the steps (run 266 stopped at 9/10)
 
     async def test_browsing_cut_short_by_budget_is_retried(self):
         c = collector()
@@ -415,7 +422,7 @@ class TrimIdentityTests(unittest.TestCase):
         key = c.add_config('Platinum', 'All-Wheel Drive', 'FHEV')
         self.assertEqual(list(c.configs), [key])
         self.assertEqual(c.configs[key]['trim'], 'Platinum AWD')
-        self.assertEqual(c.evidence[key]['dr_heat'], [{'value': 'YES'}])
+        self.assertEqual(c.evidence[key]['dr_heat'], [{'value': 'YES', 'trim_level': True}])
 
     def test_drive_only_name_is_the_known_powertrain_variant(self):
         c = collector()
@@ -459,3 +466,24 @@ class LineupFactTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('fr_heat', c.evidence[lx])
         await self.apply(c, ['all'], 'msrp', 'official')
         self.assertNotIn('msrp', c.evidence[sx])
+
+
+class DrivetrainPriceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_price_naming_only_the_trim_is_not_copied_to_each_drivetrain(self):
+        # Run 266: "XLE $34,900" (the FWD price) landed on XLE AWD too, whose price is $36,425.
+        from schemas.evidence import Fact
+        c = collector()
+        c.sources['s1']['text'] = c.sources['s1']['excerpt'] = 'XLE $34,900. XLE All-Wheel Drive $36,425.'
+        bare = c.add_config('XLE', '', 'FHEV')
+        facts = [Fact(field='msrp', value='34900', availability='standard', trims=['XLE'], source_id='s1', quote='XLE $34,900')]
+        with patch('services.agent.seat_pipeline.extract_facts', AsyncMock(return_value=facts)):
+            await c.apply_facts({'s1': c.sources['s1']}, ['msrp'])
+        awd = c.add_config('XLE', 'All-Wheel Drive', 'FHEV')  # takes over the bare entry's price
+        self.assertEqual(c.settle(awd, False)['msrp'], 34900)  # one drivetrain known: the trim's price is its price
+        fwd = c.add_config('XLE', 'Front-Wheel Drive', 'FHEV')
+        facts = [Fact(field='msrp', value='36425', availability='standard', trims=['XLE AWD'], source_id='s1',
+                      quote='XLE All-Wheel Drive $36,425')]
+        with patch('services.agent.seat_pipeline.extract_facts', AsyncMock(return_value=facts)):
+            await c.apply_facts({'s1': c.sources['s1']}, ['msrp'])
+        self.assertEqual(c.settle(awd, False)['msrp'], 36425)
+        self.assertIsNone(c.settle(fwd, False)['msrp'])  # never priced by its own drivetrain

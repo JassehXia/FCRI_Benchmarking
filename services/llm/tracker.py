@@ -8,6 +8,9 @@ MODEL_PRICING = {
     'gemini-3-flash': (0.075, 0.30),
     'gemini-2.5-flash': (0.075, 0.30),
     'gemini-1.5-flash': (0.075, 0.30),
+    'nova-pro': (0.80, 3.20),
+    'claude-haiku-4-5': (1.00, 5.00),
+    'claude-sonnet-4-5': (3.00, 15.00),
     'claude-sonnet-5': (3.00, 15.00),
     'claude-3-5-sonnet': (3.00, 15.00),
     'claude-3-7-sonnet': (3.00, 15.00),
@@ -68,31 +71,6 @@ class TokenUsageTracker:
         entry['completion_tokens'] += completion_tokens
         entry['total_tokens'] += (prompt_tokens + completion_tokens)
         entry['cost_usd'] = round(entry['cost_usd'] + call_cost, 4)
-
-    def record_browser_usage(self, usage: Any):
-        if not usage:
-            return
-        if hasattr(usage, 'model_dump'):
-            u = usage.model_dump()
-        elif isinstance(usage, dict):
-            u = usage
-        else:
-            return
-
-        by_model = u.get('by_model') or {}
-        if by_model:
-            for m_key, m_info in by_model.items():
-                if isinstance(m_info, dict):
-                    p_tok = m_info.get('prompt_tokens', 0)
-                    c_tok = m_info.get('completion_tokens', 0)
-                    m_cost = m_info.get('cost')
-                    m_name = m_info.get('model', m_key)
-                    self.record_call(m_name, p_tok, c_tok, cost=m_cost)
-        else:
-            p_tok = u.get('total_prompt_tokens', 0)
-            c_tok = u.get('total_completion_tokens', 0)
-            tot_cost = u.get('total_cost')
-            self.record_call('browser_agent', p_tok, c_tok, cost=tot_cost)
 
     def summary(self) -> Dict[str, Any]:
         return {

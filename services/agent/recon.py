@@ -20,15 +20,11 @@ import httpx
 from pydantic import BaseModel, Field
 
 from services.agent import browsing, web_search
+from services.interpretation.locales import MARKETS
 from services.scraping.page_capture import seat_grids, text_grids, seat_text
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
-
-EDITORIAL_DOMAINS = {
-    'caranddriver.com', 'motortrend.com', 'kbb.com', 'edmunds.com',
-    'cars.com', 'autoblog.com', 'jdpower.com', 'truecar.com', 'nadaguides.com'
-}
 
 NEWSROOM_REGEX = re.compile(r'^(media\.|press\.|newsroom\.|pressroom\.)|(news\.com|press\.com)$', re.I)
 ORDER_GUIDE_REGEX = re.compile(r'order[-_]?guide|ordering[-_]?guide|fleet[-_]?guide', re.I)
@@ -37,7 +33,6 @@ MANUAL_REGEX = re.compile(r'manual|handbook|guide-owner', re.I)
 # for specs: its first pages are contents and safety text.
 OWNERS_MANUAL_PDF = re.compile(r'owner|/om\w*\d', re.I)
 PRESS_PATH_REGEX = re.compile(r'press|media|release|news|technical[-_]?specs?', re.I)
-DEALER_SUBSTRING_REGEX = re.compile(r'ford|toyota|honda|chevrolet|chevy|nissan|hyundai|kia|jeep|chrysler|dodge|ram|subaru|bmw|audi|lexus', re.I)
 SPEC_KEYWORDS_REGEX = re.compile(
     r'specifications?|features[-_]?specs?|technical[-_]?specs?|dimensions|trim[-_]?walk|ordering[-_]?guide|features-and-specs|features-specs',
     re.I
@@ -75,7 +70,7 @@ class MultiSourcePlan(BaseModel):
     by_category: Dict[str, List[str]] = Field(default_factory=dict)
 
 
-def classify_source(url: str, brand: str, official_domains: List[str]) -> Tuple[SourceCategory, bool]:
+def classify_source(url: str, brand: str, official_domains: List[str], market: str = 'US') -> Tuple[SourceCategory, bool]:
     """Brand-agnostic categorization of a URL into one of the 5 pillars."""
     parsed = urlparse(url)
     domain = parsed.netloc.lower()
@@ -108,7 +103,7 @@ def classify_source(url: str, brand: str, official_domains: List[str]) -> Tuple[
         return SourceCategory.CONSUMER_SPEC, True
 
     # Editorial spec portals
-    for ed in EDITORIAL_DOMAINS:
+    for ed in MARKETS[market].get('review_sites', []):
         if domain == ed or domain.endswith('.' + ed):
             return SourceCategory.BENCHMARK_EDITORIAL, False
 
@@ -141,7 +136,8 @@ async def build_multi_source_plan(
     year: int,
     official_domains: List[str],
     consumer_url: Optional[str] = None,
-    max_search_urls: int = 10
+    max_search_urls: int = 10,
+    market: str = 'US'
 ) -> MultiSourcePlan:
     """Discovers and organizes candidate sources across pillars brand-agnostically."""
     plan = MultiSourcePlan(
@@ -152,24 +148,13 @@ async def build_multi_source_plan(
     )
 
     primary_domain = official_domains[0] if official_domains else f"{brand.lower()}.com"
+    review_sites = MARKETS[market].get('review_sites', [])
 
-    # Brand-agnostic search prompts targeting multi-pillar coverage
-    prompts = [
-        # Pillar 1 & 2 & 3: Official consumer, press kit / media release, and order guides
-        f"Find official vehicle specifications and order guide documents for {year} {brand} {model}: "
-        f"1. Official manufacturer website ({primary_domain}) features or specifications matrix, "
-        f"2. Official media newsroom ({primary_domain} newsroom, {brand.lower()}news.com, press.{brand.lower()}.com) technical specifications or press kit guide, "
-        f"3. Official order guide or ordering guide PDF, "
-        f"4. The official owner's manual PDF (the full owner's manual, not the navigation or multimedia manual). "
-        f"Do NOT cite regional or local auto dealerships. Only return official manufacturer sources ({primary_domain}) and national media.",
-        # Pillar 4: Benchmark editorial databases (focus on bot-friendly databases)
-        f"Find detailed trim-by-trim specifications, standard features, and seating dimensions for {year} {brand} {model} "
-        f"on caranddriver.com or motortrend.com or kbb.com."
-    ]
-
-    # Gather search results via Gemini search grounding
+    # Official spec/feature pages and the market's review-site pages, from their sitemaps (no search engine)
+    scope = f"{year} {brand} {model}"
     gathered = await asyncio.gather(
-        *(asyncio.to_thread(web_search.cited_urls, p, limit=8) for p in prompts),
+        asyncio.to_thread(web_search.spec_pages, scope, tuple(official_domains or [primary_domain]), market, 8),
+        asyncio.to_thread(web_search.spec_pages, scope, tuple(review_sites), market, 8, False),
         return_exceptions=True
     )
 
@@ -208,7 +193,7 @@ async def build_multi_source_plan(
             if not resolved or isinstance(resolved, Exception):
                 continue
             final_url, content_type, status_code, is_pdf = resolved
-            cat, is_official = classify_source(final_url, brand, official_domains)
+            cat, is_official = classify_source(final_url, brand, official_domains, market)
 
             # Skip untrusted third-party dealers/blogs
             if cat == SourceCategory.OTHER:
@@ -303,13 +288,14 @@ async def ingest_pdf(url: str, pages, kind: str = 'official') -> bool:
             full_text = '\n'.join(extracted)
             if len(full_text) < 100:
                 return False
+            url = str(r.url)  # the address after redirects (search links), which decides whether it is official
 
             title = url.split('/')[-1].replace('-', ' ').replace('_', ' ').removesuffix('.pdf')
             source = {
                 'title': title,
                 'url': url,
                 'text': full_text[:60000],
-                'grids': seat_grids(text_grids(full_text)),
+                'grids': seat_grids(text_grids(full_text, pages.market), pages.market),
                 'selects': [],
                 'kind': kind,
                 'retrieved_at': datetime.now(timezone.utc).isoformat()

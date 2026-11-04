@@ -1,63 +1,47 @@
 import unittest
 from unittest.mock import patch, MagicMock
-from types import SimpleNamespace
-import httpx
-from openai import BadRequestError
 from pydantic import ValidationError
 from schemas.evidence import Facts
 from services.llm.client import extract, browser_llm
 
 
-def error(message):
-    return BadRequestError(message, response=httpx.Response(400, request=httpx.Request('POST', 'https://gateway.example/chat/completions')), body=None)
+def reply(text, stop='end_turn'):
+    return {'output': {'message': {'content': [{'text': text}]}}, 'stopReason': stop,
+            'usage': {'inputTokens': 10, 'outputTokens': 5}}
 
 
-def response(content, reason='stop'):
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason=reason)])
-
-
-class GatewayTests(unittest.TestCase):
-    def run_extract(self, outputs):
+class BedrockTests(unittest.TestCase):
+    def run_extract(self, response, **env):
         client = MagicMock()
-        client.chat.completions.create.side_effect = outputs
-        return client
+        client.converse.return_value = response
+        with patch('services.llm.client.bedrock', return_value=client), patch.dict('os.environ', env):
+            return extract('test', Facts), client
 
-    @patch('services.llm.client.settings', return_value={'api_key':'test', 'base_url':'https://gateway.example'})
-    def test_tool_choice_fallback(self, _):
-        client = self.run_extract([error('tool_choice: type tool and any are not supported for this model'), response('{"facts": []}')])
-        with patch('services.llm.client.OpenAI', return_value=client), patch.dict('os.environ', {'LLM_EXTRACTION_MODEL':'schema-model'}):
-            result = extract('test', Facts)
+    def test_schema_goes_in_the_prompt_and_json_is_validated(self):
+        result, client = self.run_extract(reply('{"facts": []}'), LLM_EXTRACTION_MODEL='m')
         self.assertEqual(result.facts, [])
-        calls = client.chat.completions.create.call_args_list
-        self.assertIn('response_format', calls[0].kwargs)
-        self.assertNotIn('response_format', calls[1].kwargs)
-        self.assertEqual(calls[0].kwargs['model'], calls[1].kwargs['model'])
+        request = client.converse.call_args.kwargs
+        self.assertEqual(request['modelId'], 'm')
+        self.assertIn('JSON schema', request['messages'][0]['content'][-1]['text'])
 
-    @patch('services.llm.client.settings', return_value={'api_key':'test'})
-    def test_unrelated_error_not_retried(self, _):
-        client = self.run_extract([error('invalid model')])
-        with patch('services.llm.client.OpenAI', return_value=client), self.assertRaises(BadRequestError):
-            extract('test', Facts)
-        self.assertEqual(client.chat.completions.create.call_count, 1)
+    def test_invalid_json_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.run_extract(reply('Not JSON'))
 
-    @patch('services.llm.client.settings', return_value={'api_key':'test'})
-    def test_invalid_json_rejected(self, _):
-        client = self.run_extract([error('tool_choice not supported'), response('Not JSON')])
-        with patch('services.llm.client.OpenAI', return_value=client), self.assertRaises(ValidationError):
-            extract('test', Facts)
+    def test_truncated_output_rejected(self):
+        with self.assertRaises(ValueError):
+            self.run_extract(reply('{}', 'max_tokens'))
 
-    @patch('services.llm.client.settings', return_value={'api_key':'test'})
-    def test_truncated_output_rejected(self, _):
-        client = self.run_extract([response('{}', 'length')])
-        with patch('services.llm.client.OpenAI', return_value=client), self.assertRaises(ValueError):
-            extract('test', Facts)
+    def test_every_call_counts_against_the_ceiling(self):
+        with patch('services.llm.tracker.reserve_call') as reserve:
+            self.run_extract(reply('{"facts": []}'))
+        reserve.assert_called_once()
 
-    @patch('services.llm.client.settings', return_value={'api_key':'test'})
-    def test_browser_claude_uses_prompt_schema(self, _):
-        with patch.dict('os.environ', {'LLM_BROWSER_MODEL':'claude-opus-5.5', 'LLM_BROWSER_OUTPUT_MODE':'prompt'}):
-            client = browser_llm()
-        self.assertTrue(client.dont_force_structured_output)
-        self.assertTrue(client.add_schema_to_system_prompt)
+    def test_browser_model_is_claude_on_bedrock(self):
+        with patch.dict('os.environ', {'LLM_BROWSER_MODEL': 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'AWS_REGION': 'us-west-2'}):
+            llm = browser_llm()
+        self.assertEqual((llm.model, llm.aws_region), ('us.anthropic.claude-haiku-4-5-20251001-v1:0', 'us-west-2'))
+
 
 class JsonEnvelopeTests(unittest.TestCase):
     def test_single_fence_is_validated(self):
@@ -89,3 +73,50 @@ class TokenUsageTrackerTests(unittest.TestCase):
         self.assertIn('gemini-3-flash-preview', summary['by_model'])
         set_tracker(None)
 
+
+
+class BrowserAdapterTests(unittest.TestCase):
+    def test_nested_schema_is_sent_whole_and_text_json_becomes_the_tool_call(self):
+        from typing import List
+        from pydantic import BaseModel
+        from services.browser.browser_llm import BedrockBrowserLLM, inline_refs
+
+        class Click(BaseModel):
+            index: int
+
+        class Out(BaseModel):
+            action: List[Click]
+
+        llm = BedrockBrowserLLM(model='m', aws_region='us-east-1')
+        schema = llm._format_tools_for_request(Out)[0]['toolSpec']['inputSchema']['json']
+        self.assertEqual(schema['properties']['action']['items']['properties']['index']['type'], 'integer')
+        self.assertNotIn('$defs', schema)
+        self.assertEqual(inline_refs({'a': {'$ref': '#/$defs/X'}, '$defs': {'X': {'type': 'string'}}}), {'a': {'type': 'string'}})
+
+        inner = MagicMock()
+        raw = inner.converse
+        raw.return_value = {'output': {'message': {'content': [{'text': 'Sure:\n```json\n{"action": []}\n```'}]}}}
+        with patch('browser_use.llm.aws.chat_bedrock.ChatAWSBedrock._get_client', return_value=inner):
+            client = llm._get_client()
+        response = client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
+        self.assertEqual(raw.call_args.kwargs['toolConfig']['toolChoice'], {'tool': {'name': 'extract_out'}})
+        self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'action': []})
+
+    def test_a_model_that_rejects_forced_tools_is_asked_again_without_forcing(self):
+        from botocore.exceptions import ClientError
+        from pydantic import BaseModel
+        from services.browser.browser_llm import BedrockBrowserLLM
+
+        class Out(BaseModel):
+            done: bool
+
+        llm = BedrockBrowserLLM(model='m', aws_region='us-east-1')
+        inner = MagicMock()
+        raw = inner.converse
+        rejected = ClientError({'Error': {'Code': 'ValidationException', 'Message': "This model doesn't support the toolConfig.toolChoice.tool field."}}, 'Converse')
+        raw.side_effect = [rejected, {'output': {'message': {'content': [{'text': '{"done": true}'}]}}}]
+        with patch('browser_use.llm.aws.chat_bedrock.ChatAWSBedrock._get_client', return_value=inner):
+            client = llm._get_client()
+        response = client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
+        self.assertNotIn('toolChoice', raw.call_args.kwargs['toolConfig'])
+        self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'done': True})

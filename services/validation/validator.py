@@ -1,9 +1,10 @@
 """Deterministic URL and quote checks used before any LLM answer is accepted."""
 import ipaddress
 import re
+from functools import lru_cache
 from urllib.parse import urlparse
 
-from services.interpretation.locales import MULTIPLIERS
+from services.interpretation.locales import MARKETS, MULTIPLIERS, market_languages, words_by_code
 from services.interpretation.seat_fields import ADJUSTMENT_CODES, CLOSED, COUNTS, NA, NUMERIC
 
 
@@ -29,24 +30,42 @@ def contains_quote(quote, text):
     return bool(quote.strip()) and ' '.join(quote.split()).casefold() in ' '.join(text.split()).casefold()
 
 
-NUMBER = re.compile(r'(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(' + '|'.join(map(re.escape, MULTIPLIERS)) + ')?'
-                    if MULTIPLIERS else r'(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)()')
+UNITS = '(' + '|'.join(map(re.escape, MULTIPLIERS)) + ')?' if MULTIPLIERS else '()'
+# Thousands groups and decimals per market convention: "45,990.50" (US, CN, JP) or "45.990,50" / "45 990,50" (DE).
+NUMBER = {'.': re.compile(r'(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*' + UNITS),
+          ',': re.compile(r'(\d{1,3}(?:[.\s  ]\d{3})+(?:,\d+)?|\d+(?:,\d+)?)\s*' + UNITS)}
 
 
-def numbers(text):
-    """Numbers stated in a text, with unit words applied: "¥439,800" -> 439800, "43.98万" -> 439800."""
-    return [round(float(m.group(1).replace(',', '')) * MULTIPLIERS.get(m.group(2), 1), 2) for m in NUMBER.finditer(str(text))]
+@lru_cache(maxsize=None)
+def field_words(market='US'):
+    """field suffix (heat, avs, lumbar, ...) -> words in English and the market's own languages."""
+    return words_by_code('field_words', ['en', *market_languages(market)])
 
 
-def valid_value(field, value, quote):
+def numbers(text, market='US'):
+    """Numbers stated in a text, with unit words applied: "¥439,800" -> 439800, "43.98万" -> 439800,
+    and in a decimal-comma market "45.990 €" -> 45990."""
+    decimal = MARKETS.get(market, {}).get('decimal', '.')
+    found = []
+    for m in NUMBER[decimal].finditer(str(text)):
+        digits = m.group(1).replace(',', '') if decimal == '.' else re.sub(r'[.\s  ]', '', m.group(1)).replace(',', '.')
+        found.append(round(float(digits) * MULTIPLIERS.get(m.group(2), 1), 2))
+    return found
+
+
+def valid_value(field, value, quote, market='US'):
     """A value is kept only if it is well-formed for its field and, for numbers, stated in its quote
-    (an MSRP of 60400 read from "604km range" is rejected)."""
+    (an MSRP of 60400 read from "604km range" is rejected). Equipment with a distinctive word needs that word in
+    the quote, in any configured language (ventilation read from a lumbar-support row is rejected)."""
     value = str(value).strip()
     if value.upper() == NA:
         return True
+    needed = field_words(market).get(field.split('_', 1)[-1])
+    if needed and not any(w.casefold() in quote.casefold() for w in needed):
+        return False
     if field in NUMERIC:
-        stated = numbers(value)
-        return bool(stated) and stated[0] in numbers(quote)
+        stated = numbers(value, market)
+        return bool(stated) and stated[0] in numbers(quote, market)
     if field in CLOSED:
         return value.upper() in ADJUSTMENT_CODES
     if field in COUNTS:

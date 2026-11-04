@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import os
-import base64
 import logging
 from typing import TYPE_CHECKING, Optional, Union
 from PIL import Image
@@ -14,13 +13,6 @@ from schemas.vision import FeatureVisualInspection
 
 logger = logging.getLogger(__name__)
 
-
-def get_gemini_client():
-    from google import genai
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY is not configured in .env")
-    return genai.Client(api_key=api_key)
 
 DEFAULT_INTERIOR_CLASSES = [
     "car seat adjustment switch",
@@ -160,7 +152,7 @@ def inspect_crop_with_gemini(
 ) -> FeatureVisualInspection:
     """
     Stage 2 Fine-Grained Multimodal Inspection: Feeds the lossless cropped patch
-    to Gemini 2.5 Flash with a targeted micro-prompt to deduce the exact spec code.
+    to the vision model (Bedrock) with a targeted micro-prompt to deduce the exact spec code.
     """
     if isinstance(crop_image, bytes):
         pil_crop = Image.open(io.BytesIO(crop_image)).convert("RGB")
@@ -173,62 +165,16 @@ def inspect_crop_with_gemini(
         f"Determine its spec code, confidence, and reasoning."
     )
 
-    client = get_gemini_client()
-    system_instruction = (
+    from services.llm.client import VISION_MODEL, extract
+    buffered = io.BytesIO()
+    pil_crop.save(buffered, format="JPEG")
+    return extract(
         "You are an expert automotive interior seating benchmarking engineer for Honda FCRI. "
         "Analyze the provided high-resolution crop of the vehicle interior component. "
-        "Examine the physical buttons, switch shapes, symbols, and mechanisms carefully to answer the question."
+        "Examine the physical buttons, switch shapes, symbols, and mechanisms carefully to answer the question.\n\n" + prompt,
+        FeatureVisualInspection, model=os.getenv("LLM_VISION_MODEL", VISION_MODEL),
+        content=[{"image": {"format": "jpeg", "source": {"bytes": buffered.getvalue()}}}],
     )
-
-    provider = os.getenv("LLM_PROVIDER", "litellm").lower().strip()
-    if provider == "litellm":
-        try:
-            from openai import OpenAI
-            base_url = os.getenv("LITELLM_BASE_URL", "https://litellm.cloud.osu.edu/v1")
-            api_key = os.getenv("LITE_LLM_API_KEY", "").strip()
-            model = os.getenv("LITELLM_MODEL", "gpt-4.1-mini-2025-04-14")
-            buffered = io.BytesIO()
-            pil_crop.save(buffered, format="JPEG")
-            img_b64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
-
-            client = OpenAI(base_url=base_url, api_key=api_key)
-            res = client.beta.chat.completions.parse(
-                model=model,
-                messages=[
-                    {"role": "system", "content": system_instruction},
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": prompt},
-                            {
-                                "type": "image_url",
-                                "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"},
-                            },
-                        ],
-                    },
-                ],
-                response_format=FeatureVisualInspection,
-                temperature=0.0,
-            )
-            if res.choices[0].message.parsed:
-                return res.choices[0].message.parsed
-        except Exception as e:
-            logger.warning(f"LiteLLM vision crop inspection notice: {e}. Falling back to Gemini...")
-
-    client = get_gemini_client()
-    vision_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
-    response = client.models.generate_content(
-        model=vision_model,
-        contents=[pil_crop, prompt],
-        config={
-            "response_mime_type": "application/json",
-            "response_schema": FeatureVisualInspection,
-            "system_instruction": system_instruction,
-            "temperature": 0.0,
-        },
-    )
-
-    return response.parsed
 
 
 def verify_cabin_seating_controls(

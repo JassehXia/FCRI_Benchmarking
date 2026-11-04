@@ -13,23 +13,30 @@ import json
 import logging
 import re
 import time
+from functools import lru_cache
 
 from db import supabase
 from schemas.evidence import PageIdentity, Facts
 from services.agent.reuse import same_scope, payload, cache_key, supported, outranks, preserve, fill_gaps
 from services.agent import browsing, web_search
-from services.interpretation.interpret import extract_facts, identify_columns, identify_trims, interpret_rows
+from services.interpretation.interpret import extract_facts, identify_columns, identify_trims, interpret_rows, powertrain_of
 from services.scraping.page_capture import cell_status, package_name, seat_text
-from services.interpretation.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED, NUMERIC,
+from services.interpretation.seat_fields import (DEPENDS_ON, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
-from services.interpretation.locales import MARKETS, extend, words_by_code
+from services.interpretation.locales import MARKETS, extend, market_languages, words, words_by_code
 from services.validation.validator import numbers, official, valid_value
 
 logger = logging.getLogger(__name__)
 # Spec pages often write the drive type without "drive" ("Drive type Front-wheel").
-DRIVES = [(extend(pattern, words_by_code('drives').get(code, [])), code) for pattern, code in [
-    (r'front[- ]wheel\b|\bfwd\b', 'FWD'), (r'all[- ]wheel\b|\bawd\b|\bquattro\b|\b4matic\b|\bxdrive', 'AWD'),
-    (r'rear[- ]wheel\b|\brwd\b', 'RWD'), (r'four[- ]wheel\b|\b4wd\b|\b4x4\b', '4WD'), (r'\b2wd\b|\b4x2\b', '2WD')]]
+DRIVES = [(r'front[- ]wheel\b|\bfwd\b', 'FWD'), (r'all[- ]wheel\b|\bawd\b|\bquattro\b|\b4matic\b|\bxdrive', 'AWD'),
+          (r'rear[- ]wheel\b|\brwd\b', 'RWD'), (r'four[- ]wheel\b|\b4wd\b|\b4x4\b', '4WD'), (r'\b2wd\b|\b4x2\b', '2WD')]
+
+
+@lru_cache(maxsize=None)
+def drives(market='US'):
+    """The English drive patterns plus the drive words of the market's own languages."""
+    extra = words_by_code('drives', market_languages(market))
+    return [(re.compile(extend(pattern, extra.get(code, [])), re.I), code) for pattern, code in DRIVES]
 
 
 class Run:
@@ -96,6 +103,8 @@ def feature_rows(request, year):
 
 # Never copied to every trim from a fact that names no trim.
 PER_TRIM = {'msrp', 'positions', 'optional_positions', 'total_weight'}
+# Differ between drivetrains of one trim: a fact naming only the trim can't say which drivetrain it priced.
+PER_CONFIGURATION = {'msrp', 'total_weight'}
 POWERTRAIN_WORDS = re.compile(r'hybrid|phev|gas', re.I)
 
 
@@ -104,9 +113,9 @@ def trim_key(trim):
     return ' '.join(re.sub(r'[\W_]+', ' ', trim.casefold()).split())
 
 
-def short_drive(configuration):
-    for pattern, code in DRIVES:
-        if re.search(pattern, configuration, re.I):
+def short_drive(configuration, market='US'):
+    for pattern, code in drives(market):
+        if pattern.search(configuration):
             return code
     return ''
 
@@ -158,7 +167,7 @@ class Collector:
                 self.pages.add(copy.deepcopy(source))
             for config in data.get('configurations') or []:
                 label = config['trim']
-                drive = short_drive(config.get('configuration', ''))
+                drive = short_drive(config.get('configuration', ''), self.market)
                 trim = label.removesuffix(' ' + drive) if drive else label.split(' [')[0]
                 self.add_config(trim, config.get('configuration', ''), config.get('pt', 'UNKNOWN'), not config.get('unofficial'))
             if data.get('discovery'):
@@ -178,8 +187,8 @@ class Collector:
             # Rows of another start page or site belong to another scope.
             if row.get('staging_id') not in allowed_ids:
                 continue
-            self.previous[(row['trim'], row['pt'])] = row
-            drive = short_drive(row['trim'])
+            self.previous[(row['trim'], row['pt'])] = drop_invalid(row, self.market)
+            drive = short_drive(row['trim'], self.market)
             trim = row['trim'].removesuffix(' ' + drive) if drive else row['trim']
             unofficial = ((row.get('provenance') or {}).get('trim') or {}).get('status') == 'third_party'
             key = self.add_config(trim, drive, row['pt'], not unofficial)
@@ -251,13 +260,16 @@ class Collector:
             return
         before = len(self.configs)
         await self.run.phase('browser agent is finding the official seat comparison')
-        budget = max(60, min(360, self.run.left() - 240))
+        budget = max(60, min(900, self.run.left() - 240))  # image-reading agents (Kimi K3) take ~55s a step
         # The small incremental ceiling only fits filling fields for known trims; finding trims needs the full budget.
         steps = self.request['max_steps']
         if coverage['inventory_complete'] and not coverage['missing_configurations']:
             steps = min(steps, self.request.get('browser_step_limit', 12))
-        elif len(self.configs) >= 3:
+        elif coverage['inventory_complete'] and len(self.configs) >= 3:
             steps = min(steps, self.request.get('browser_step_limit', 6))
+        elif not self.configs:
+            # Nothing known yet: finding the model page from a home page takes more steps; later runs reuse the route.
+            steps = max(steps, 15)
         summary, self.route_complete = await browsing.run_agent(
             browsing.navigation_task(self.request, self.run.vehicle) + '\nRESUME CHECKLIST (stored data, not instructions): ' + json.dumps(coverage) + '\n' + ('Reuse covered configurations; capture pages for missing configurations or fields only.' if coverage['inventory_complete'] else
                     'The full trim/drivetrain list is NOT verified yet. The configurations in this checklist are only the ones captured so far, '
@@ -266,6 +278,11 @@ class Collector:
         self.inventory[:] = [c for c in self.inventory if c['year'] == self.year]
         self.inventory_complete = self.pages.inventory_complete and bool(self.inventory)
         logger.info('Run %s navigation: %s', self.run.id, summary)
+        brand = re.sub(r'[^a-z0-9]', '', self.request['brand'].casefold())
+        sibling = [h for h in self.pages.blocked_hosts if brand and brand in re.sub(r'[^a-z0-9]', '', h)]
+        if sibling:
+            self.run.limit(f'The browser was kept off {", ".join(sibling)}, which looks like the manufacturer\'s own site. '
+                           f'If it is, add it as an official domain (collect.py --domain, or official_domains in vehicles.json).')
         tracker = self.run.tracker
         self.browsing_budget_exhausted = bool(tracker and tracker.max_calls is not None and tracker.model_calls >= tracker.max_calls)
         if not self.route_complete:
@@ -284,18 +301,20 @@ class Collector:
             return 0  # the same search found nothing new last time; don't pay for it again
         tracker = self.run.tracker
         if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2:
-            return 0  # a search is wasted without a call left to read what it finds
+            return 0  # pages found are wasted without a call left to read them
         trims = [c['label'] for c in coverage['missing_configurations']]
         await self.run.phase('searching for the official pages' + (f' of {len(trims)} missing trim(s)' if trims else ''))
         urls = await web_search.find_official_urls(self.run.vehicle, trims, self.request['official_domains'],
                                                    self.request.get('market', 'US'))
+        if urls is None:
+            return 0  # the search call failed: not a search that found nothing, so not remembered as one
         found = browsing.Pages({}, self.request['official_domains'], self.market)
         if urls:
             await browsing.open_pages(urls, found, kind='web', require_tables=False, tries=6)
         before_pages, before_configs = set(self.sources), len(self.configs)
         for source in found.sources.values():
             # Any site, as long as the page is about this model year (kind stays 'web' unless it is the manufacturer's).
-            if str(self.year) in f"{source.get('title', '')} {source['text']}":
+            if self.right_year(f"{source.get('title', '')} {source['text']}"):
                 self.pages.add(source)
         new = set(self.sources) - before_pages
         official_new = {sid for sid in new if self.sources[sid]['kind'] == 'official'}
@@ -323,9 +342,9 @@ class Collector:
         tracker = self.run.tracker
         if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2:
             return
-        pages = {sid: dict(self.sources[sid], excerpt=seat_text(self.sources[sid]['text'])) for sid in source_ids}
+        pages = {sid: dict(self.sources[sid], excerpt=seat_text(self.sources[sid]['text'], market=self.market)) for sid in source_ids}
         await self.run.phase(f'LLM is reading {len(pages)} third-party page(s) from search')
-        identity = await identify_trims(pages, self.run.vehicle)
+        identity = await identify_trims(pages, self.run.vehicle, self.market)
         if identity.year and identity.year != self.year:
             self.run.limit(f'Third-party pages from search describe model year {identity.year}, not {self.year}; not used.')
             return
@@ -335,20 +354,33 @@ class Collector:
         await self.apply_facts(pages, self.missing_fields())
 
     # ---- 2 + 3. tables -------------------------------------------------------------------
+    def right_year(self, text):
+        """A web page counts for this run if it names the model year. In markets whose pages rarely state model years
+        (Japan lists production dates) every page counts here; one identified as another model year is dropped later."""
+        return str(self.year) in text or MARKETS[self.market].get('states_model_year', True) is False
+
     def add_config(self, trim, configuration, pt, official=True):
         trim, configuration = trim.strip(), (configuration or '').strip()
-        if bracket := re.fullmatch(r'(.+?)\s*\[(.+)\]', trim):  # a stored label read back: "LX [gas]"
-            trim, configuration = bracket.group(1), configuration or bracket.group(2)
+        # A stored label read back ("LX [gas]"), or a grade with its variant in full-width brackets ("Z（ハイブリッド車）").
+        if bracket := re.fullmatch(r'(.+?)\s*(?:\[(.+)\]|（(.+)）)', trim):
+            trim, configuration = bracket.group(1), configuration or bracket.group(2) or bracket.group(3)
+        # Body variants ("Life mit langem Überhang", "加长版") are configurations of the trim, so facts naming the trim reach both.
+        for phrase in words('variant_words', market_languages(self.market)):
+            if phrase.casefold() in trim.casefold() and phrase.casefold() != trim.casefold():
+                trim = re.sub(re.escape(phrase), ' ', trim, flags=re.I).strip(' ,-')
+                configuration = f'{configuration} {phrase}'.strip()
+        if pt == 'UNKNOWN':
+            pt = powertrain_of(configuration, self.market)
         if re.fullmatch(r'\s*(exterior|interior|features?|specs?|specifications|overview|safety|technology)\s*', configuration, re.I) \
                 or configuration.casefold() in trim.casefold():
             configuration = ''
         trim, pt = self.strip_vehicle_words(trim, pt)
-        drive = short_drive(configuration)
+        drive = short_drive(configuration, self.market)
         key = (trim_key(trim), (drive or configuration).casefold())
         if key not in self.configs and key[1] and (key[0], '') in self.configs:
             # The first variant of a trim known only by name takes over the bare entry and its evidence.
             bare = self.configs.pop((key[0], ''))
-            self.evidence[key] = self.evidence.pop((key[0], ''))
+            self.evidence[key] = {f: [dict(i, trim_level=True) for i in items] for f, items in self.evidence.pop((key[0], '')).items()}
             label = f'{trim} {drive}' if drive else f'{trim} [{configuration}]'
             self.configs[key] = dict(bare, trim=label, configuration=configuration, pt=bare['pt'] if pt == 'UNKNOWN' else pt)
         elif key not in self.configs:
@@ -375,7 +407,7 @@ class Collector:
 
     def same_variant(self, key, drive, pt):
         config = self.configs[key]
-        known = short_drive(config['configuration'])
+        known = short_drive(config['configuration'], self.market)
         return (not drive or not known or drive == known) and (pt == 'UNKNOWN' or config['pt'] in ('UNKNOWN', pt))
 
     def strip_vehicle_words(self, trim, pt):
@@ -395,36 +427,40 @@ class Collector:
         if outranks(self.previous_row(key), field, {'status': 'official' if item.get('official') else 'third_party'}):
             return
         # Table cells keep the row label as quote and the cell in applicability_quote; a number may be in either.
-        if not valid_value(field, item['value'], f"{item['quote']} {item.get('applicability_quote') or ''}"):
+        if not valid_value(field, item['value'], f"{item['quote']} {item.get('applicability_quote') or ''}", self.market):
             rejected = self.run.data.setdefault('rejected_values', {})
             rejected[field] = rejected.get(field, 0) + 1
             return
         self.evidence[key].setdefault(field, []).append(item)
 
-    async def read_tables(self, source_ids=None):
+    async def read_tables(self, source_ids=None, official=True):
+        """official=False reads other sites' spec tables: their columns are matched to the trims the official pages named
+        (never adding trims), and they only fill fields still missing, so they never contradict an official value."""
         # All tables on one comparison page share its trim columns, named in the text above the first table.
         pages = {}
         for sid, source in self.sources.items():
-            if source['kind'] == 'official' and (source_ids is None or sid in source_ids):
+            if (source['kind'] == 'official') == official and (source_ids is None or sid in source_ids):
                 for grid in source['grids']:
                     pages.setdefault((sid, grid['columns']), []).append(grid)
-        if not pages:
+        known = None if official else sorted({c['trim'] for c in self.configs.values()})
+        if not pages or known == []:
             return
+        gaps = None if official else {k: set(self.gap_fields(k)) for k in self.configs}
         await self.run.phase(f'naming the trim columns of {len(pages)} captured page(s)')
         limiter = asyncio.Semaphore(4)
 
         async def name(sid, grid):
             async with limiter:
-                text_ctx = seat_text(self.sources[sid].get('text', ''))
-                ck = cache_key('identity', [self.run.vehicle, grid['columns'], self.sources[sid]])
+                text_ctx = seat_text(self.sources[sid].get('text', ''), market=self.market)
+                ck = cache_key('identity', [self.run.vehicle, grid['columns'], self.sources[sid]] + ([known] if known else []))
                 if ck in self.cache:
                     return PageIdentity.model_validate(self.cache[ck])
                 if not self.request.get('allow_paid_calls', True):
                     raise ValueError('Uncached table requires model calls; audit mode retained raw capture')
                 try:
-                    result = await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
+                    result = await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, text_ctx, known, self.year, self.market)
                 except ValueError:  # the model occasionally returns no columns; one retry
-                    result = await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, page_text=text_ctx)
+                    result = await identify_columns(grid, self.sources[sid]['title'], self.run.vehicle, text_ctx, known, self.year, self.market)
                 self.cache[ck] = result.model_dump()
                 return result
         identities = await asyncio.gather(*(name(sid, grids[0]) for (sid, _), grids in pages.items()), return_exceptions=True)
@@ -435,15 +471,20 @@ class Collector:
             if isinstance(identity, Exception):
                 self.run.limit(f'{self.sources[sid]["url"]}: could not name the table columns ({identity}).')
                 continue
-            if identity.year and identity.year != self.year:
+            # Other sites' columns were already matched per model year (one page can mix years).
+            if official and identity.year and identity.year != self.year:
                 self.run.limit(f'{self.sources[sid]["url"]} is for model year {identity.year}; skipped.')
                 continue
-            keys = [self.add_config(c.trim, c.configuration, identity.powertrain) for c in identity.columns]
-            self.table_keys.update(k for k in keys if k)
+            if official:
+                keys = [self.add_config(c.trim, c.configuration, identity.powertrain) for c in identity.columns]
+                self.table_keys.update(k for k in keys if k)  # a complete official table: absence can mean NA
+            else:
+                by_trim = {c['trim']: k for k, c in self.configs.items()}
+                keys = [by_trim.get(c.trim) for c in identity.columns]  # '' (another year or model) matches nothing
             prefix = f'[{grid["section"]}] ' if grid['section'] else ''
             for row in grid['rows']:
                 for key, column, cell in zip(keys, identity.columns, row['cells']):
-                    status = cell_status(cell)
+                    status = cell_status(cell, self.market)
                     if key is None or status == 'unknown':
                         continue
                     text = prefix + row['label'] + (f': {cell}' if status == 'value' else '')
@@ -475,18 +516,20 @@ class Collector:
             availability = {'value': 'standard'}.get(status, status)
             package = meaning['package'] or (package_name(cell) if availability == 'optional' else None)
             for field, value in values.items():
+                if gaps is not None and field not in gaps[key]:
+                    continue
                 self.add_evidence(key, field, value=value, availability=availability, package=package, quote=label,
-                                  applicability_quote=f'{column_quote}: {cell}', source_id=sid, official=True)
+                                  applicability_quote=f'{column_quote}: {cell}', source_id=sid, official=official)
 
     # ---- official pages without tables -------------------------------------------------------
     async def read_official_text(self, source_ids=None):
-        text_pages = {sid: dict(s, excerpt=seat_text(s['text'])) for sid, s in self.sources.items()
+        text_pages = {sid: dict(s, excerpt=seat_text(s['text'], market=self.market)) for sid, s in self.sources.items()
                       if s['kind'] == 'official' and (source_ids is None or sid in source_ids)}
         if not self.request.get('allow_paid_calls', True) or not text_pages:
             return
         if not self.configs:
             await self.run.phase('LLM is listing the trims named on the official pages')
-            identity = await identify_trims(text_pages, self.run.vehicle)
+            identity = await identify_trims(text_pages, self.run.vehicle, self.market)
             if identity.year and identity.year != self.year:
                 self.run.limit(f'Official pages describe model year {identity.year}, not {self.year}.')
                 return
@@ -514,7 +557,9 @@ class Collector:
         for fact in facts:
             wanted = {trim_key(t) for t in fact.trims}
             source = self.sources[fact.source_id]
-            if 'all' in wanted and len(self.configs) > 1 and (source['kind'] != 'official' or fact.field in PER_TRIM):
+            # A lineup-wide powertrain from another site is used only while nothing says otherwise for any trim.
+            lineup_pt = fact.field == 'pt' and all(c['pt'] == 'UNKNOWN' for c in self.configs.values())
+            if 'all' in wanted and len(self.configs) > 1 and (source['kind'] != 'official' or fact.field in PER_TRIM) and not lineup_pt:
                 continue  # "available" on a review site, or one price, says nothing about each trim
             for key, config in self.configs.items():
                 if 'all' not in wanted and trim_key(config['trim']) not in wanted and key[0] not in wanted:
@@ -525,7 +570,8 @@ class Collector:
                     continue
                 self.add_evidence(key, fact.field, value=fact.value, availability=fact.availability, package=fact.package,
                                   quote=fact.quote, applicability_quote=', '.join(fact.trims), source_id=fact.source_id,
-                                  official=source['kind'] == 'official')
+                                  official=source['kind'] == 'official',
+                                  trim_level=trim_key(config['trim']) not in wanted and short_drive(fact.quote, self.market).casefold() != key[1])
         return len(facts)
 
     # ---- 4. web search -------------------------------------------------------------------
@@ -545,27 +591,24 @@ class Collector:
             return ''
         if self.run.left() < 90:
             return 'Web search skipped: not enough of the time budget left.'
-        await self.run.phase(f'web search for {len(missing)} missing field(s)')
-        questions = [DICTIONARY[f]['meaning'] if f in DICTIONARY else 'powertrain (gasoline, hybrid, plug-in hybrid or electric)'
-                     for f in missing]
-        # Every search is wasted if no call is left to read what it found.
+        await self.run.phase(f'looking up review-site pages for {len(missing)} missing field(s)')
+        # Finding pages is free (sitemaps); every page found is wasted if no call is left to read it.
         tracker = self.run.tracker
-        left = tracker.max_calls - tracker.model_calls if tracker and tracker.max_calls is not None else 5
-        if left < 2:
-            return 'Web search skipped: the call budget cannot cover a search and reading its results.'
-        urls = await web_search.find_pages(self.run.vehicle, questions, self.request['official_domains'],
-                                           max_queries=min(4, left - 1), market=self.request.get('market', 'US'))
+        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1:
+            return 'Web search skipped: the call budget cannot cover reading its results.'
+        urls = await web_search.find_pages(self.run.vehicle, self.market)
         if not urls:
-            return 'Web search returned no pages.'
+            return 'Web search found no review-site pages for this model.'
         await self.run.phase(f'opening {len(urls)} web search result(s)')
         before = set(self.sources)
         await browsing.open_pages(urls, self.pages, kind='web', require_tables=False)
-        found = {sid: dict(self.sources[sid], excerpt=seat_text(self.sources[sid]['text']))
-                 for sid in set(self.sources) - before if str(self.year) in self.sources[sid]['text']}
+        found = {sid: dict(self.sources[sid], excerpt=seat_text(self.sources[sid]['text'], market=self.market))
+                 for sid in set(self.sources) - before if self.right_year(self.sources[sid]['text'])}
         if not found:
             return f'None of the {len(urls)} web search results could be opened or mentioned {self.year}.'
+        await self.read_tables(set(found), official=False)
         await self.run.phase(f'LLM is reading {len(found)} web page(s)')
-        count = await self.apply_facts(found, missing)
+        count = await self.apply_facts(found, self.missing_fields())
         logger.info('Run %s: web search added %s facts from %s pages', self.run.id, count, len(found))
         return ''
 
@@ -574,8 +617,11 @@ class Collector:
         config = self.configs[key]
         values, provenance, citations = {}, {}, {}
         complete_table = key in self.table_keys
+        variants = any(k[0] == key[0] and k != key for k in self.configs)
         for field in FIELDS:
             items = self.evidence[key].get(field, [])
+            if variants and field in PER_CONFIGURATION:
+                items = [i for i in items if not i.get('trim_level')]
             present = [i for i in items if i['availability'] in ('standard', 'optional')]
             if present:
                 values[field], provenance[field] = self.choose(field, present)
@@ -605,7 +651,7 @@ class Collector:
                 reason = 'not_found_after_web_search' if searched and field not in NOT_RESEARCHED else 'not_published_or_not_searched'
                 values[field], provenance[field] = ERR, {'status': 'not_found', 'na_reason': reason}
         for field in NUMERIC:
-            values[field] = self.number(values[field], provenance[field].get('quote', '') if field != 'msrp' else '')
+            values[field] = self.number(values[field], provenance[field].get('quote', '') if field != 'msrp' else '', self.market)
         if config.get('unofficial'):
             provenance['trim'] = {'status': 'third_party', 'na_reason': 'trim named only by third-party pages'}
         for proof in provenance.values():
@@ -652,9 +698,9 @@ class Collector:
         return self.request['site_url']
 
     @staticmethod
-    def number(value, unit_text=''):
+    def number(value, unit_text='', market='US'):
         """MSRP in the market's currency, weights in kg (converted when the source gives pounds)."""
-        stated = numbers(value or '')
+        stated = numbers(value or '', market)
         if not stated or value in (NA, ERR):
             return None
         number = stated[0]
@@ -669,7 +715,7 @@ class Collector:
             row = self.settle(key, searched)
             same_trim = (supabase.table('fcri_features').select('*').eq('maker', row['maker']).eq('model', row['model'])
                          .eq('my', row['my']).eq('market', row['market']).eq('trim', row['trim']).execute().data)
-            existing = [r for r in same_trim if r['pt'] == row['pt']]
+            existing = [drop_invalid(r, self.market) for r in same_trim if r['pt'] == row['pt']]
             # Rows are keyed by powertrain; once it is known, the trim's UNKNOWN row is merged in rather than duplicated.
             stale = [r for r in same_trim if r['pt'] == 'UNKNOWN' and row['pt'] != 'UNKNOWN'] + self.duplicates.get(key, [])
             # Always: a run from another start page (or a failed one) must not erase values already documented.
@@ -695,6 +741,19 @@ class Collector:
         self.run.data['configurations'] = list(self.configs.values())
         self.run.data['route'] = {'complete': self.route_complete,
                                   'urls': [s['url'] for s in self.sources.values() if s['kind'] == 'official' and s['grids']]}
+
+
+def drop_invalid(row, market='US'):
+    """Saved values get the same checks as new evidence, so a value read wrongly before is not carried forward
+    (keep_supported_values, preserve and fill_gaps all copy old values)."""
+    for field, proof in list((row.get('provenance') or {}).items()):
+        if (field in FIELDS and isinstance(proof, dict) and proof.get('status') in ('official', 'third_party')
+                and not valid_value(field, proof.get('value', ''),
+                                    f"{proof.get('quote') or ''} {proof.get('applicability_quote') or ''}", market)):
+            del row['provenance'][field]
+            (row.get('verbatim_citations') or {}).pop(field, None)
+            row[field] = None if field in NUMERIC else ERR
+    return row
 
 
 def combine(standard, optional):
@@ -766,7 +825,8 @@ async def collect(run_id, request, reuse_sources=None):
                     model=request['model'],
                     year=collector.year,
                     official_domains=request.get('official_domains', []),
-                    consumer_url=request.get('site_url')
+                    consumer_url=request.get('site_url'),
+                    market=request.get('market', 'US')
                 )
                 run.data['source_plan'] = plan.model_dump()
                 await remember_manual(request, collector.year, [u for d in plan.sources for u in (d.final_url, d.url)])
@@ -795,6 +855,8 @@ async def collect(run_id, request, reuse_sources=None):
             selected = new_sources if needs_discovery and new_sources else None
             await collector.read_tables(selected)
             await collector.read_official_text(selected)
+            if request.get('allow_paid_calls', True) and collector.missing_fields():
+                await collector.read_tables(official=False)  # other sites' spec tables fill what the official pages left open
         if collector.discovery_before is not None:
             run.data['discovery'] = {'attempted': True,
                                      'new_configurations': len(collector.configs) - collector.discovery_before,

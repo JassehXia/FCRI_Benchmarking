@@ -13,7 +13,7 @@ router = APIRouter(
 async def start_collection(payload: CollectionRequest, background_tasks: BackgroundTasks):
     """Start a seat collection run for one vehicle and model year. Poll /collections/{run_id} for progress."""
     from urllib.parse import urlparse
-    from services.llm.client import settings
+    from services.llm.client import credentials_available
     from services.agent.seat_pipeline import collect
     from services.validation.validator import public_url
 
@@ -29,10 +29,8 @@ async def start_collection(payload: CollectionRequest, background_tasks: Backgro
         request["official_domains"] = [".".join(host.split(".")[-2:])]
     if any("/" in d or "." not in d or d.startswith(".") for d in request["official_domains"]):
         raise HTTPException(422, "Provide official manufacturer hostnames, e.g. toyota.com")
-    try:
-        settings()
-    except ValueError as exc:
-        raise HTTPException(503, str(exc))
+    if not credentials_available():
+        raise HTTPException(503, "No AWS credentials for Bedrock: set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY (or a profile/role)")
     reuse_sources = None
     if payload.reuse_run_id:
         previous = collection_status(payload.reuse_run_id)

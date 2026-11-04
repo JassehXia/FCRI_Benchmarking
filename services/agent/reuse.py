@@ -20,9 +20,10 @@ def payload(row):
 
 
 def cache_content(data):
-    """Ignore capture timestamps, while retaining content and source identifiers."""
+    """Ignore capture timestamps (and the page language, recorded later than most saved readings), while retaining
+    content and source identifiers."""
     if isinstance(data, dict):
-        return {k: cache_content(v) for k, v in data.items() if k != 'retrieved_at'}
+        return {k: cache_content(v) for k, v in data.items() if k not in ('retrieved_at', 'lang')}
     if isinstance(data, (list, tuple)):
         return [cache_content(v) for v in data]
     return data

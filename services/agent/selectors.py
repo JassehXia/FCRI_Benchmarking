@@ -15,12 +15,32 @@ SELECTORS_JS = r'''() => {
      options: e.tagName === 'SELECT' ? [...e.options].map(o => ({text:text(o), value:o.value, disabled:o.disabled})).filter(o => /\w/.test(o.text)) : []}));
  const options = [...document.querySelectorAll('[role="option"],[role="menuitem"],[role="listbox"] li,[role="dialog"] li')]
    .filter(visible).slice(0, 40).map(e => ({text:text(e), role:e.getAttribute('role'), id:e.id}));
- return {controls, options, guidance:'Native SELECT: dropdown actions. Custom control: click trigger, inspect, then click visible option; never use native dropdown actions on a DIV.'};
+ return {controls, options};
 }'''
 
 async def inspect_selectors(page):
     result = await page.evaluate(SELECTORS_JS)
     return json.loads(result) if isinstance(result, str) else result
+
+
+def selectors_summary(found):
+    """inspect_selectors' result as short lines plus the call to make next (models misread the raw JSON)."""
+    lines = []
+    for control in found.get('controls') or []:
+        options = [o['text'] for o in control.get('options') or [] if not o.get('disabled')]
+        notes = ['in dialog'] if control.get('in_dialog') else []
+        if control.get('disabled'):
+            notes.append('disabled until an earlier dropdown is chosen')
+        elif options:
+            notes.append(f'options: {", ".join(options[:20])}')
+        lines.append(f'- {control["label"]!r}' + (f' ({"; ".join(notes)})' if notes else ''))
+    visible = list(dict.fromkeys(o['text'] for o in found.get('options') or [] if o.get('text')))
+    if not lines and not visible:
+        return 'No dropdowns found on this page. Look at the screenshot for buttons or tabs that change the trims shown.'
+    reply = 'Dropdowns on the page:\n' + '\n'.join(lines) if lines else 'No labelled dropdowns.'
+    if visible:
+        reply += f'\nOpen list options: {", ".join(visible[:30])}.'
+    return reply + "\nTo see a dropdown's options call interact_selector(label=...); to choose, interact_selector(label=..., option=...)."
 
 # Only selector controls/options are eligible; never submit forms or click links.
 INTERACT_JS = r'''() => {
@@ -40,7 +60,9 @@ INTERACT_JS = r'''() => {
  if (control.disabled || control.getAttribute('aria-disabled') === 'true')
    return {error:'This selector is disabled until an earlier selector is chosen (for example configuration or grade before trim). Choose that first.'};
  if (control.tagName === 'SELECT') {
-   if (!args.option) return {native:true, options:[...control.options].filter(o => !o.disabled).map(o => clean(o.textContent)).filter(t => /\w/.test(t))};
+   if (!args.option) return {native:true, options:[...control.options].filter(o => !o.disabled).map(o => clean(o.textContent)).filter(t => /\w/.test(t)),
+     locked:[...(control.closest('[role="dialog"],[aria-modal="true"]') || document).querySelectorAll('select')]
+       .filter(e => e !== control && e.disabled).map(e => e.getAttribute('aria-label') || e.name || e.id).filter(Boolean)};
    const options = [...control.options].filter(o => !o.disabled && clean(o.textContent) === args.option);
    if (options.length !== 1) return {error:'Option not unique or unavailable.'};
    control.value = options[0].value;
@@ -52,7 +74,13 @@ INTERACT_JS = r'''() => {
  }
  if (!args.option) {
    if (control.getAttribute('aria-expanded') !== 'true') control.click();
-   return {opened:true, native:false, next:'Inspect visible options, then select an exact option label.'};
+   // Custom lists render just after the click: read the visible options (and still-locked selectors) a moment later.
+   const scope = control.closest('[role="dialog"],[aria-modal="true"]') || document;
+   return new Promise(done => setTimeout(() => done({opened:true, native:false,
+     options:[...new Set([...document.querySelectorAll('[role="option"],[role="menuitem"],[role="listbox"] li,[role="dialog"] li')]
+       .filter(e => visible(e) && e.getAttribute('aria-disabled') !== 'true').map(e => clean(e.innerText || e.textContent)).filter(t => /\w/.test(t) && t.length < 80))].slice(0, 40),
+     locked:[...scope.querySelectorAll('select,[role="combobox"],[aria-haspopup]')]
+       .filter(e => e !== control && visible(e) && (e.disabled || e.getAttribute('aria-disabled') === 'true')).map(label).filter(Boolean)}), 400));
  }
  const options = [...document.querySelectorAll('[role="option"],[role="menuitem"],[role="listbox"] li,[role="dialog"] li')]
    .filter(e => visible(e) && clean(e.innerText || e.textContent) === args.option && e.getAttribute('aria-disabled') !== 'true');
@@ -60,6 +88,24 @@ INTERACT_JS = r'''() => {
  options[0].click();
  return {selected:args.option, native:false};
 }'''
+
+def selector_reply(label, result):
+    """interact_selector's result as one instruction the agent can act on: what is open, the exact next call, and
+    what unlocks after it. Models stalled on the raw JSON, re-opening the control instead of choosing an option."""
+    if result.get('error'):
+        return result['error']
+    locked = [l for l in result.get('locked') or [] if l != label]
+    after = f' {", ".join(repr(l) for l in locked)} unlock{"s" if len(locked) == 1 else ""} after that.' if locked else ''
+    if result.get('selected'):
+        return (f'Selected {result["selected"]!r} in {label!r}.{after} If a dialog is open, confirm it (Submit/Apply/Done); '
+                f'then capture_page once the comparison shows the new trim.')
+    options = result.get('options') or []
+    if not options:
+        return (f'{label!r} is open but its options could not be read. Look at the screenshot and click the option you need, '
+                f'or call inspect_selectors.')
+    return (f'{label!r} is open. Options: {", ".join(options)}. To choose one, call interact_selector(label={label!r}, '
+            f'option=<one of these, exactly>).{after}')
+
 
 async def interact_selector(page, label, option='', position=0):
     script = INTERACT_JS.replace('__ARGS__', json.dumps({'label': label, 'option': option, 'position': position}))

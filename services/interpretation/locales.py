@@ -9,18 +9,23 @@ MARKETS, LANGUAGES = LOCALES['markets'], LOCALES['languages']
 MULTIPLIERS = {word: factor for lang in LANGUAGES.values() for word, factor in lang.get('number_multipliers', {}).items()}
 
 
-def words(kind):
-    """Every configured language's words of one kind, e.g. 'seat_terms'."""
-    return [w for lang in LANGUAGES.values() for w in lang.get(kind, [])]
+def words(kind, languages=None):
+    """The words of one kind, e.g. 'seat_terms', of the given languages (default: every configured language)."""
+    return [w for code, lang in LANGUAGES.items() if languages is None or code in languages for w in lang.get(kind, [])]
 
 
-def words_by_code(kind):
+def words_by_code(kind, languages=None):
     """{code: [words]} across languages, e.g. kind 'drives' -> {'AWD': ['四驱', ...]}."""
     grouped = {}
-    for lang in LANGUAGES.values():
-        for code, ws in lang.get(kind, {}).items():
-            grouped.setdefault(code, []).extend(ws)
+    for code_, lang in LANGUAGES.items():
+        if languages is None or code_ in languages:
+            for code, ws in lang.get(kind, {}).items():
+                grouped.setdefault(code, []).extend(ws)
     return grouped
+
+
+def market_languages(market):
+    return MARKETS.get(market, MARKETS['US'])['languages']
 
 
 def extend(pattern, ws):

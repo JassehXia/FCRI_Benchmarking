@@ -1,5 +1,6 @@
 """On-demand feature pictures. The LLM gateway, browser, Supabase and storage are faked; nothing leaves the machine."""
 import asyncio
+import json
 import unittest
 from unittest.mock import patch
 
@@ -40,8 +41,7 @@ def run_search(group=FRONT, variant='power', pick_answer=None, cited=None, exclu
         return manual
     with patch.object(finder, 'page_images', side_effect=lambda urls, terms: ([{'url': 'u', 'page': urls[0]}], urls)), \
          patch.object(finder, 'load_candidates', side_effect=lambda items, kind: [dict(candidate(kind), source_url=i['page']) for i in items[:1]]), \
-         patch.object(finder, 'cited_urls', side_effect=lambda q, limit: (cited or (lambda q: []))(q)), \
-         patch.object(finder, 'resolve', side_effect=lambda urls: urls), \
+         patch.object(finder, 'site_urls', side_effect=lambda kind, *a: (cited or (lambda kind: []))(kind)), \
          patch.object(finder, 'owners_manual', side_effect=fake_manual), \
          patch.object(finder, 'pick', side_effect=fake_pick), \
          patch.object(finder, 'upload_image', return_value='https://cdn.example/feature.jpg') as upload:
@@ -161,15 +161,6 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(finder.is_owners_manual(pdf(*['\n'.join(['Front seats: adjust the seat and seatback.'] * 10)] * 10)))
         self.assertFalse(finder.is_owners_manual(pdf(*['Navigation system, multimedia and Bluetooth. Seat. '] * 30)))
 
-    def test_redirect_links_are_followed_to_the_real_page(self):
-        class Res:
-            url = 'https://pressroom.toyota.com/2026-camry'
-            async def __aenter__(self): return self
-            async def __aexit__(self, *a): return False
-        with patch('httpx.AsyncClient.stream', return_value=Res()):
-            urls = asyncio.run(finder.resolve(['https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc',
-                                               'https://www.toyota.com/camry']))
-        self.assertEqual(urls, ['https://pressroom.toyota.com/2026-camry', 'https://www.toyota.com/camry'])
 
     def test_manual_pages_keeps_pages_about_the_group(self):
         doc = pdf('Fuel and refueling', 'Front seats: adjust the seatback recline with the lever on the seat side.')
@@ -179,42 +170,33 @@ class HelperTests(unittest.TestCase):
 
 
 class PickTests(unittest.TestCase):
-    def fake_gateway(self, content, finish='stop'):
-        from unittest.mock import MagicMock
-        response = MagicMock()
-        response.choices = [MagicMock(finish_reason=finish, message=MagicMock(content=content))]
-        response.usage = MagicMock(prompt_tokens=100, completion_tokens=50)
-        client = MagicMock()
-        client.chat.completions.create.return_value = response
-        return client
+    def fake_converse(self, content, stop='end_turn'):
+        return patch.object(finder, 'converse', return_value={
+            'output': {'message': {'content': [{'text': content}]}}, 'stopReason': stop})
 
     def test_cut_off_answer_counts_as_no_pick_instead_of_failing(self):
-        client = self.fake_gateway('{"image": 1, "box": [486, 10, 900, 600], "shows": ["dr_recline", "dr', finish='length')
-        with patch.object(finder, 'OpenAI', return_value=client), patch.object(finder, 'settings', return_value={}):
+        with self.fake_converse('{"image": 1, "box": [486, 10, 900, 600], "shows": ["dr_recline", "dr', stop='max_tokens'):
             self.assertIsNone(finder.pick([candidate()], FRONT, 'power', '2025 Honda CR-V'))
 
-    def test_gemini_is_asked_for_low_effort_and_room_to_answer(self):
-        client = self.fake_gateway('{"image": 1, "box": [], "shows": ["dr_recline", "msrp"], "caption": "Seat switch"}')
-        with patch.object(finder, 'OpenAI', return_value=client), patch.object(finder, 'settings', return_value={}):
+    def test_pictures_go_as_image_blocks_with_a_tight_schema(self):
+        with self.fake_converse('{"image": 1, "box": [], "shows": ["dr_recline", "msrp"], "caption": "Seat switch"}') as call:
             chosen, answer = finder.pick([candidate()], FRONT, 'power', '2025 Honda CR-V')
-        kwargs = client.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs['reasoning_effort'], 'low')
-        self.assertGreaterEqual(kwargs['max_completion_tokens'], 2000)
-        shows = kwargs['response_format']['json_schema']['schema']['properties']['shows']
-        self.assertEqual(shows['items']['enum'], list(FRONT.members))  # no free-form lists to loop on
+        content = call.call_args.args[1]
+        self.assertTrue(any('image' in block for block in content))
+        self.assertGreaterEqual(call.call_args.kwargs['max_tokens'], 2000)
+        self.assertIn(json.dumps(list(FRONT.members)), content[-1]['text'])  # no free-form lists to loop on
         self.assertEqual(answer.shows, ['dr_recline'])  # keys outside the group are dropped
 
 
 class ManualCacheTests(unittest.TestCase):
     def run_manual(self, known, deep=False, cited=()):
         searches = []
-        def fake_cited(q, limit):
-            searches.append(q)
+        def fake_cited(kind, *args):
+            searches.append(kind)
             return list(cited)
         log = {}
         with patch.object(finder, 'known_manual', return_value=known), \
-             patch.object(finder, 'cited_urls', side_effect=fake_cited), \
-             patch.object(finder, 'resolve', side_effect=lambda u: u), \
+             patch.object(finder, 'site_urls', side_effect=fake_cited), \
              patch.object(finder, 'download', side_effect=Exception('no network in tests')):
             finder._manuals.clear()
             result = asyncio.run(finder.owners_manual(('TOYOTA', 'GRAND HIGHLANDER', '2026'), '2026 Toyota Grand Highlander',
@@ -278,7 +260,7 @@ class SearchTests(unittest.TestCase):
         cited = ['https://hondanews.com/en-US/releases/cr-v', 'https://www.caranddriver.com/honda/cr-v/interior',
                  'https://www.reddit.com/r/crv/x']
         answer = lambda cands: (cands[-1], finder.Pick(image=len(cands), caption='Seat switch close-up')) if len(cands) > 1 else None
-        record, offered, _ = run_search(pick_answer=answer, cited=lambda q: cited if 'close-up' in q else [], deep=True)
+        record, offered, _ = run_search(pick_answer=answer, cited=lambda kind: cited if kind == 'photos' else [], deep=True)
         self.assertEqual(offered[-1], ['press', 'web'])
         self.assertEqual(record['source_type'], 'web')
         step = record['searched'][-1]
@@ -291,12 +273,11 @@ class SearchTests(unittest.TestCase):
             async def fake_manual(*args):
                 seen.append('manual')
                 return None, None
-            def fake_cited(q, limit):
+            def fake_cited(kind, *args):
                 seen.append('web')
                 return []
             with patch.object(finder, 'owners_manual', side_effect=fake_manual), \
-                 patch.object(finder, 'cited_urls', side_effect=fake_cited), \
-                 patch.object(finder, 'resolve', side_effect=lambda u: u), \
+                 patch.object(finder, 'site_urls', side_effect=fake_cited), \
                  patch.object(finder, 'page_images', side_effect=lambda urls, terms: ([], urls)):
                 asyncio.run(finder.search(*VEHICLE, group.members[0], group, '', '', ['https://www.honda.com/cr-v/specs'], [], deep))
             return seen

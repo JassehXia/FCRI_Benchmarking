@@ -1,0 +1,167 @@
+{
+  "seat_terms": [
+    "Sitz",
+    "Sitzreihe",
+    "Rückenlehne",
+    "Kopfstütze",
+    "Lendenstütze",
+    "Sitzpolster",
+    "Beinstütze",
+    "Massagefunktion",
+    "Belüftung",
+    "Speicherfunktion",
+    "Nullschwerkraft",
+    "Seitenwange",
+    "elektrisch verstellbar",
+    "manuell verstellbar",
+    "vorne hinten verstellbar",
+    "höhenverstellbar",
+    "winkelverstellbar",
+    "zweite Reihe",
+    "dritte Reihe",
+    "Leder",
+    "Lederbezug",
+    "Stoff",
+    "Sitzplatzanzahl",
+    "Sitzplätze",
+    "Insassen",
+    "umklappbar",
+    "Sitzumklappung",
+    "Sitzanordnung",
+    "Listenpreis",
+    "Verkaufspreis",
+    "Leergewicht"
+  ],
+  "seat_objects": [
+    "Sitz",
+    "Sitzfläche",
+    "Rückenlehne",
+    "Kopfstütze",
+    "Lendenstütze",
+    "Sitzpolster",
+    "Beinstütze",
+    "Massagefunktion"
+  ],
+  "not_seat": [
+    "Lenkrad",
+    "Klimaanlage",
+    "Luftausströmer",
+    "Gangwahl",
+    "Rückspiegel",
+    "Heckklappe",
+    "Parkhilfe"
+  ],
+  "safety_only": [
+    "Sicherheitsgurt",
+    "Airbag",
+    "Antirutsch"
+  ],
+  "standard": [
+    "Serie",
+    "Serienausstattung"
+  ],
+  "optional": [
+    "Option",
+    "Optionalausstattung",
+    "Aufpreis"
+  ],
+  "not_available": [
+    "Nicht verfügbar",
+    "Keine"
+  ],
+  "consent": [
+    "Akzeptieren",
+    "Zustimmen",
+    "Einverstanden"
+  ],
+  "powertrain": {
+    "BEV": [
+      "Elektro",
+      "Batterieelektrisch"
+    ],
+    "PHEV": [
+      "Plug-in Hybrid",
+      "Plug-in"
+    ],
+    "FHEV": [
+      "Hybrid",
+      "Vollhybrid"
+    ],
+    "ICE": [
+      "Benzin",
+      "Diesel"
+    ]
+  },
+  "drives": {
+    "AWD": [
+      "Allrad",
+      "Allradantrieb"
+    ],
+    "FWD": [
+      "Vorderradantrieb",
+      "Frontantrieb"
+    ],
+    "RWD": [
+      "Hinterradantrieb",
+      "Heckantrieb"
+    ]
+  },
+  "field_words": {
+    "heat": [
+      "heiz",
+      "wärm",
+      "klima"
+    ],
+    "avs": [
+      "belüft",
+      "kühl",
+      "klima"
+    ],
+    "massage": [
+      "massage"
+    ],
+    "lumbar": [
+      "lenden"
+    ],
+    "memory": [
+      "speicher",
+      "memor"
+    ],
+    "ottoman": [
+      "beinstütze",
+      "fußstütze",
+      "beinauflage"
+    ],
+    "zero_g": [
+      "nullschwerkraft",
+      "entspann"
+    ],
+    "hr_speaker": [
+      "lautsprecher",
+      "audio",
+      "sound"
+    ],
+    "haptics": [
+      "haptisch",
+      "vibration"
+    ],
+    "bolster_adj": [
+      "seitenwange",
+      "seitenstütze"
+    ],
+    "cush_ext": [
+      "sitzpolster",
+      "sitzfläche",
+      "beinauflage"
+    ],
+    "remote_fold": [
+      "umklapp",
+      "umlegen"
+    ],
+    "remote_raise": [
+      "heben",
+      "rückkehr"
+    ]
+  },
+  "number_multipliers": {}
+}

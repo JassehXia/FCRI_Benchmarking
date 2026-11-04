@@ -88,7 +88,8 @@ def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
     return CollectionRequest(
         brand=vehicle['brand'], model=vehicle['model'], market=vehicle.get('market', 'US'), segment=vehicle['class'],
         site_url=vehicle['url'], years=[year],
-        official_domains=['.'.join(host.split('.')[-2:])], web_search=gap_fill,
+        official_domains=list(dict.fromkeys(['.'.join(host.split('.')[-2:]), *vehicle.get('official_domains', [])])),
+        web_search=gap_fill,
         max_model_calls=args.gap_fill_calls if gap_fill else args.max_model_calls,
         retry_discovery=args.retry_discovery, keep_history=args.keep_history,
         reconnaissance=not getattr(args, 'no_recon', False)).model_dump()

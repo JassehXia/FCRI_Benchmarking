@@ -25,9 +25,13 @@ def main():
     parser.add_argument('--url', default='https://www.toyota.com/camry/features/')
     parser.add_argument('--year', type=int, default=2026)
     parser.add_argument('--market', default='US', help='Market code from config/locales.json, e.g. US or CN')
+    parser.add_argument('--domain', action='append', default=[],
+                        help='Another official manufacturer domain (repeatable), e.g. volkswagen-nutzfahrzeuge.de')
     parser.add_argument('--audit-only', action='store_true', help='Inspect saved data without model calls or browsing')
     parser.add_argument('--max-model-calls', type=int, default=20)
     parser.add_argument('--browser-step-limit', type=int, default=12)
+    parser.add_argument('--max-steps', type=int, default=6, help='Browser agent steps for finding the official pages')
+    parser.add_argument('--retry-discovery', action='store_true', help='Search and browse again even where the last attempt found nothing')
     parser.add_argument('--fresh', action='store_true', help='Disable automatic saved-data reuse')
     parser.add_argument('--no-web-search', action='store_true')
     parser.add_argument('--no-saved-route', action='store_true')
@@ -38,10 +42,12 @@ def main():
 
     host = args.url.split('/')[2]
     request = CollectionRequest(brand=args.brand, model=args.model, market=args.market, site_url=args.url, years=[args.year],
-                                official_domains=['.'.join(host.split('.')[-2:])], web_search=not args.no_web_search,
+                                official_domains=list(dict.fromkeys(['.'.join(host.split('.')[-2:]), *args.domain])),
+                                web_search=not args.no_web_search,
                                 use_saved_route=not args.no_saved_route, reuse_run_id=args.reuse_run,
                                 fill_missing_only=not args.fresh, allow_paid_calls=not args.audit_only,
                                 max_model_calls=args.max_model_calls, browser_step_limit=args.browser_step_limit,
+                                max_steps=args.max_steps, retry_discovery=args.retry_discovery,
                                 keep_history=args.keep_history).model_dump()
     reuse = None
     if args.reuse_run:

@@ -231,11 +231,24 @@ If no highlights or actions are relevant, provide an empty array `[]` or null.
 """
 
 
+def converse_turns(turns):
+    """Bedrock Converse needs alternating turns that start with the user: repeats are merged, a leading
+    assistant turn and empty turns are dropped."""
+    messages = []
+    for t in turns:
+        if not t["content"]:
+            continue
+        if messages and messages[-1]["role"] == t["role"]:
+            messages[-1]["content"][0]["text"] += "\n\n" + t["content"]
+        elif messages or t["role"] == "user":
+            messages.append({"role": t["role"], "content": [{"text": t["content"]}]})
+    return messages
+
+
 @router.post("")
 async def chat_stream(request: ChatRequest):
     """SSE streaming endpoint for FCRI Copilot."""
-    from openai import OpenAI
-    from services.llm.client import settings
+    from services.llm.client import EXTRACTION_MODEL, bedrock
 
     # Persist the incoming user message
     persist_message(
@@ -281,30 +294,21 @@ async def chat_stream(request: ChatRequest):
         "fcri_match_count": len(fcri_rows),
     })
 
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": f"ACTIVE WORKSPACE AND DATABASE CONTEXT:\n{context_str}"},
-    ]
-    messages.extend(history)
-    messages.append({"role": "user", "content": request.message})
+    system = [{"text": SYSTEM_PROMPT}, {"text": f"ACTIVE WORKSPACE AND DATABASE CONTEXT:\n{context_str}"}]
+    messages = converse_turns(history + [{"role": "user", "content": request.message}])
 
     async def event_generator():
-        client = None
         stream = None
-        model = os.getenv("LLM_SEARCH_MODEL") or os.getenv("LLM_BROWSER_MODEL") or "gemini-3-flash-preview"
+        model = os.getenv("LLM_CHAT_MODEL") or os.getenv("LLM_EXTRACTION_MODEL") or EXTRACTION_MODEL
 
         try:
-            cfg = settings()
-            client = OpenAI(**cfg, timeout=60, max_retries=1)
-            stream = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                stream=True,
-                temperature=0.2,
-            )
+            stream = bedrock(60).converse_stream(
+                modelId=model, system=system, messages=messages,
+                inferenceConfig={"temperature": 0.2, "maxTokens": 4096},
+            )["stream"]
         except Exception as exc:
             logger.error("Failed to initialize LLM stream: %s", exc)
-            err_msg = f"Unable to reach LLM gateway: {str(exc)}"
+            err_msg = f"Unable to reach Bedrock: {str(exc)}"
             yield f"event: delta\ndata: {json.dumps({'text': err_msg})}\n\n"
             yield f"event: done\ndata: {{}}\n\n"
             return
@@ -314,10 +318,8 @@ async def chat_stream(request: ChatRequest):
         payload_buffer = ""
 
         try:
-            for chunk in stream:
-                if not chunk.choices or not chunk.choices[0].delta:
-                    continue
-                delta = chunk.choices[0].delta.content or ""
+            for event in stream:
+                delta = event.get("contentBlockDelta", {}).get("delta", {}).get("text", "")
                 if not delta:
                     continue
 

@@ -1,24 +1,667 @@
 {
   "markets": {
-    "US": {"languages": ["en"], "currency": "USD", "review_sites": ["cars.com", "caranddriver.com", "motortrend.com", "kbb.com"]},
-    "CN": {"languages": ["zh", "en"], "currency": "CNY", "review_sites": []}
+    "US": {
+      "languages": [
+        "en"
+      ],
+      "currency": "USD",
+      "tlds": [
+        "us"
+      ],
+      "review_sites": [
+        "caranddriver.com",
+        "motortrend.com",
+        "kbb.com",
+        "cars.com",
+        "edmunds.com",
+        "autoblog.com",
+        "jdpower.com",
+        "truecar.com",
+        "nadaguides.com"
+      ]
+    },
+    "CN": {
+      "languages": [
+        "zh",
+        "en"
+      ],
+      "currency": "CNY",
+      "tlds": [
+        "cn"
+      ],
+      "review_sites": [
+        "autohome.com.cn",
+        "dongchedi.com",
+        "bitauto.com"
+      ]
+    },
+    "DE": {
+      "languages": [
+        "de",
+        "en"
+      ],
+      "currency": "EUR",
+      "decimal": ",",
+      "tlds": [
+        "de"
+      ],
+      "review_sites": [
+        "adac.de",
+        "auto-motor-und-sport.de",
+        "autobild.de"
+      ]
+    },
+    "JP": {
+      "languages": [
+        "ja",
+        "en"
+      ],
+      "currency": "JPY",
+      "tlds": [
+        "jp"
+      ],
+      "review_sites": [
+        "kakaku.com",
+        "carview.yahoo.co.jp",
+        "goo-net.com"
+      ],
+      "states_model_year": false
+    }
   },
   "languages": {
-    "en": {"name": "English"},
+    "de": {
+      "name": "German",
+      "seat_terms": [
+        "Sitz",
+        "Sitzreihe",
+        "Rückenlehne",
+        "Kopfstütze",
+        "Lendenstütze",
+        "Sitzpolster",
+        "Beinstütze",
+        "Massagefunktion",
+        "Belüftung",
+        "Speicherfunktion",
+        "Nullschwerkraft",
+        "Seitenwange",
+        "elektrisch verstellbar",
+        "manuell verstellbar",
+        "vorne hinten verstellbar",
+        "höhenverstellbar",
+        "winkelverstellbar",
+        "zweite Reihe",
+        "dritte Reihe",
+        "Leder",
+        "Lederbezug",
+        "Stoff",
+        "Sitzplatzanzahl",
+        "Sitzplätze",
+        "Insassen",
+        "umklappbar",
+        "Sitzumklappung",
+        "Sitzanordnung",
+        "Listenpreis",
+        "Verkaufspreis",
+        "Leergewicht"
+      ],
+      "seat_objects": [
+        "Sitz",
+        "Sitzfläche",
+        "Rückenlehne",
+        "Kopfstütze",
+        "Lendenstütze",
+        "Sitzpolster",
+        "Beinstütze",
+        "Massagefunktion"
+      ],
+      "not_seat": [
+        "Lenkrad",
+        "Klimaanlage",
+        "Luftausströmer",
+        "Gangwahl",
+        "Rückspiegel",
+        "Heckklappe",
+        "Parkhilfe"
+      ],
+      "safety_only": [
+        "Sicherheitsgurt",
+        "Airbag",
+        "Antirutsch"
+      ],
+      "standard": [
+        "Serie",
+        "Serienausstattung"
+      ],
+      "optional": [
+        "Option",
+        "Optionalausstattung",
+        "Aufpreis"
+      ],
+      "not_available": [
+        "Nicht verfügbar",
+        "Keine"
+      ],
+      "consent": [
+        "Akzeptieren",
+        "Zustimmen",
+        "Einverstanden"
+      ],
+      "powertrain": {
+        "BEV": [
+          "Elektro",
+          "Batterieelektrisch"
+        ],
+        "PHEV": [
+          "Plug-in Hybrid",
+          "Plug-in"
+        ],
+        "FHEV": [
+          "Hybrid",
+          "Vollhybrid"
+        ],
+        "ICE": [
+          "Benzin",
+          "Diesel"
+        ]
+      },
+      "drives": {
+        "AWD": [
+          "Allrad",
+          "Allradantrieb"
+        ],
+        "FWD": [
+          "Vorderradantrieb",
+          "Frontantrieb"
+        ],
+        "RWD": [
+          "Hinterradantrieb",
+          "Heckantrieb"
+        ]
+      },
+      "field_words": {
+        "heat": [
+          "heiz",
+          "wärm",
+          "klima"
+        ],
+        "avs": [
+          "belüft",
+          "kühl",
+          "klima"
+        ],
+        "massage": [
+          "massage"
+        ],
+        "lumbar": [
+          "lenden"
+        ],
+        "memory": [
+          "speicher",
+          "memor"
+        ],
+        "ottoman": [
+          "beinstütze",
+          "fußstütze",
+          "beinauflage"
+        ],
+        "zero_g": [
+          "nullschwerkraft",
+          "entspann"
+        ],
+        "hr_speaker": [
+          "lautsprecher",
+          "audio",
+          "sound"
+        ],
+        "haptics": [
+          "haptisch",
+          "vibration"
+        ],
+        "bolster_adj": [
+          "seitenwange",
+          "seitenstütze"
+        ],
+        "cush_ext": [
+          "sitzpolster",
+          "sitzfläche",
+          "beinauflage"
+        ],
+        "remote_fold": [
+          "umklapp",
+          "umlegen"
+        ],
+        "remote_raise": [
+          "heben",
+          "rückkehr"
+        ]
+      },
+      "number_multipliers": {},
+      "spec_terms": [
+        "Preisliste",
+        "Ausstattungsliste",
+        "Technische Daten"
+      ],
+      "variant_words": [
+        "mit langem Überhang",
+        "langer Radstand",
+        "Langversion"
+      ]
+    },
+    "ja": {
+      "name": "Japanese",
+      "seat_terms": [
+        "シート",
+        "座席",
+        "シート配置",
+        "腰部サポート",
+        "ランバーサポート",
+        "ヘッドレスト",
+        "背もたれ",
+        "クッション",
+        "レッグレスト",
+        "マッサージ",
+        "通気",
+        "ベンチレーション",
+        "ヒーター",
+        "シートヒーター",
+        "メモリー",
+        "ゼログラビティ",
+        "サイドサポート",
+        "電動調整",
+        "手動調整",
+        "前後調整",
+        "上下調整",
+        "角度調整",
+        "2列目",
+        "3列目",
+        "セカンドシート",
+        "サードシート",
+        "本革",
+        "レザー",
+        "布地",
+        "素材",
+        "定員",
+        "乗車定員",
+        "乗員数",
+        "運転席",
+        "助手席",
+        "倒す",
+        "折りたたみ",
+        "シートアレンジ",
+        "メーカー希望小売価格",
+        "車両本体価格",
+        "車両重量"
+      ],
+      "seat_objects": [
+        "シート",
+        "座席",
+        "ランバーサポート",
+        "ヘッドレスト",
+        "背もたれ",
+        "クッション",
+        "レッグレスト",
+        "マッサージ機能"
+      ],
+      "not_seat": [
+        "ステアリング",
+        "エアコン",
+        "エアコン吹出口",
+        "シフトレバー",
+        "バックミラー",
+        "テールゲート",
+        "パーキング機能"
+      ],
+      "safety_only": [
+        "シートベルト",
+        "エアバッグ",
+        "滑り止め"
+      ],
+      "standard": [
+        "標準"
+      ],
+      "optional": [
+        "オプション"
+      ],
+      "not_available": [
+        "なし",
+        "無",
+        "−"
+      ],
+      "consent": [
+        "同意する",
+        "承認する",
+        "了解しました"
+      ],
+      "powertrain": {
+        "BEV": [
+          "電気自動車",
+          "電動のみ"
+        ],
+        "PHEV": [
+          "プラグインハイブリッド",
+          "PHV",
+          "充電式ハイブリッド"
+        ],
+        "FHEV": [
+          "ハイブリッド",
+          "ガソリンハイブリッド"
+        ],
+        "ICE": [
+          "ガソリン車",
+          "ディーゼル車",
+          "内燃機関"
+        ]
+      },
+      "drives": {
+        "AWD": [
+          "四輪駆動",
+          "4WD",
+          "フルタイム4WD"
+        ],
+        "FWD": [
+          "前輪駆動"
+        ],
+        "RWD": [
+          "後輪駆動"
+        ]
+      },
+      "field_words": {
+        "heat": [
+          "ヒーター",
+          "暖房",
+          "シート温度"
+        ],
+        "avs": [
+          "通気",
+          "ベンチレーション",
+          "冷却"
+        ],
+        "massage": [
+          "マッサージ"
+        ],
+        "lumbar": [
+          "ランバー",
+          "腰部"
+        ],
+        "memory": [
+          "メモリー"
+        ],
+        "ottoman": [
+          "レッグレスト",
+          "オットマン",
+          "脚置き"
+        ],
+        "zero_g": [
+          "ゼログラビティ",
+          "無重力",
+          "リラックス"
+        ],
+        "hr_speaker": [
+          "スピーカー",
+          "オーディオ"
+        ],
+        "haptics": [
+          "振動",
+          "ハプティクス"
+        ],
+        "bolster_adj": [
+          "サイドサポート"
+        ],
+        "cush_ext": [
+          "クッション",
+          "太もも",
+          "延長"
+        ],
+        "remote_fold": [
+          "折りたたみ",
+          "格納",
+          "リモート折りたたみ"
+        ],
+        "remote_raise": [
+          "上げる",
+          "戻す",
+          "リモート復帰"
+        ]
+      },
+      "number_multipliers": {},
+      "spec_terms": [
+        "主要装備一覧表",
+        "主要諸元表",
+        "装備一覧"
+      ],
+      "variant_words": [
+        "ロングボディ"
+      ]
+    },
+    "en": {
+      "name": "English",
+      "field_words": {
+        "heat": [
+          "heat",
+          "warm",
+          "climate"
+        ],
+        "avs": [
+          "ventilat",
+          "cool",
+          "climate"
+        ],
+        "massage": [
+          "massag"
+        ],
+        "lumbar": [
+          "lumbar"
+        ],
+        "memory": [
+          "memor"
+        ],
+        "ottoman": [
+          "ottoman",
+          "leg rest",
+          "legrest",
+          "leg extension",
+          "leg support",
+          "footrest",
+          "calf"
+        ],
+        "zero_g": [
+          "zero",
+          "relax"
+        ],
+        "hr_speaker": [
+          "speaker",
+          "audio"
+        ],
+        "haptics": [
+          "haptic",
+          "vibrat"
+        ],
+        "bolster_adj": [
+          "bolster",
+          "side support"
+        ],
+        "cush_ext": [
+          "cushion",
+          "thigh",
+          "extension"
+        ],
+        "remote_fold": [
+          "fold",
+          "stow"
+        ],
+        "remote_raise": [
+          "rais",
+          "return"
+        ]
+      }
+    },
     "zh": {
       "name": "Chinese",
-      "seat_terms": ["座椅", "座位", "座舱布局", "腰托", "腰部支撑", "头枕", "靠背", "坐垫", "腿托", "按摩", "通风", "加热", "记忆",
-                     "零重力", "侧翼", "电动调节", "手动调节", "前后调节", "高低调节", "角度调节", "第二排", "第三排", "二排", "三排",
-                     "真皮", "皮质", "织物", "材质", "座位数", "乘员", "指导价", "售价", "整备质量"],
-      "seat_objects": ["座椅", "座位", "腰托", "头枕", "靠背", "坐垫", "腿托", "按摩"],
-      "not_seat": ["方向盘", "空调", "出风口", "换挡"],
-      "safety_only": ["安全带", "气囊"],
-      "standard": ["标配"],
-      "optional": ["选配", "选装"],
-      "not_available": ["无"],
-      "powertrain": {"BEV": ["纯电"], "PHEV": ["插电", "插混"], "FHEV": ["油电混合"], "ICE": ["汽油", "燃油"]},
-      "drives": {"AWD": ["四驱", "全轮驱动"], "FWD": ["前驱"], "RWD": ["后驱"]},
-      "number_multipliers": {"万": 10000}
+      "seat_terms": [
+        "座椅",
+        "座位",
+        "座舱布局",
+        "腰托",
+        "腰部支撑",
+        "头枕",
+        "靠背",
+        "坐垫",
+        "腿托",
+        "按摩",
+        "通风",
+        "加热",
+        "记忆",
+        "零重力",
+        "侧翼",
+        "电动调节",
+        "手动调节",
+        "前后调节",
+        "高低调节",
+        "角度调节",
+        "第二排",
+        "第三排",
+        "二排",
+        "三排",
+        "真皮",
+        "皮质",
+        "织物",
+        "材质",
+        "座位数",
+        "乘员",
+        "乘坐人数",
+        "主驾",
+        "副驾",
+        "放倒",
+        "翻折",
+        "座椅布局",
+        "指导价",
+        "售价",
+        "整备质量"
+      ],
+      "seat_objects": [
+        "座椅",
+        "座位",
+        "腰托",
+        "头枕",
+        "靠背",
+        "坐垫",
+        "腿托",
+        "按摩"
+      ],
+      "not_seat": [
+        "方向盘",
+        "空调",
+        "出风口",
+        "换挡",
+        "后视镜",
+        "尾门",
+        "泊车"
+      ],
+      "safety_only": [
+        "安全带",
+        "气囊",
+        "防下滑"
+      ],
+      "standard": [
+        "标配"
+      ],
+      "optional": [
+        "选配",
+        "选装"
+      ],
+      "not_available": [
+        "无"
+      ],
+      "consent": [
+        "同意",
+        "接受",
+        "我知道了"
+      ],
+      "powertrain": {
+        "BEV": [
+          "纯电"
+        ],
+        "PHEV": [
+          "插电",
+          "插混"
+        ],
+        "FHEV": [
+          "油电混合"
+        ],
+        "ICE": [
+          "汽油",
+          "燃油"
+        ]
+      },
+      "drives": {
+        "AWD": [
+          "四驱",
+          "全轮驱动"
+        ],
+        "FWD": [
+          "前驱"
+        ],
+        "RWD": [
+          "后驱"
+        ]
+      },
+      "field_words": {
+        "heat": [
+          "加热"
+        ],
+        "avs": [
+          "通风"
+        ],
+        "massage": [
+          "按摩"
+        ],
+        "lumbar": [
+          "腰"
+        ],
+        "memory": [
+          "记忆"
+        ],
+        "ottoman": [
+          "腿托"
+        ],
+        "zero_g": [
+          "零重力"
+        ],
+        "hr_speaker": [
+          "音响",
+          "扬声器"
+        ],
+        "haptics": [
+          "振动"
+        ],
+        "bolster_adj": [
+          "侧翼"
+        ],
+        "cush_ext": [
+          "腿托",
+          "坐垫"
+        ],
+        "remote_fold": [
+          "折叠",
+          "放倒"
+        ],
+        "remote_raise": [
+          "升",
+          "复位",
+          "回位"
+        ]
+      },
+      "number_multipliers": {
+        "万": 10000
+      },
+      "spec_terms": [
+        "参数配置",
+        "配置表"
+      ],
+      "variant_words": [
+        "加长版",
+        "长轴距版"
+      ]
     }
   }
 }

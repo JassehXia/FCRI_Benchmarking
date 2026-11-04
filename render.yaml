@@ -17,21 +17,19 @@ services:
         sync: false
       - key: SUPABASE_JWKS_URL
         sync: false
-      - key: LLM_PROVIDER
+      - key: AWS_REGION
+        value: us-east-1
+      - key: AWS_ACCESS_KEY_ID
         sync: false
-      - key: LITELLM_BASE_URL
+      - key: AWS_SECRET_ACCESS_KEY
         sync: false
-      - key: LITE_LLM_API_KEY
-        sync: false
-      - key: LITELLM_MODEL
+      - key: AWS_SESSION_TOKEN
         sync: false
       - key: LLM_BROWSER_MODEL
-        value: gemini-3-flash-preview
+        value: us.moonshotai.kimi-k3
+      - key: LLM_VISION_MODEL
+        value: us.amazon.nova-pro-v1:0
       - key: LLM_EXTRACTION_MODEL
-        value: gemini-3-flash-preview
+        value: deepseek.v3.2
       - key: LLM_SEARCH_MODEL
-        value: gemini-3-flash-preview
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GEMINI_MODEL
-        sync: false
+        value: us.amazon.nova-2-lite-v1:0
