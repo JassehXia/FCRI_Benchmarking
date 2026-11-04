@@ -33,6 +33,9 @@ EDITORIAL_DOMAINS = {
 NEWSROOM_REGEX = re.compile(r'^(media\.|press\.|newsroom\.|pressroom\.)|(news\.com|press\.com)$', re.I)
 ORDER_GUIDE_REGEX = re.compile(r'order[-_]?guide|ordering[-_]?guide|fleet[-_]?guide', re.I)
 MANUAL_REGEX = re.compile(r'manual|handbook|guide-owner', re.I)
+# The full owner's manual (hundreds of pages) is only kept as a link for the dashboard's seat pictures, never read
+# for specs: its first pages are contents and safety text.
+OWNERS_MANUAL_PDF = re.compile(r'owner|/om\w*\d', re.I)
 PRESS_PATH_REGEX = re.compile(r'press|media|release|news|technical[-_]?specs?', re.I)
 DEALER_SUBSTRING_REGEX = re.compile(r'ford|toyota|honda|chevrolet|chevy|nissan|hyundai|kia|jeep|chrysler|dodge|ram|subaru|bmw|audi|lexus', re.I)
 SPEC_KEYWORDS_REGEX = re.compile(
@@ -156,7 +159,8 @@ async def build_multi_source_plan(
         f"Find official vehicle specifications and order guide documents for {year} {brand} {model}: "
         f"1. Official manufacturer website ({primary_domain}) features or specifications matrix, "
         f"2. Official media newsroom ({primary_domain} newsroom, {brand.lower()}news.com, press.{brand.lower()}.com) technical specifications or press kit guide, "
-        f"3. Official order guide or ordering guide PDF. "
+        f"3. Official order guide or ordering guide PDF, "
+        f"4. The official owner's manual PDF (the full owner's manual, not the navigation or multimedia manual). "
         f"Do NOT cite regional or local auto dealerships. Only return official manufacturer sources ({primary_domain}) and national media.",
         # Pillar 4: Benchmark editorial databases (focus on bot-friendly databases)
         f"Find detailed trim-by-trim specifications, standard features, and seating dimensions for {year} {brand} {model} "
@@ -165,7 +169,7 @@ async def build_multi_source_plan(
 
     # Gather search results via Gemini search grounding
     gathered = await asyncio.gather(
-        *(asyncio.to_thread(web_search.cited_urls, p, limit=6) for p in prompts),
+        *(asyncio.to_thread(web_search.cited_urls, p, limit=8) for p in prompts),
         return_exceptions=True
     )
 
@@ -259,7 +263,9 @@ async def build_multi_source_plan(
     for cat_name in [SourceCategory.ORDER_GUIDE.value, SourceCategory.MEDIA_PRESS_KIT.value,
                      SourceCategory.CONSUMER_SPEC.value, SourceCategory.TECHNICAL_MANUAL.value,
                      SourceCategory.BENCHMARK_EDITORIAL.value]:
-        items = by_category.get(cat_name, [])
+        items = [d for d in by_category.get(cat_name, [])
+                 if not (cat_name == SourceCategory.TECHNICAL_MANUAL.value or d.is_pdf)
+                 or not OWNERS_MANUAL_PDF.search(urlparse(d.final_url).path)]
         # Sort by: official first, then priority (including spec matrix boost), then PDFs
         items.sort(key=lambda x: (x.is_official, x.priority, x.is_pdf), reverse=True)
         # Take up to 2 for official engineering releases & order guides; max 1 for editorial fallback

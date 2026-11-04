@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, LineChart, MessageSquareQuote, Rows2, TrendingUp, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, DollarSign, Image, LineChart, MessageSquareQuote, Rows2, TrendingUp, Trophy } from 'lucide-react'
 import type { TabItem } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -76,6 +76,13 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'Driver seat complaints, cushion firmness, and ergonomic feedback',
     badge: 'Pain Points',
     presetConfig: { sentiment: 'negative', topic: 'cushion' },
+  },
+  {
+    id: 'pictures',
+    title: 'Feature Pictures',
+    Icon: Image,
+    description: 'Every seat feature picture found so far, by picture group',
+    badge: 'Pictures',
   },
 ]
 

@@ -12,6 +12,7 @@ import WinLossBenchmark from './WinLossBenchmark'
 import MarketTrends from './MarketTrends'
 import PriceTierAnalysis from './PriceTierAnalysis'
 import VerbatimsPage from './VerbatimsPage'
+import FeaturePictures from './FeaturePictures'
 
 // Shell UI Components
 import TitleBar from './components/workspace/TitleBar'
@@ -537,6 +538,8 @@ export default function VSCodeWorkspace() {
             initialSentiment={cfg.sentiment ?? 'negative'}
           />
         )
+      case 'pictures':
+        return <FeaturePictures key={compKey} />
       default:
         return null
     }
