@@ -8,12 +8,14 @@ import {
   Sparkles,
   Download,
   Bookmark,
+  Presentation,
   Printer,
   ChevronRight,
   ShieldCheck,
   Zap,
 } from 'lucide-react'
 import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, kindOf, modelName, valueText, vehicleName, type Row } from './features'
+import SheetHeader from './SheetHeader'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide, snapshot } from './slides'
 
@@ -241,45 +243,24 @@ export default function WinLossBenchmark({
   const netScore = wins.length - losses.length
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 text-slate-800 p-4 sm:p-6 space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-amber-500" />
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Competitive Win / Loss Benchmark</h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Head-to-head seat architecture scorecard, feature superiority scoring, and trim package deltas.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
+    <div className="page-sheet h-full overflow-y-auto bg-slate-50 text-slate-800">
+      {/* Heading: same layout as the Database and Insights headings */}
+      <SheetHeader
+        leading={{ icon: <Trophy className="h-4 w-4" aria-hidden="true" />, label: 'Wins and Losses', tone: 'brand' }}
+        title="Wins and Losses"
+        subtitle={`${targetRow ? `${vehicleName(targetRow)} ${targetRow.trim ?? ''}` : 'Target'} vs ${compRow ? `${vehicleName(compRow)} ${compRow.trim ?? ''}` : 'competitor'} · ${wins.length} wins · ${losses.length} losses · ${ties.length} ties`}
+        actions={<>
           {/* View Toggle */}
-          <div className="flex items-center bg-slate-200/80 p-0.5 rounded-lg border border-slate-300">
-            <button
-              onClick={() => setViewMode('scorecard')}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                viewMode === 'scorecard'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Detailed Scorecard
-            </button>
-            <button
-              onClick={() => setViewMode('differential')}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                viewMode === 'differential'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Differential Matrix
-            </button>
+          <div className="sheet-view-switch" role="group" aria-label="View">
+            <button type="button" aria-pressed={viewMode === 'scorecard'} onClick={() => setViewMode('scorecard')}>Detailed Scorecard</button>
+            <button type="button" aria-pressed={viewMode === 'differential'} onClick={() => setViewMode('differential')}>Differential Matrix</button>
           </div>
 
-          <SaveSlideButton
+          <button type="button" className="sheet-action" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Print Report</span>
+          </button>
+          <SaveSlideButton className="sheet-action" style={{}} icon={<Presentation className="h-3.5 w-3.5" aria-hidden="true" />}
             onSave={async () => {
               if (viewMode === 'differential' && scatterRef.current) {
                 const img = await snapshot(scatterRef.current)
@@ -313,15 +294,10 @@ export default function WinLossBenchmark({
               }
             }}
           />
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5 text-slate-500" />
-            <span>Print Report</span>
-          </button>
-        </div>
-      </div>
+        </>}
+      />
+
+      <div className="p-4 sm:p-6 space-y-6">
 
       {viewMode === 'scorecard' ? (
         <>
@@ -815,6 +791,7 @@ export default function WinLossBenchmark({
       })()}
     </div>
   )}
+      </div>
 </div>
 )
 }

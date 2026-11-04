@@ -220,7 +220,7 @@ class MarketTests(unittest.TestCase):
         c = Collector(run)
         key = c.add_config('Ultra 版', '', 'BEV')
         row = c.settle(key, False)
-        self.assertEqual((row['market'], row['msrp_currency']), ('CN', 'CNY'))
+        self.assertEqual((row['market'], row['msrp_currency']), ('CN', 'USD'))  # prices are converted; the CNY price stays in provenance
 
     def test_failed_search_is_not_remembered_as_empty(self):
         import asyncio

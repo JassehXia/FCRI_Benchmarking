@@ -86,6 +86,8 @@ export type ComparisonWorkspace = {
   axisRanges: { x: { min: string, max: string }, y: { min: string, max: string } }
   axisExcluded: { x: string[], y: string[] }
   selectionCollapsed: boolean
+  /** A graph's own filters, the same ones the main Database has (older graphs: derived from their sections). */
+  filters?: DatabaseFilters
 }
 
 export function createComparison(id: number, activeTab: ComparisonWorkspace['activeTab'] = 'data'): ComparisonWorkspace {
@@ -242,7 +244,8 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
 
   const params = workspace.params
   const modes = workspace.modes
-  const activeTab = isDatabase ? 'data' : workspace.activeTab
+  // The Database is always its table; a graph page is always the graph (its data comes from the filters in its header)
+  const activeTab = isDatabase ? 'data' : 'graphs'
   const sheetZoom = useSheetZoom()
   const selectedDataPoints = workspace.selectedDataPoints
   const unitSelections = workspace.unitSelections
@@ -329,8 +332,17 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
 
   // Main Database filters (Make, Model, MSRP, Year, Groups), saved per browser
   const [dbFilters, setDbFilters] = useState<DatabaseFilters>(readDatabaseFilters)
-  const dbFiltersOn = Object.values(dbFilters).some(list => list.length > 0)
-  const setDbFilter = (key: keyof DatabaseFilters, values: string[]) => setDbFilters(current => ({
+  // A graph keeps its own copy of the same filters (older graphs start from the makes, models and years they had picked)
+  const graphFilters: DatabaseFilters = workspace.filters ?? {
+    ...NO_DATABASE_FILTERS,
+    maker: unitSelections.maker ?? [], model: unitSelections.model ?? [], my: unitSelections.my ?? [],
+  }
+  const activeFilters = isDatabase ? dbFilters : graphFilters
+  const setActiveFilters = (next: DatabaseFilters | ((current: DatabaseFilters) => DatabaseFilters)) => isDatabase
+    ? setDbFilters(next)
+    : updateWorkspace('filters', current => typeof next === 'function' ? next(current ?? graphFilters) : next)
+  const dbFiltersOn = Object.values(activeFilters).some(list => list.length > 0)
+  const setDbFilter = (key: keyof DatabaseFilters, values: string[]) => setActiveFilters(current => ({
     ...current,
     [key]: values,
     // Models cascade from makes: drop picked models whose make is no longer selected
@@ -404,26 +416,15 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
 
   const globalMaker = globalFilters?.maker ?? ''
   const globalYear = globalFilters?.year ?? ''
-  const msrpBandTests = MSRP_BANDS.filter(band => dbFilters.msrp.includes(band.id)).map(band => band.test)
-  const results = useMemo(() => rows.filter(row => isDatabase
-    // Main Database: the side bar's global filters, then its own filters (each empty = all)
-    ? (!globalMaker || String(row.maker ?? '') === globalMaker) && (!globalYear || String(row.my ?? '') === globalYear) &&
-      (!dbFilters.maker.length || dbFilters.maker.includes(String(row.maker ?? ''))) &&
-      (!dbFilters.model.length || dbFilters.model.includes(String(row.model ?? ''))) &&
-      (!dbFilters.my.length || dbFilters.my.includes(String(row.my ?? ''))) &&
-      (!msrpBandTests.length || msrpBandTests.some(test => Number(row.msrp) > 0 && test(Number(row.msrp))))
-    : // SubSet: global filters, then its Add section selections
+  const msrpBandTests = MSRP_BANDS.filter(band => activeFilters.msrp.includes(band.id)).map(band => band.test)
+  // The Database and every graph filter the same way: the side bar's global filters, then Make, Model, MSRP and Year (each empty = all)
+  const results = useMemo(() => rows.filter(row =>
     (!globalMaker || String(row.maker ?? '') === globalMaker) && (!globalYear || String(row.my ?? '') === globalYear) &&
-    (includeAllUnits.make || !unitSelections.maker?.length || unitSelections.maker.includes(String(row.maker ?? ''))) &&
-    (includeAllUnits.model || !unitSelections.model?.length || unitSelections.model.includes(String(row.model ?? ''))) &&
-    (includeAllUnits.model || !unitSelections.class?.length || unitSelections.class.includes(String(row.class ?? ''))) &&
-    (includeAllUnits.year || !unitSelections.my?.length || unitSelections.my.includes(String(row.my ?? ''))) &&
-    (includeAllUnits.trim || !unitSelections.trim?.length || unitSelections.trim.includes(String(row.trim ?? ''))) &&
-    (includeAllUnits.trim || !unitSelections.pt?.length || unitSelections.pt.includes(String(row.pt ?? ''))) &&
-    (includeAllUnits.year || !yearRange.min || Number(row.my) >= Number(yearRange.min)) && (includeAllUnits.year || !yearRange.max || Number(row.my) <= Number(yearRange.max)) &&
-    (includeAllUnits.msrp || !msrpRange.min || Number(row.msrp) >= Number(msrpRange.min)) && (includeAllUnits.msrp || !msrpRange.max || Number(row.msrp) <= Number(msrpRange.max)) &&
-    contains(Object.values(row).map(display).join(' '), params.other)
-  ), [rows, params.other, unitSelections, includeAllUnits, yearRange, msrpRange, globalMaker, globalYear, isDatabase, dbFilters])
+    (!activeFilters.maker.length || activeFilters.maker.includes(String(row.maker ?? ''))) &&
+    (!activeFilters.model.length || activeFilters.model.includes(String(row.model ?? ''))) &&
+    (!activeFilters.my.length || activeFilters.my.includes(String(row.my ?? ''))) &&
+    (!msrpBandTests.length || msrpBandTests.some(test => Number(row.msrp) > 0 && test(Number(row.msrp))))
+  ), [rows, globalMaker, globalYear, JSON.stringify(activeFilters)])
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
     setIncludeAllUnits(current => ({ ...current, [sectionId]: false }))
@@ -532,6 +533,10 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     { title: '3rd row (RR)', keys: fields.filter(key => key.startsWith('rr_')) },
     { title: 'Other columns', keys: otherFieldKeys },
   ].filter(section => section.keys.length > 0)
+  // The Groups filter narrows which columns the axis and color menus offer (vehicle identity is always offered)
+  const inChosenGroups = (key: string) => !activeFilters.groups.length || DATABASE_COLUMNS.includes(key) || activeFilters.groups.some(group => inColumnGroup(key, group))
+  const axisSections = graphAxisSections.map(section => ({ ...section, keys: section.keys.filter(inChosenGroups) })).filter(section => section.keys.length)
+  const yAxisSections = graphYAxisSections.map(section => ({ ...section, keys: section.keys.filter(inChosenGroups) })).filter(section => section.keys.length)
   const chartFieldValue = (row: FeatureRow, key: string) => isFeatureKey(key) ? valueText(row, key) : display(row[key])
   const axisValues = Object.fromEntries(sectionFields.map(key => [key, [...new Set(results.map(row => chartFieldValue(row, key)).filter(value => value !== '—'))]]))
 
@@ -699,9 +704,22 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
   // Database filter choices from the records (Model cascades from the chosen makes; years newest first)
   const distinct = (list: FeatureRow[], key: string) => [...new Set(list.map(row => String(row[key] ?? '')).filter(Boolean))]
   const asOptions = (values: string[]) => values.map(value => ({ value, label: value }))
-  const dbMakeOptions = isDatabase ? asOptions(distinct(rows, 'maker').sort()) : []
-  const dbModelOptions = isDatabase ? asOptions(distinct(dbFilters.maker.length ? rows.filter(row => dbFilters.maker.includes(String(row.maker ?? ''))) : rows, 'model').sort()) : []
-  const dbYearOptions = isDatabase ? asOptions(distinct(rows, 'my').sort().reverse()) : []
+  const dbMakeOptions = asOptions(distinct(rows, 'maker').sort())
+  const dbModelOptions = asOptions(distinct(activeFilters.maker.length ? rows.filter(row => activeFilters.maker.includes(String(row.maker ?? ''))) : rows, 'model').sort())
+  const dbYearOptions = asOptions(distinct(rows, 'my').sort().reverse())
+  // Make, Model, MSRP, Year and Groups with Reset: the Database's filters, also used by every graph
+  const filterRow = <div className="database-filter-row" aria-label={isDatabase ? 'Database filters' : 'Graph filters'}>
+    <span className="database-filter-heading">Filters</span>
+    <MultiFilter label="Make" options={dbMakeOptions} selected={activeFilters.maker} onChange={values => setDbFilter('maker', values)} />
+    <MultiFilter label="Model" options={dbModelOptions} selected={activeFilters.model} onChange={values => setDbFilter('model', values)} />
+    <MultiFilter label="MSRP" options={MSRP_BANDS.map(band => ({ value: band.id, label: band.label }))} selected={activeFilters.msrp} onChange={values => setDbFilter('msrp', values)} />
+    <MultiFilter label="Year" options={dbYearOptions} selected={activeFilters.my} onChange={values => setDbFilter('my', values)} />
+    <MultiFilter label="Groups" options={COLUMN_GROUPS.map(title => ({ value: title, label: title }))} selected={activeFilters.groups} onChange={values => setDbFilter('groups', values)} />
+    <button type="button" className="database-filter-reset" onClick={() => setActiveFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Show every make, model, price, year and column">
+      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+      <span>Reset filters</span>
+    </button>
+  </div>
 
   return (
     <div className={`database-workspace${isDatabase ? ' is-database' : ''}`}>
@@ -735,18 +753,7 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
           </>}
         >
           {/* Filters, in the header between the title and the actions (always shown, so a filter that matches nothing can be undone) */}
-          <div className="database-filter-row" aria-label="Database filters">
-            <span className="database-filter-heading">Filters</span>
-            <MultiFilter label="Make" options={dbMakeOptions} selected={dbFilters.maker} onChange={values => setDbFilter('maker', values)} />
-            <MultiFilter label="Model" options={dbModelOptions} selected={dbFilters.model} onChange={values => setDbFilter('model', values)} />
-            <MultiFilter label="MSRP" options={MSRP_BANDS.map(band => ({ value: band.id, label: band.label }))} selected={dbFilters.msrp} onChange={values => setDbFilter('msrp', values)} />
-            <MultiFilter label="Year" options={dbYearOptions} selected={dbFilters.my} onChange={values => setDbFilter('my', values)} />
-            <MultiFilter label="Groups" options={COLUMN_GROUPS.map(title => ({ value: title, label: title }))} selected={dbFilters.groups} onChange={values => setDbFilter('groups', values)} />
-            <button type="button" className="database-filter-reset" onClick={() => setDbFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Show every make, model, price, year and column">
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              <span>Reset filters</span>
-            </button>
-          </div>
+          {filterRow}
         </SheetHeader>
       ) : (
       /* Toolbar shared with the main Database page: back button in place of its icon, then the SubSet name */
@@ -760,14 +767,14 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
           onChange={event => updateWorkspace('title', event.target.value)}
           onBlur={event => updateWorkspace('title', event.target.value.trim() || 'Untitled Graph')}
         />}
-        subtitle={loading ? 'Loading records…' : `${sortedResults.length} records · ${tableFields.length} fields`}
-        view={activeTab}
-        onViewChange={setActiveTab}
+        subtitle={loading ? 'Loading records…' : `${sortedResults.length} of ${rows.length} records`}
         actions={<>
-          {activeTab === 'data' && <SheetZoomControls {...sheetZoom} />}
           <SheetDownloadButton onClick={() => downloadCsv(workspace.title, tableFields.filter((field, index) => tableFields.indexOf(field) === index), sortedResults)} />
         </>}
-      />
+      >
+        {/* The same filters as the main Database pick the records this graph uses */}
+        {filterRow}
+      </SheetHeader>
       )}
 
       <main className="workspace-content">
@@ -835,8 +842,8 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
                       effectiveXAxis={effectiveXAxis}
                       effectiveYAxis={effectiveYAxis}
                       effectiveColorBy={effectiveColorBy}
-                      graphAxisSections={graphAxisSections}
-                      graphYAxisSections={graphYAxisSections}
+                      graphAxisSections={axisSections}
+                      graphYAxisSections={yAxisSections}
                       variableLabel={variableLabel}
                       setGroupBy={setGroupBy}
                       setYAxis={setYAxis}
@@ -1125,6 +1132,7 @@ function GraphAxes({
   axisRanges,
   setAxisRanges,
   axisExcluded,
+  setAxisExcluded,
   axisValues,
 }: {
   effectiveXAxis: string
@@ -1156,26 +1164,39 @@ function GraphAxes({
   axisRanges: ComparisonWorkspace['axisRanges']
   setAxisRanges: (value: ComparisonWorkspace['axisRanges'] | ((current: ComparisonWorkspace['axisRanges']) => ComparisonWorkspace['axisRanges'])) => void
   axisExcluded: ComparisonWorkspace['axisExcluded']
+  setAxisExcluded: (value: ComparisonWorkspace['axisExcluded'] | ((current: ComparisonWorkspace['axisExcluded']) => ComparisonWorkspace['axisExcluded'])) => void
   axisValues: Record<string, string[]>
 }) {
   const [openMenu, setOpenMenu] = useState<'x' | 'y' | 'color' | null>(null)
+  const [search, setSearch] = useState('')
   const axisRowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    setSearch('')
     if (!openMenu) return
-    const closeOnOutsideClick = (event: MouseEvent) => {
+    // Capture phase, so a click anywhere off the menu closes it even where the page stops the click
+    const closeOnOutsideClick = (event: Event) => {
       if (axisRowRef.current && !axisRowRef.current.contains(event.target as Node)) setOpenMenu(null)
     }
-    document.addEventListener('mousedown', closeOnOutsideClick)
-    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpenMenu(null) }
+    document.addEventListener('pointerdown', closeOnOutsideClick, true)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick, true)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
   }, [openMenu])
   const addSelected = (value: string) => {
     if (value && !selectedDataPoints.includes(value)) setSelectedDataPoints(current => [...current, value])
   }
-  const options = selectedOptions.filter(key => key !== '__count')
-  const menu = (kind: 'x' | 'y' | 'color', items: string[]) => kind === 'color' ? <VariableMenu
-    sections={variableSections.map(section => ({ ...section, fieldKeys: section.fieldKeys.filter(key => selectedDataPoints.includes(key)) })).filter(section => section.fieldKeys.length)}
-    variableSearch=""
-    setVariableSearch={() => undefined}
+  // Every column, grouped as in the Database (and narrowed by its Groups filter); the search box finds one
+  const matches = (key: string) => !search.trim() || `${variableLabel(key)} ${key}`.toLowerCase().includes(search.trim().toLowerCase())
+  const grouped = (sections: { title: string, keys: string[] }[]) => sections.map(section => ({ ...section, keys: section.keys.filter(matches) })).filter(section => section.keys.length)
+  const searchBox = <input className="variable-search" aria-label="Find a variable" placeholder="Find a variable" value={search} onChange={event => setSearch(event.target.value)} autoFocus />
+  void selectedOptions; void allOptions; void variableSections
+  const menu = (kind: 'x' | 'y' | 'color') => kind === 'color' ? <VariableMenu
+    sections={grouped(graphAxisSections).map(section => ({ id: section.title, title: section.title, fieldKeys: section.keys, groups: [] }))}
+    variableSearch={search}
+    setVariableSearch={setSearch}
     toggleVariableField={() => undefined}
     selectedDataPoints={selectedDataPoints}
     setSelectedDataPoints={setSelectedDataPoints}
@@ -1193,16 +1214,20 @@ function GraphAxes({
     setVariableValueExcluded={setVariableValueExcluded}
     resetVariableColors={resetVariableColors}
   /> : <div className="graph-variable-menu" role="dialog" aria-label={`${kind} axis variables`}>
-    {items.map(key => <label className="graph-variable-option" key={key}>
+    {searchBox}
+    {[...(kind === 'y' && matches('__count') ? [{ title: '', keys: ['__count'] }] : []), ...grouped(kind === 'x' ? graphAxisSections : graphYAxisSections)].map(section => <div key={section.title || 'count'}>
+    {section.title && <strong className="graph-variable-group">{section.title}</strong>}
+    {section.keys.map(key => <label className="graph-variable-option" key={key}>
       <input type="checkbox" checked={kind === 'x' ? effectiveXAxis === key : kind === 'y' ? effectiveYAxis === key : effectiveColorBy.includes(key)} onChange={() => {
         if (kind === 'x') { setGroupBy(effectiveXAxis === key ? '' : key); setCategoryOrder([]); addSelected(key); setOpenMenu(null) }
         else if (kind === 'y') { setYAxis(effectiveYAxis === key ? '' : key); addSelected(key); setOpenMenu(null) }
         else setColorBy(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key])
       }} />
       <span>{variableLabel(key)}</span>
-      {kind === 'color' && effectiveColorBy.includes(key) && <input type="color" value={variableColors[key] ?? '#c0392b'} aria-label={`Change ${variableLabel(key)} color`} onClick={event => event.stopPropagation()} onChange={event => setVariableColors(current => ({ ...current, [key]: event.target.value }))} />}
     </label>)}
-    {kind !== 'color' && ((kind === 'x' && effectiveXAxis) || (kind === 'y' && effectiveYAxis && effectiveYAxis !== '__count')) && (() => {
+    </div>)}
+    {!grouped(kind === 'x' ? graphAxisSections : graphYAxisSections).length && !(kind === 'y' && matches('__count')) && <p className="graph-variable-empty">No matching variables.</p>}
+    {((kind === 'x' && effectiveXAxis) || (kind === 'y' && effectiveYAxis && effectiveYAxis !== '__count')) && (() => {
       const key = kind === 'x' ? effectiveXAxis : effectiveYAxis
       const values = axisValues[key] ?? []
       const numeric = values.length > 0 && values.every(value => Number.isFinite(Number(value.replace(/[$,]/g, ''))))
@@ -1219,9 +1244,9 @@ function GraphAxes({
     setOpenMenu(openMenu === kind ? null : kind)
   }
   return <div className="graph-axis-row" ref={axisRowRef} onClick={event => event.stopPropagation()}>
-    <div className="graph-axis-picker"><span>X axis</span><button type="button" onClick={event => toggleMenu(event, 'x')}>{effectiveXAxis ? variableLabel(effectiveXAxis) : 'Select variable'} ▾</button>{openMenu === 'x' && menu('x', options)}</div>
-    <div className="graph-axis-picker"><span>Y axis</span><button type="button" onClick={event => toggleMenu(event, 'y')}>{effectiveYAxis ? variableLabel(effectiveYAxis) : 'Select variable'} ▾</button>{openMenu === 'y' && menu('y', ['__count', ...options])}</div>
-    <div className="graph-axis-picker graph-color-picker" onClick={event => event.stopPropagation()}><span>Variable color <small>(optional)</small></span><button type="button" aria-haspopup="dialog" aria-expanded={openMenu === 'color'} onClick={event => toggleMenu(event, 'color')}>{effectiveColorBy.length ? `${effectiveColorBy.length} selected` : 'Select variables'} ▾</button>{openMenu === 'color' && <div className="graph-local-popup" onClick={event => event.stopPropagation()}>{menu('color', allOptions)}</div>}</div>
+    <div className="graph-axis-picker"><span>X axis</span><button type="button" onClick={event => toggleMenu(event, 'x')}>{effectiveXAxis ? variableLabel(effectiveXAxis) : 'Select variable'} ▾</button>{openMenu === 'x' && menu('x')}</div>
+    <div className="graph-axis-picker"><span>Y axis</span><button type="button" onClick={event => toggleMenu(event, 'y')}>{effectiveYAxis ? variableLabel(effectiveYAxis) : 'Select variable'} ▾</button>{openMenu === 'y' && menu('y')}</div>
+    <div className="graph-axis-picker graph-color-picker" onClick={event => event.stopPropagation()}><span>Variable color <small>(optional)</small></span><button type="button" aria-haspopup="dialog" aria-expanded={openMenu === 'color'} onClick={event => toggleMenu(event, 'color')}>{effectiveColorBy.length ? `${effectiveColorBy.length} selected` : 'Select variables'} ▾</button>{openMenu === 'color' && <div className="graph-local-popup" onClick={event => event.stopPropagation()}>{menu('color')}</div>}</div>
   </div>
 }
 

@@ -1,5 +1,5 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, Image, LineChart, MessageSquareQuote, Rows2, TrendingUp, Trophy } from 'lucide-react'
-import type { TabItem } from '../../types/workspace'
+import { BarChart3, Binary, Columns2, Database, DollarSign, Image, LineChart, MessageSquareQuote, Rows2, Trophy } from 'lucide-react'
+import type { TabItem, WindowId } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
   {
@@ -10,13 +10,6 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'C-Suite intelligence & market adoption curves',
     badge: 'Industry Benchmark',
     presetConfig: { maker: '', year: '2025' },
-  },
-  {
-    id: 'market',
-    title: 'Market & Trends',
-    Icon: TrendingUp,
-    description: 'Market-wide seat feature adoption, trends by model year, brand positioning, and gaps',
-    badge: 'Market Intelligence',
   },
   {
     id: 'winloss',

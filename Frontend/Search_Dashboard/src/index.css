@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;900&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@125,900&family=DM+Sans:wght@300;400;500;600;900&family=JetBrains+Mono:wght@400;500&display=swap');
 @import 'tailwindcss';
 
 @theme {
@@ -43,7 +43,6 @@ body {
   background-color: var(--background);
   color: var(--foreground);
 }
-
 
 input, select, textarea {
   font-family: var(--font-mono);
@@ -1253,7 +1252,6 @@ input, select, textarea {
 .multi-filter-footer button { border: 0; background: transparent; color: #2563eb; font: 600 11px var(--font-sans); cursor: pointer; }
 .multi-filter-footer button:disabled { color: #cbd5e1; cursor: default; }
 
-
 /* ---- Data table (Database and SubSets) ----
    The original Database's look (light slate header and row-number column, monospace 11px text, bold
    make / model, green MSRP, soft row hover) with spreadsheet cells: full gridlines and an outlined clicked cell. */
@@ -1277,7 +1275,6 @@ input, select, textarea {
 .subset-table .is-key { color: #0f172a; font-weight: 700; }
 .subset-table .is-price { color: #047857; font-weight: 700; }
 .subset-table .is-empty { color: #94a3b8; }
-
 
 /* Main Database: white header holding the filters, and the table filling the rest of the window edge to edge */
 .database-workspace.is-database { background: #fff; }
@@ -1382,32 +1379,89 @@ input, select, textarea {
 .graph-dashboard-content { padding-top: 12px; }
 .new-graph-card, .new-graph-card:hover { color: #64748b; }
 
-/* ---- Market & Trends ---- */
-.market-trends .sheet-header { background: #fff; min-height: 60px; padding: 14px 16px; flex-wrap: nowrap; }
-.market-trends .sheet-header-main, .market-trends .sheet-header-actions { flex: 0 0 auto; }
-.market-trends .sheet-header-middle { flex: 1 1 0; }
-.market-trends .sheet-title { font-size: 16px; line-height: 20px; }
-.market-trends .sheet-subtitle { font-size: 11px; line-height: 15px; }
-.market-trends .database-filter-row { margin: 0; justify-content: center; }
-.market-trends .sheet-view-switch button { padding: 0 10px; font-size: 11px; }
-.market-pick { display: flex; height: 26px; align-items: center; gap: 4px; padding: 0 4px 0 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #64748b; font: 500 11px var(--font-sans); }
-.market-pick:focus-within { border-color: #2563eb; }
-.market-pick select { border: 0; background: transparent; color: #0f172a; font: 600 11px var(--font-sans); outline: 0; cursor: pointer; }
+/* Page headings (Wins and Losses, Insights): the Database heading layout, white, title on the left and actions on the right */
+.page-sheet .sheet-header { background: #fff; min-height: 60px; padding: 14px 16px; }
+.page-sheet .sheet-header-main { flex: 1 1 auto; }
+.page-sheet .sheet-header-actions { flex: 0 0 auto; }
+.page-sheet .sheet-heading { min-width: 0; }
+.page-sheet .sheet-subtitle { overflow: hidden; text-overflow: ellipsis; }
+.page-sheet .sheet-header-middle { flex: 1 1 0; }
+.page-sheet .sheet-title { font-size: 16px; line-height: 20px; }
+.page-sheet .sheet-subtitle { font-size: 11px; line-height: 15px; }
+.page-sheet .database-filter-row { margin: 0; justify-content: center; }
+.page-sheet .sheet-view-switch button { padding: 0 10px; font-size: 11px; }
 
-.market-heatmap { width: 100%; border-collapse: separate; border-spacing: 2px; font: 11px var(--font-sans); }
-.market-heatmap thead th { height: 92px; padding: 0 2px 6px; color: #475569; font-weight: 600; vertical-align: bottom; }
-.market-heatmap thead th span { display: inline-block; max-height: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
-.market-heatmap th.is-make { min-width: 120px; padding: 4px 8px; color: #0f172a; text-align: left; vertical-align: middle; white-space: nowrap; }
-.market-heatmap thead th.is-make { vertical-align: bottom; }
-.market-heatmap tbody th.is-make span { display: block; color: #94a3b8; font-size: 10px; font-weight: 400; }
-.market-heatmap td { min-width: 42px; padding: 6px 4px; border-radius: 4px; text-align: center; font-variant-numeric: tabular-nums; }
-.market-heatmap td.is-score { background: #f1f5f9; color: #0f172a; font-weight: 700; }
-.market-heatmap tbody tr { cursor: pointer; }
-.market-heatmap tbody tr:hover th.is-make { color: #2563eb; }
-.market-heatmap tbody tr.is-focus th.is-make { color: #c0392b; box-shadow: inset 3px 0 0 #c0392b; }
-.market-heatmap tbody tr.is-focus td { box-shadow: inset 0 0 0 1.5px #c0392b; }
+/* Heading bars stay on screen while the page scrolls (Database, Graphs, Wins and Losses, Insights, SubSets) */
+.sheet-header { position: sticky; top: 0; z-index: 30; }
+.page-sheet .sheet-header { box-shadow: 0 1px 0 #e2e8f0; }
+.graph-dashboard-top { position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 1px solid #e2e8f0; }
+/* A heading with filters in the middle keeps its title compact so the filters get the room */
+.page-sheet .sheet-header:has(.sheet-header-middle) .sheet-header-main { flex: 0 0 auto; }
 
-.market-entry { width: 100%; border-collapse: collapse; font: 12px var(--font-sans); }
-.market-entry th { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; color: #475569; font-weight: 600; text-align: left; background: #f8fafc; }
-.market-entry td { padding: 7px 10px; border-bottom: 1px solid #f1f5f9; color: #0f172a; font-variant-numeric: tabular-nums; }
-.market-entry tbody tr:hover td { background: #f8fafc; }
+/* Insights filters inside the heading: compact controls in one wrapping row */
+.insights-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; }
+.insights-filters select, .insights-filters button, .insights-filters input { padding: 3px 8px; font-size: 12px; }
+.insights-filters input { width: 4.5rem; }
+
+/* Market Trends: Change graph menu (presets, then a box to describe a graph) */
+.trends-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: flex; width: 320px; flex-direction: column; padding: 6px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; box-shadow: 0 16px 36px -14px rgba(15, 23, 42, .35); }
+.trends-menu > button { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; }
+.trends-menu > button:hover { background: #f1f5f9; }
+.trends-menu > button.is-current { background: #fdf4f3; }
+.trends-menu > button b { color: #0f172a; font: 600 12px var(--font-sans); }
+.trends-menu > button.is-current b { color: #c0392b; }
+.trends-menu > button span { color: #64748b; font-size: 11px; }
+
+/* Market Trends panel: fills the screen under the heading at first (height set in TrendsPanel) */
+.trends-panel { display: flex; min-height: 460px; flex-direction: column; margin-bottom: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.trends-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px) minmax(0, 1fr); align-items: start; gap: 16px; padding: 18px 22px 8px; }
+@media (max-width: 900px) { .trends-head { grid-template-columns: 1fr; } }
+.trends-title { color: #0f172a; font: 700 22px/1.2 var(--font-sans); }
+.trends-graph-title { margin-top: 4px; color: #c0392b; font: 600 12px var(--font-sans); }
+.trends-body { display: flex; min-height: 0; flex: 1; flex-direction: column; padding: 4px 22px 18px; }
+.trends-chart { min-height: 280px; flex: 1; }
+.trends-split { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; }
+@media (max-width: 1000px) { .trends-split { grid-template-columns: 1fr; } }
+.trends-split .trends-chart { height: 100%; }
+/* Change graph: a button that opens into a search box with the graphs listed below */
+.trends-picker { position: relative; }
+.trends-picker-button, .trends-picker-search { display: flex; width: 100%; height: 34px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font: 600 12px var(--font-sans); }
+.trends-picker-button { justify-content: center; cursor: pointer; transition: border-color .15s, background-color .15s; }
+.trends-picker-button:hover { border-color: #94a3b8; background: #f8fafc; }
+.trends-picker-search { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); color: #64748b; }
+.trends-picker-search input { min-width: 0; flex: 1; border: 0; background: transparent; color: #0f172a; font: 12px var(--font-sans); outline: 0; }
+.trends-picker .trends-menu { left: 0; right: 0; width: auto; }
+.trends-menu-empty { padding: 8px 10px; color: #64748b; font-size: 11px; }
+
+/* Tab strip "+": on hover only a circle around the plus darkens, not the whole strip cell */
+.tab-plus-circle { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 999px; transition: background-color .15s, color .15s; }
+.tab-plus:hover .tab-plus-circle { background-color: var(--color-slate-900); color: #fff; }
+:root[data-theme="light"] .tab-plus:hover .tab-plus-circle { background-color: #f2f2f2; color: #111111; }
+
+/* Dragging a tab over a pane's left or right edge: a red line on that side means "drop to split here" */
+.split-drop-hint { position: absolute; top: 0; bottom: 0; z-index: 50; width: 50%; pointer-events: none; background: rgba(192, 57, 43, .06); }
+.split-drop-hint.is-left { left: 0; box-shadow: inset 4px 0 0 #c0392b; }
+.split-drop-hint.is-right { right: 0; box-shadow: inset -4px 0 0 #c0392b; }
+
+/* Honda wordmark: the official logo file when present, otherwise heavy, upright, extra-wide letters like the real one */
+.honda-logo-img { display: block; height: 14px; width: auto; }
+.honda-wordmark { font-family: 'Archivo', 'Arial Black', sans-serif; font-size: 15px; font-weight: 900; font-stretch: 125%; letter-spacing: .02em; line-height: 1; -webkit-text-stroke: 0; }
+
+/* Gray page behind white sections (same as Insights and Wins and Losses): Graphs page, graph maker, home page */
+.graph-dashboard { background: #f8fafc; }
+.database-workspace:not(.is-database) .workspace-content { background: #f8fafc; padding: 16px; }
+.database-workspace:not(.is-database) .workspace-main { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+:root[data-theme="light"] .home-canvas { background-color: #f8fafc; }
+
+/* Graph maker axis and color menus: every column, grouped like the Database, with a search box */
+.graph-variable-menu .variable-search { margin-bottom: 4px; }
+.graph-variable-group { display: block; margin: 8px 0 2px; color: #0f172a; font: 700 11px var(--font-sans); }
+.graph-variable-empty { padding: 6px 2px; color: #94a3b8; font-size: 11px; }
+
+/* Graph maker heading: same as the Database heading (white, 60px tall, 16px title), filters centered between title and actions */
+.database-workspace:not(.is-database) .sheet-header { min-height: 60px; flex-wrap: nowrap; align-items: center; padding: 14px 16px; background: #fff; }
+.database-workspace:not(.is-database) .sheet-header-main, .database-workspace:not(.is-database) .sheet-header-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+.database-workspace:not(.is-database) .sheet-header-middle { flex: 1 1 0; justify-content: center; }
+.database-workspace:not(.is-database) .database-filter-row { margin: 0; justify-content: center; row-gap: 6px; }
+.database-workspace:not(.is-database) .sheet-title { font-size: 16px; line-height: 20px; }
+.database-workspace:not(.is-database) .sheet-subtitle { font-size: 11px; line-height: 15px; }
