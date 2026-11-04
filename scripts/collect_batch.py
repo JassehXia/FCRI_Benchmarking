@@ -5,13 +5,13 @@
     python -m scripts.collect_batch --class MPV --year 2026 --run   # same year as the Excel, for compare_excel
 
 Pass 1 reads the official site only (no web search). Pass 2 (gap fill) re-uses pass 1's saved pages, does no
-browsing, and asks Gemini's grounded web search for the fields still missing; facts still need exact quotes.
+browsing, and reads review-site pages found in their sitemaps for the fields still missing; facts still need exact quotes.
 
 Vehicles already complete in staging finish without browsing or model calls. When a site shows an
 older model year than requested, the next year in `years` is tried on the pages already captured
 (no new browsing). The batch stops on the first sign of bot blocking and never retries a blocked site.
 
-A vehicle without a `url` gets one: with --run, one search call finds the model's page on the brand's site
+A vehicle without a `url` gets one: with --run, the brand site's sitemap gives the model's page (no model call)
 (config/brand_domains.json) and it is written back to vehicles.json, so later runs reuse the same start page.
 Entries with "skip": true are left out.
 """

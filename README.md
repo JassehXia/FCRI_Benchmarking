@@ -1,4 +1,70 @@
 # FCRI_Benchmarking
+
+## Setup
+
+Requirements: Python 3.12, Node.js 22 (for the dashboard), a Supabase project, and AWS credentials with
+Amazon Bedrock access.
+
+```sh
+python3.12 -m venv .venv-agent
+.venv-agent/bin/pip install -r requirements.txt
+.venv-agent/bin/python -m playwright install chromium
+cp .env.example .env        # then fill it in
+```
+
+On Windows the interpreter is `.venv-agent\Scripts\python.exe`; use it wherever this README says
+`.venv-agent/bin/python`.
+
+### Environment (`.env`)
+
+`.env.example` lists every variable. What you need:
+
+| Variable | Needed for | Notes |
+| --- | --- | --- |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | everything | Keys stay on the server |
+| `AWS_REGION` | model calls | `us-east-1` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | model calls | Or any other AWS credential source (`~/.aws/credentials`, `aws sso login`, an IAM role) |
+| `LLM_BROWSER_MODEL`, `LLM_EXTRACTION_MODEL`, `LLM_VISION_MODEL`, `LLM_CHAT_MODEL` | optional | Bedrock model IDs; defaults below |
+
+All model calls go through Amazon Bedrock's Converse API (`services/llm/client.py`):
+
+| Job | Default model | Variable |
+| --- | --- | --- |
+| Browser agent (sees a screenshot of the page each step) | Kimi K3, `us.moonshotai.kimi-k3` | `LLM_BROWSER_MODEL` |
+| Reading pages into seat fields; dashboard chat | DeepSeek V3.2, `deepseek.v3.2` | `LLM_EXTRACTION_MODEL` (`LLM_CHAT_MODEL` for chat) |
+| Feature pictures | Nova Pro, `us.amazon.nova-pro-v1:0` | `LLM_VISION_MODEL` |
+
+The account needs `bedrock:InvokeModel` for these models in the region. On the OSU Innovation Sandbox, Claude
+models (Marketplace subscription) and Nova web grounding (`bedrock:InvokeTool`) are not permitted; the defaults
+avoid both. Sandbox keys come from the SSO portal ("Access keys"), are temporary, and need
+`AWS_SESSION_TOKEN`; refresh them in `.env` when calls start failing with expired-token errors. Check access with:
+
+```sh
+.venv-agent/bin/python -c "from dotenv import load_dotenv; load_dotenv(); from services.llm import converse; from services.llm.client import EXTRACTION_MODEL, text_of; print(text_of(converse(EXTRACTION_MODEL, [{'text': 'Say ok'}])))"
+```
+
+Web search uses no API: official and review-site pages are found from the sites' own sitemaps
+(`services/agent/web_search.py`). Many US review sites refuse scripted reads (403), so most data comes from the
+manufacturer's site.
+
+### Running
+
+```sh
+.venv-agent/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload   # API + agent
+.venv-agent/bin/python -m unittest discover -s tests                              # tests
+```
+
+Collect one vehicle (about 5–15 minutes and $0.05–0.20 of Bedrock usage; the browser agent takes ~50 s a step):
+
+```sh
+.venv-agent/bin/python -m scripts.collect --brand Toyota --model Camry --year 2027 \
+  --url https://www.toyota.com/camry/features/ --fresh --max-steps 20 --max-model-calls 45
+```
+
+Use the model year the manufacturer's site currently shows (toyota.com, kia.com and hyundaiusa.com show MY2027
+as of November 2026); a run for a year the site no longer shows reports that and stops. Each browser step's
+screenshot is saved to `output/agent_screens/<time>-<kind>/` for checking what the agent saw.
+
 ## Database dashboard
 
 The dashboard reads `fcri_features` using `/api/features` on the existing FastAPI
@@ -65,8 +131,8 @@ Use `--brand`, `--model`, `--year` and `--url` for another vehicle. The defaults
 are 20 model calls and at most 12 browser steps per collection; the same controls
 are available as `max_model_calls`, `browser_step_limit`, and `allow_paid_calls`
 on the API. Calls across browser navigation, extraction, and search share the
-ceiling. These are work limits, **not dollar limits**. Local costs remain
-estimates; check OSU gateway spend and use its budget controls for a dollar cap.
+ceiling. These are work limits, **not dollar limits**. Local costs are
+estimates from public Bedrock prices; check AWS Billing / Cost Explorer for actual spend.
 
 `--fresh` disables automatic reuse when a refresh is needed. `--reuse-run ID`
 uses that run's saved captures without official navigation; pair it with
@@ -96,9 +162,9 @@ processed. Runs with a verified complete inventory and no researchable gaps fini
 without browsing or model calls. Missing-field searches have no time-based cooldown.
 `--fresh` bypasses saved-data reuse.
 
-Search first: before the browser agent, one grounded search looks for the official spec or comparison pages
-(of the missing trims, or the whole lineup), official site first, then spec sites. Results open in plain
-Playwright without model calls; pages that mention the model year are kept. Official pages are read as usual;
+Search first: before the browser agent, the official site's sitemap (then review sites' sitemaps) gives the
+spec or comparison pages whose address names the model; no model call or search API is used. Results open in
+plain Playwright; pages that mention the model year are kept. Official pages are read as usual;
 pages from other sites may add trims and values, all labelled `third_party`, and official evidence replaces them
 later. Pages describing another model year are not used. If they add trims, the browser agent is
 skipped for that run. A search that found no new pages is not repeated unless `--retry-discovery` is set; the
@@ -110,8 +176,8 @@ own row. When it finishes, `fcri_features` rows are pointed at it and the older 
 old rows; a failed delete is only logged.
 Older cached fact results may need one extraction to populate the new compact key.
 
-Gemini Flash is the default for browsing and extraction. Extraction output is capped
-at 16384 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
+Kimi K3 (browsing) and DeepSeek V3.2 (extraction) on Bedrock are the defaults. Extraction output is capped
+at 8192 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
 is rejected, not saved as evidence. Call allowances remain per run, not dollar or
 batch token limits. This pipeline collects the configured benchmark fields, one
 model/year at a time; it does not automatically collect an entire manufacturer.
@@ -120,8 +186,8 @@ model/year at a time; it does not automatically collect an entire manufacturer.
 
 `config/vehicles.json` lists the MPV, HD3 and AD3 models from the FCRI spreadsheet, with their class,
 the target model years (newest first) and an official starting URL. Only the MPV start pages are set; a
-vehicle without one gets it automatically during `--run`: one search call finds the model's page on the brand's
-site (`config/brand_domains.json`) and writes it back to `vehicles.json` (`url_source: search`), so later runs
+vehicle without one gets it automatically during `--run`: the brand site's sitemap gives the model's page
+(no model call) on the brand's site (`config/brand_domains.json`) and writes it back to `vehicles.json` (`url_source: search`), so later runs
 match their saved history. Entries with `"skip": true` are left out. Without `--run` the batch only prints its
 plan; it makes no browser or model calls:
 
@@ -139,8 +205,8 @@ are saved with `class`, and a report is written to `output/`.
 `data_source` = `excel` or `scraped`. The dashboard can filter and group by Source.
 
 Each vehicle runs in two passes. Pass 1 reads the official site only. Pass 2 (gap fill, at most
-`--gap-fill-calls`, default 6) reuses pass 1's saved pages without browsing and uses Gemini grounded web
-search for the fields still missing. `--no-web-search` skips pass 2. `--year 2026` collects the
+`--gap-fill-calls`, default 6) reuses pass 1's saved pages without browsing and reads review-site pages
+found in their sitemaps for the fields still missing. `--no-web-search` skips pass 2. `--year 2026` collects the
 spreadsheet's year so the results can be checked against it without model calls:
 
 ```sh
@@ -153,8 +219,9 @@ with the scraper's quote and source link, to `output/compare_<class>_<year>.csv`
 ## Status and next steps (2026-10-07)
 
 Goal: replace the Excel (`2025_data`) with scraped data (`fcri_features`), segment by segment, MY2026 only.
-Order: MPV → HD3 → AD3. Every model call goes through the OSU LiteLLM gateway (Gemini 3 Flash, about $0.01
-per call). Do not run collections without checking the call ceiling first.
+Order: MPV → HD3 → AD3. Every model call goes through Amazon Bedrock (see Setup; about $0.05–0.20 per
+vehicle). Do not run collections without checking the call ceiling first. The MPV results below were collected
+with the earlier Gemini setup.
 
 ### MPV status
 
@@ -215,7 +282,7 @@ browser tab after a collection run.
 ### Pipeline behaviour added this round
 
 - A trim/drivetrain counts as recorded when the page address or title names the trim and the page states the
-  drive type (per-trim spec pages); recording is limited to two attempts.
+  drive type (per-trim spec pages); recording is limited to three attempts.
 - About 8 calls of each pass-1 budget are kept for reading pages; web search leaves one call to read results.
 - A later or failed run never erases a documented value.
 - Premium equipment missing from a complete official spec page is NA with status `not_listed`; basic
@@ -229,3 +296,16 @@ browser tab after a collection run.
 - A fact that names no trim reaches every trim only from an official page, and never for MSRP, seat counts or weight.
 - Trim names are matched loosely ("sx-prestige" = "SX Prestige", "LX FWD" = "LX [gas]" on an all-FWD van,
   "MPV Hybrid LXS" = "LXS [Hybrid]"); duplicate rows left by older runs are merged and deleted on the next run.
+
+### Pipeline behaviour added with the Bedrock move (2026-11)
+
+- The browser agent sees a screenshot of the page with each step. Its tools take plain arguments and each reply
+  names the next call. `record_inventory(year, configurations)` finds the proof on the captured pages itself and
+  lists what is still missing. A lineup with one drivetrain stated once ("Drivetrain: Front-Wheel Drive") counts
+  for every trim on the comparison.
+- Capture presses a comparison's "Expand all" control and reads unlabelled icon cells (check = standard,
+  dash = not available).
+- The browser agent keeps its full step budget until the trim lineup is confirmed.
+- A price or weight that names only the trim is not copied to each of its drivetrains; it is used only when the
+  trim has one drivetrain.
+- MSRP is stored in USD; a foreign price is converted and the original price and rate are kept in provenance.
