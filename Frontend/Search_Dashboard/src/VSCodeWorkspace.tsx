@@ -9,7 +9,6 @@ import GraphDashboard, { GRAPH_SESSIONS_EVENT, getGraphSession } from './GraphDa
 import GraphBuilderPage from './GraphBuilderPage'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
-import MarketTrends from './MarketTrends'
 import PriceTierAnalysis from './PriceTierAnalysis'
 import VerbatimsPage from './VerbatimsPage'
 import FeaturePictures from './FeaturePictures'
@@ -356,6 +355,36 @@ export default function VSCodeWorkspace() {
     setFocusedPane(src !== dst && panes[src].tabs.length === 1 && src < dst ? dst - 1 : dst)
   }
 
+  /**
+   * Drops a dragged tab on the left or right edge of a pane: a new pane opens on that side holding the tab.
+   * The pane it came from closes if the move leaves it empty.
+   */
+  function splitWithTab(from: { pane: number; index: number }, toPane: number, side: 'left' | 'right') {
+    const src = from.pane - 1
+    const dst = toPane - 1
+    const tab = panes[src]?.tabs[from.index]
+    // A pane's only tab has nothing to split off from
+    if (!tab || (src === dst && panes[src].tabs.length === 1)) return
+    const at = side === 'left' ? dst : dst + 1
+    const srcAfter = src >= at ? src + 1 : src
+    const srcEmptied = panes[src].tabs.length === 1
+    setPanes(prev => {
+      const half = prev[dst].size / 2
+      let list = prev.map((p, i) => {
+        let next = i === dst ? { ...p, size: half } : p
+        if (i === src) {
+          const tabs = next.tabs.filter((_, j) => j !== from.index)
+          next = { ...next, tabs, active: next.active === tab.key ? tabs[tabs.length - 1]?.key ?? null : next.active }
+        }
+        return next
+      })
+      list = [...list.slice(0, at), { ...newPane(half), tabs: [tab], active: tab.key }, ...list.slice(at)]
+      if (srcEmptied) list = withoutPane(list, srcAfter)
+      return list
+    })
+    setFocusedPane(srcEmptied && srcAfter < at ? at - 1 : at)
+  }
+
   /** Drags the divider after pane `index`, trading width between it and the next pane. */
   function startResize(index: number, e: { preventDefault: () => void; clientX: number }) {
     e.preventDefault()
@@ -468,17 +497,6 @@ export default function VSCodeWorkspace() {
         )
       case 'graphdashboard':
         return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
-      case 'market':
-        return (
-          <MarketTrends
-            key={compKey}
-            rows={rows}
-            globalMaker={globalMaker}
-            globalYear={globalYear}
-            onOpenDatabase={maker => openWindow('raw', paneNumber, false, { maker })}
-            onOpenWinLoss={() => openWindow('winloss', paneNumber, false, ALL_WINDOWS.find(w => w.id === 'winloss')?.presetConfig)}
-          />
-        )
       case 'winloss':
         return (
           <WinLossBenchmark
@@ -701,6 +719,10 @@ export default function VSCodeWorkspace() {
                   onTabDragStart={tabIndex => setDraggedTab({ pane: index + 1, index: tabIndex })}
                   onTabDrop={toIndex => {
                     if (draggedTab) moveTab(draggedTab, index + 1, toIndex)
+                    setDraggedTab(null)
+                  }}
+                  onTabSplit={side => {
+                    if (draggedTab) splitWithTab(draggedTab, index + 1, side)
                     setDraggedTab(null)
                   }}
                   onTabDragEnd={() => setDraggedTab(null)}

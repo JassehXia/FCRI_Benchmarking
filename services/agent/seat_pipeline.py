@@ -23,6 +23,7 @@ from services.scraping.page_capture import cell_status, package_name, seat_text
 from services.interpretation.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
 from services.validation.validator import official
+from services.interpretation.currency import to_usd
 
 logger = logging.getLogger(__name__)
 # Spec pages often write the drive type without "drive" ("Drive type Front-wheel").
@@ -80,6 +81,8 @@ def saved_route(request):
 
 # Never copied to every trim from a fact that names no trim.
 PER_TRIM = {'msrp', 'positions', 'optional_positions', 'total_weight'}
+# Plausible new-vehicle price range in USD; anything outside it after conversion is a misread price.
+MSRP_RANGE_USD = (5_000, 1_000_000)
 POWERTRAIN_WORDS = re.compile(r'hybrid|phev|gas', re.I)
 
 
@@ -578,8 +581,9 @@ class Collector:
             else:
                 reason = 'not_found_after_web_search' if searched and field not in NOT_RESEARCHED else 'not_published_or_not_searched'
                 values[field], provenance[field] = ERR, {'status': 'not_found', 'na_reason': reason}
-        for field in NUMERIC:
-            values[field] = self.number(values[field], provenance[field].get('quote', '') if field != 'msrp' else '')
+        for field in NUMERIC - {'msrp'}:
+            values[field] = self.number(values[field], provenance[field].get('quote', ''))
+        values['msrp'] = self.msrp_usd(values['msrp'], provenance['msrp'])
         if config.get('unofficial'):
             provenance['trim'] = {'status': 'third_party', 'na_reason': 'trim named only by third-party pages'}
         for proof in provenance.values():
@@ -623,6 +627,23 @@ class Collector:
                 if item['official']:
                     return self.sources[item['source_id']]['url']
         return self.request['site_url']
+
+    @staticmethod
+    def msrp_usd(value, proof):
+        """MSRP in USD: foreign prices ("10,699,700円", "¥459,800" on a Chinese page) are converted, and the
+        original price, currency and rate are kept in the provenance. A price that is still implausible after
+        conversion is left empty rather than stored wrong."""
+        if value in (None, '', NA, ERR):
+            return None
+        # A value kept from an earlier run that was already converted must not be converted again
+        if isinstance(value, (int, float)) and proof.get('usd_per_unit'):
+            return value
+        usd, details = to_usd(value, proof.get('source_url', ''), proof.get('quote', ''))
+        proof.update(details)
+        if usd is not None and not MSRP_RANGE_USD[0] <= usd <= MSRP_RANGE_USD[1]:
+            proof.update(original_price=str(value), na_reason='implausible_price_after_conversion')
+            return None
+        return usd
 
     @staticmethod
     def number(value, unit_text=''):
