@@ -74,6 +74,15 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(coverage['expected_configurations'], 2)
         self.assertEqual(coverage['missing_configurations'], [{'label': 'Touring AWD'}])
 
+    def test_bare_column_covers_a_trims_only_drivetrain(self):
+        c = collector()
+        c.add_config('EX-L', '', 'ICE')
+        c.add_config('Elite', '', 'ICE')
+        c.inventory_complete = True
+        c.inventory[:] = [{'label': 'EX-L FWD'}, {'label': 'Elite FWD'}, {'label': 'Elite AWD'}]
+        # EX-L has one drivetrain, so its bare column covers it; Elite has two, so one bare column can't.
+        self.assertEqual(c.update_coverage()['missing_configurations'], [{'label': 'Elite FWD'}, {'label': 'Elite AWD'}])
+
     def test_old_inferred_na_is_still_a_gap(self):
         self.assertFalse(supported({'fr_heat': 'NA', 'provenance': {'fr_heat': {
             'status': 'official', 'na_reason': 'not listed in the official feature comparison'}}}, 'fr_heat'))

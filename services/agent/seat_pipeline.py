@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+from collections import Counter
 from functools import lru_cache
 
 from db import supabase
@@ -230,7 +231,11 @@ class Collector:
         self.run.data['configurations'] = list(self.configs.values())
         self.run.data['table_keys'] = [list(k) if isinstance(k, tuple) else k for k in self.table_keys]
         captured = {c['trim'].casefold() for c in self.configs.values()}
-        missing = [c for c in self.inventory if c['label'].casefold() not in captured]
+        # A column without drivetrain ("EX-L") covers its trim's only recorded configuration ("EX-L FWD" on an all-FWD van).
+        bare = {k[0] for k in self.configs if not k[1]}
+        per_trim = Counter(trim_key(browsing.split_configuration(c['label'], self.market)[0]) for c in self.inventory)
+        missing = [c for c in self.inventory if c['label'].casefold() not in captured and not (
+            (t := trim_key(browsing.split_configuration(c['label'], self.market)[0])) in bare and per_trim[t] == 1)]
         gaps = {k: self.gap_fields(k) for k in self.configs}
         researched = len(self.configs) * len([f for f in FIELDS if f not in NOT_RESEARCHED])
         self.run.data['coverage'] = {
@@ -648,8 +653,10 @@ class Collector:
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
             elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
-            # If an attribute is simply unmentioned, do NOT assume NA (which falsely implies the feature does not exist on the car).
-            # Instead, let it fall through to ERR so it is honestly flagged as unverified.
+            elif field in NOT_LISTED_MEANS_NA and (self.inventory_complete or len(self.configs) >= 3) and has_official:
+                # The official spec page for this exact trim was captured and lists equipment it has; this is not on it.
+                values[field], provenance[field] = NA, {'status': 'not_listed', 'source_url': self.table_url(key),
+                                                        'na_reason': 'not listed on the official spec page'}
             else:
                 reason = 'not_found_after_web_search' if searched and field not in NOT_RESEARCHED else 'not_published_or_not_searched'
                 values[field], provenance[field] = ERR, {'status': 'not_found', 'na_reason': reason}
