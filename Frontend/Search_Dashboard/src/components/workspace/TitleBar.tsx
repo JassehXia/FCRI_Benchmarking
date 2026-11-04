@@ -74,8 +74,10 @@ export default function TitleBar({
           aria-label="Go to FCRI Benchmarking Studio home"
           className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-slate-900 cursor-pointer"
         >
-          {/* Typed Honda wordmark until the real logo asset is added */}
-          <span className="font-black italic tracking-[0.14em] text-[15px] theme-brand">HONDA</span>
+          {/* Honda wordmark: the official logo file when it is added as public/honda-logo.svg, otherwise typed in a
+              close match (heavy, upright, extra-wide letters) */}
+          <img src="/honda-logo.svg" alt="Honda" className="honda-logo-img" onError={event => { event.currentTarget.hidden = true; (event.currentTarget.nextElementSibling as HTMLElement | null)?.removeAttribute('hidden') }} />
+          <span hidden className="honda-wordmark theme-brand">HONDA</span>
           <span className="h-4 w-px bg-slate-700" aria-hidden="true" />
           <span className="font-bold text-white tracking-wide text-xs">FCRI Benchmarking Studio</span>
         </button>

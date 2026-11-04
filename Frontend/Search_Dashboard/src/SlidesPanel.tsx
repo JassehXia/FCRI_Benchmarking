@@ -123,7 +123,7 @@ export default function SlidesPanel() {
 }
 
 /** The small button each card or graph uses to add itself to the slides. */
-export function SaveSlideButton({ onSave, className, style }: { onSave: () => Promise<void> | void, className?: string, style?: React.CSSProperties }) {
+export function SaveSlideButton({ onSave, className, style, icon }: { onSave: () => Promise<void> | void, className?: string, style?: React.CSSProperties, icon?: React.ReactNode }) {
   const [state, setState] = useState<'idle' | 'busy' | 'saved' | 'error'>('idle')
   const [message, setMessage] = useState('')
   async function click() {
@@ -134,6 +134,9 @@ export function SaveSlideButton({ onSave, className, style }: { onSave: () => Pr
   return <button type="button" onClick={click} disabled={state === 'busy'} title={state === 'error' ? message : 'Add this view to the saved slides'}
     className={className ?? 'rounded-md px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap'}
     style={style ?? { border: '1px solid #e6e9e5', color: state === 'error' ? RED : '#1d211e', background: '#fff', fontFamily: 'var(--font-mono)' }}>
-    {state === 'busy' ? 'Saving…' : state === 'saved' ? '✓ Saved' : state === 'error' ? 'Not saved (hover)' : '+ Save to slides'}
+    {icon}
+    {icon
+      ? <span>{state === 'busy' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'error' ? 'Not saved (hover)' : 'Save to slides'}</span>
+      : state === 'busy' ? 'Saving…' : state === 'saved' ? '✓ Saved' : state === 'error' ? 'Not saved (hover)' : '+ Save to slides'}
   </button>
 }

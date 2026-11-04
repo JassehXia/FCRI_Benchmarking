@@ -1,6 +1,6 @@
 import { BarChart3, Columns2, Database, Plus, Trophy, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { WindowId, WindowConfig } from '../../types/workspace'
 import { ALL_WINDOWS, PRESET_LAUNCH_CARDS } from './windowRegistry'
 
@@ -31,6 +31,8 @@ interface EditorPaneProps {
   onTabDragStart: (index: number) => void
   /** Drop at `index` in this pane, or at the end when null. */
   onTabDrop: (index: number | null) => void
+  /** A tab dropped on the left or right edge of this pane: split it off into a new pane on that side. */
+  onTabSplit: (side: 'left' | 'right') => void
   onTabDragEnd: () => void
   onOpenWindow: (id: WindowId, pane?: number, split?: boolean, config?: WindowConfig) => void
   /** The active tab's window, or null for the welcome screen. */
@@ -54,6 +56,7 @@ export default function EditorPane({
   isDragging,
   onTabDragStart,
   onTabDrop,
+  onTabSplit,
   onTabDragEnd,
   onOpenWindow,
   content,
@@ -61,6 +64,9 @@ export default function EditorPane({
 }: EditorPaneProps) {
   // Where a dragged tab would land in this pane's strip (a tab index, 'end', or nothing).
   const [dropAt, setDropAt] = useState<number | 'end' | null>(null)
+  // Which edge of the content a dragged tab is over (drop there to split the screen), or none.
+  const [splitSide, setSplitSide] = useState<'left' | 'right' | null>(null)
+  useEffect(() => { if (!isDragging) setSplitSide(null) }, [isDragging])
   const isSplit = paneCount > 1
   const showContent = activeKey !== null
 
@@ -138,11 +144,11 @@ export default function EditorPane({
               e.stopPropagation()
               onSelectTab(null)
             }}
-            className="shrink-0 px-2.5 text-xs text-slate-400 hover:text-white hover:bg-slate-900 cursor-pointer transition-colors"
+            className="tab-plus shrink-0 px-1.5 flex items-center text-xs text-slate-400 cursor-pointer"
             title="Open the welcome screen"
             aria-label="Open the welcome screen"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <span className="tab-plus-circle"><Plus className="w-3.5 h-3.5" /></span>
           </button>
           {/* Empty strip space: dropping a tab here moves it to the end of this pane */}
           <div data-drop-end="true" className="flex-1 min-w-6" />
@@ -180,15 +186,34 @@ export default function EditorPane({
         </div>
       </div>}
 
-      {/* Pane Content Viewport */}
-      <div className={`flex-1 overflow-y-auto ${showContent ? 'theme-view bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
+      {/* Pane Content Viewport. While a tab is dragged, its outer quarters are split targets (a red line shows the side);
+          the middle and the tab strip only reorder or move tabs. */}
+      <div className="relative flex-1 min-h-0 flex flex-col"
+        onDragOver={e => {
+          if (!isDragging) return
+          const rect = e.currentTarget.getBoundingClientRect()
+          const edge = Math.max(60, rect.width * 0.25)
+          const side = e.clientX < rect.left + edge ? 'left' : e.clientX > rect.right - edge ? 'right' : null
+          setSplitSide(side)
+          if (side) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
+        }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setSplitSide(null) }}
+        onDrop={e => {
+          if (!splitSide) return
+          e.preventDefault()
+          onTabSplit(splitSide)
+          setSplitSide(null)
+        }}
+      >
+      {splitSide && <div aria-hidden="true" className={`split-drop-hint is-${splitSide}`} />}
+      <div className={`flex-1 min-h-0 overflow-y-auto ${showContent ? 'theme-view bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
         {showContent ? (
           content
         ) : renderLanding ? (
           renderLanding()
         ) : (
           /* Guided Story & Steps Workflow Canvas */
-          <div className="h-full bg-slate-950 flex flex-col items-center justify-start overflow-y-auto p-6 sm:p-10 select-none text-slate-200">
+          <div className="home-canvas h-full bg-slate-950 flex flex-col items-center justify-start overflow-y-auto p-6 sm:p-10 select-none text-slate-200">
             <div className="max-w-3xl w-full my-auto space-y-8 py-4">
               {/* Header / Intro */}
               <div className="text-center space-y-2">
@@ -205,7 +230,7 @@ export default function EditorPane({
                 {(
                   [
                     { id: 'insights', title: 'Insights', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
-                    { id: 'market', title: 'Wins and Losses', label: 'Market & Trends', Icon: Trophy, tone: 'home-card-wins', config: undefined },
+                    { id: 'winloss', title: 'Wins and Losses', label: 'Comparisons', Icon: Trophy, tone: 'home-card-wins', config: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' } },
                     { id: 'raw', title: 'Database', label: 'All Records', Icon: Database, tone: 'home-card-database', config: undefined },
                   ] satisfies { id: WindowId; title: string; label: string; Icon: typeof BarChart3; tone: string; config?: WindowConfig }[]
                 ).map(({ id, title, label, Icon, tone, config }) => (
@@ -262,6 +287,7 @@ export default function EditorPane({
             </div>
           </div>
         )}
+      </div>
       </div>
     </div>
   )

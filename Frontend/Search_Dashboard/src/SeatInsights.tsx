@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, kindOf, modelName, rowKey, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
 
+import { BarChart3, MessageSquare, Presentation } from 'lucide-react'
+import TrendsPanel from './TrendsPanel'
+import SheetHeader from './SheetHeader'
 import { SaveSlideButton } from './SlidesPanel'
+import { SlideTargetsContext, useSlideTarget, useSlideTargetsRoot } from './slideTargets'
 import { saveSlide, snapshot, type Slide } from './slides'
 
 // FCRI-summary-style seat benchmarking, modelled on the ID3 "FCRI Summary Presentation" deck.
@@ -60,7 +64,10 @@ function unofficialNote(list: Row[], keys: string[]) {
 type SlideDraft = Omit<Slide, 'id' | 'savedAt' | 'origin'>
 function Section({ n, title, takeaway, children, right, save }: { n: number, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode, save?: (body: HTMLElement) => SlideDraft | Promise<SlideDraft> }) {
   const body = useRef<HTMLDivElement>(null)
-  return <section className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
+  const sectionRef = useRef<HTMLElement>(null)
+  // Saved from the heading's Save to slides button when this section fills most of the screen
+  useSlideTarget(sectionRef, save ? async () => saveSlide({ ...await save(body.current!), origin: 'Seat Insights' }) : undefined)
+  return <section ref={sectionRef} className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
     <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
         <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{String(n).padStart(2, '0')}</p>
@@ -69,7 +76,6 @@ function Section({ n, title, takeaway, children, right, save }: { n: number, tit
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {right}
-        {save && <SaveSlideButton onSave={async () => saveSlide({ ...await save(body.current!), origin: 'Seat Insights' })} />}
       </div>
     </header>
     <div ref={body} className="px-6 pb-6">{children}</div>
@@ -207,6 +213,12 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   const data = useMemo(() => byModel.filter(r => (!pts.length || pts.includes(String(r.pt ?? ''))) &&
     (!msrpMin || msrpOf(r) >= Number(msrpMin)) && (!msrpMax || (msrpOf(r) > 0 && msrpOf(r) <= Number(msrpMax)))), [byModel, pts, msrpMin, msrpMax])
   const models = useMemo(() => [...new Set(data.map(modelName))].sort(), [data])
+  // Every model year with the other filters applied, for the adoption trend chart
+  const slideTargets = useSlideTargetsRoot()
+  const pageRef = useRef<HTMLDivElement>(null)
+  const trendRows = useMemo(() => rows.filter(r => (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source) &&
+    (!makes.length || makes.includes(makeOf(r))) && (!modelPick.length || modelPick.includes(modelName(r))) && (!pts.length || pts.includes(String(r.pt ?? ''))) &&
+    (!msrpMin || msrpOf(r) >= Number(msrpMin)) && (!msrpMax || (msrpOf(r) > 0 && msrpOf(r) <= Number(msrpMax)))), [rows, segment, source, makes, modelPick, pts, msrpMin, msrpMax])
   const filtersOn = Boolean(year || segment || source || makes.length || modelPick.length || pts.length || msrpMin || msrpMax)
   const resetFilters = () => { setYear(''); setSegment(''); setSource(''); setMakes([]); setModelPick([]); setPts([]); setMsrpMin(''); setMsrpMax('') }
   // Follow the global filters when they change (the page's own filters can still be changed afterwards)
@@ -412,15 +424,40 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
     note: unofficialNote(data.filter(r => [target, ...(evalData?.comps ?? [])].includes(modelName(r))), evalData?.items.map(i => i.key) ?? []),
   })
 
-  return <div style={{ background: T.page, minHeight: '100vh' }}>
-    <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-8 pb-12">
-      <div className="mb-4">
-        <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>
-          {onAsk && <><button type="button" className="underline cursor-pointer" onClick={onAsk}>Ask</button> › </>}{question ? 'Answer' : 'All seat insights'}
-        </p>
-        <h1 className="text-3xl font-semibold" style={{ color: T.ink }}>{questionTitle}</h1>
-        <p className="text-sm mt-1" style={{ color: T.ink2 }}>{question ? 'Narrow it to a make or model with the filters below; the answer updates as you go.' : 'Filter the data here first; every graph below uses it. Each graph can then be narrowed further with its own Models filter.'}</p>
+  return <SlideTargetsContext.Provider value={slideTargets}>
+  <div ref={pageRef} className="page-sheet" style={{ background: '#f8fafc', minHeight: '100%' }}>
+    {/* Heading: same layout as the Wins and Losses and Database headings */}
+    <SheetHeader
+      leading={{ icon: <BarChart3 className="h-4 w-4" aria-hidden="true" />, label: 'Insights', tone: 'brand' }}
+      title={question ? questionTitle : 'Insights'}
+      subtitle={`${data.length} of ${rows.length} trims · ${models.length} model${models.length === 1 ? '' : 's'}`}
+      actions={<>
+        {onAsk && <button type="button" className="sheet-action" onClick={onAsk}>
+          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Ask</span>
+        </button>}
+        {/* Saves the graph that fills most of the screen */}
+        <SaveSlideButton className="sheet-action" style={{}} icon={<Presentation className="h-3.5 w-3.5" aria-hidden="true" />}
+          onSave={() => slideTargets.saveFocused(pageRef.current?.querySelector('.sheet-header')?.getBoundingClientRect().bottom ?? 0)} />
+      </>}
+    >
+      {/* Page filters: every chart below uses them */}
+      <div className="insights-filters" aria-label="Page filters">
+        <Select label="Year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
+        <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
+        {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
+        <MultiSelect label="Make" options={makeOptions} value={makes} onChange={setMakes} />
+        <MultiSelect label="Model" options={modelOptions} value={modelPick} onChange={setModelPick} />
+        <MultiSelect label="Powertrain" options={ptOptions} value={pts} onChange={setPts} />
+        <label className="flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>MSRP
+          <input type="number" inputMode="numeric" placeholder="min" value={msrpMin} onChange={e => setMsrpMin(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMin ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
+          –
+          <input type="number" inputMode="numeric" placeholder="max" value={msrpMax} onChange={e => setMsrpMax(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMax ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
+        </label>
+        {filtersOn && <button type="button" onClick={resetFilters} className="text-xs rounded-md px-3 py-1.5 cursor-pointer" style={{ background: '#f0f2ef', color: T.ink2, fontFamily: 'var(--font-mono)' }}>Reset</button>}
       </div>
+    </SheetHeader>
+    <main className="max-w-[1600px] mx-auto px-4 pt-4 pb-12">
 
       {scope && <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-5 py-3 text-sm" style={{ background: '#fff3f1', border: '1px solid #f0cbc4', color: T.ink }} role="status">
         <span>Insights for your table <b>“{scope.title}”</b>: {rows.length} trim{rows.length === 1 ? '' : 's'}{`, ${featureKeys.length} seat feature${featureKeys.length === 1 ? '' : 's'}`}.</span>
@@ -430,25 +467,8 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
         </span>
       </div>}
 
-      <section className="sticky z-40 mb-6 rounded-xl px-5 py-4" style={{ top: 'calc(var(--app-nav-h, 56px) + 8px)', background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(12px)', border: `1px solid ${T.line}`, boxShadow: '0 6px 24px rgba(28,36,30,0.08)' }} aria-label="Page filters">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <Select label="Year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
-          <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
-          {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
-          <MultiSelect label="Make" options={makeOptions} value={makes} onChange={setMakes} />
-          <MultiSelect label="Model" options={modelOptions} value={modelPick} onChange={setModelPick} />
-          <MultiSelect label="Powertrain" options={ptOptions} value={pts} onChange={setPts} />
-          <label className="flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>MSRP
-            <input type="number" inputMode="numeric" placeholder="min" value={msrpMin} onChange={e => setMsrpMin(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMin ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
-            –
-            <input type="number" inputMode="numeric" placeholder="max" value={msrpMax} onChange={e => setMsrpMax(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMax ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
-          </label>
-          {filtersOn && <button type="button" onClick={resetFilters} className="text-xs rounded-md px-3 py-1.5 cursor-pointer" style={{ background: '#f0f2ef', color: T.ink2, fontFamily: 'var(--font-mono)' }}>Reset</button>}
-        </div>
-        <p className="text-xs mt-3" style={{ color: T.ink2 }}>
-          <b style={{ color: T.ink }}>{data.length}</b> of {rows.length} trims · <b style={{ color: T.ink }}>{models.length}</b> model{models.length === 1 ? '' : 's'}{models.length && models.length <= 8 ? `: ${models.join(', ')}` : ''}
-        </p>
-      </section>
+      {/* Market Trends: one graph (feature adoption first) that Change graph swaps for others */}
+      <TrendsPanel data={data} trendRows={trendRows} scopeLabel={[year ? `MY ${year}` : 'All years', segment || 'All segments', makes.join(', ')].filter(Boolean).join(' · ')} />
 
       {!data.length ? <Empty>No trims match these filters. <button type="button" className="underline cursor-pointer" style={{ color: T.red }} onClick={resetFilters}>Reset filters</button></Empty> : <>
 
@@ -682,4 +702,5 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </>}
     </main>
   </div>
+  </SlideTargetsContext.Provider>
 }
