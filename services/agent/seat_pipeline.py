@@ -645,6 +645,10 @@ class Collector:
         has_official = (key in self.table_keys
                         or any(item.get('official') for items in self.evidence.get(key, {}).values() for item in items)
                         or any((self.previous_row(key).get('provenance') or {}).get(f, {}).get('status') == 'official' for f in FIELDS))
+        # Absence only means something on a page that lists premium equipment for some trim (a price or grade
+        # table that names no heated seats anywhere says nothing about them: toyota.jp Alphard, run 278).
+        lists_equipment = any(i['official'] and i['availability'] in ('standard', 'optional') and i['value'] != NA
+                              for ev in self.evidence.values() for f in NOT_LISTED_MEANS_NA for i in ev.get(f, []))
         for field in FIELDS:
             if field in values:
                 continue
@@ -653,7 +657,8 @@ class Collector:
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
             elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
-            elif field in NOT_LISTED_MEANS_NA and (self.inventory_complete or len(self.configs) >= 3) and has_official:
+            elif field in NOT_LISTED_MEANS_NA and (self.inventory_complete or len(self.configs) >= 3) and has_official \
+                    and lists_equipment:
                 # The official spec page for this exact trim was captured and lists equipment it has; this is not on it.
                 values[field], provenance[field] = NA, {'status': 'not_listed', 'source_url': self.table_url(key),
                                                         'na_reason': 'not listed on the official spec page'}

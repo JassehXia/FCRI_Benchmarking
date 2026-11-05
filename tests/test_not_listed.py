@@ -5,12 +5,19 @@ from services.interpretation.seat_fields import ERR, FIELDS, NA
 from tests.test_seat_pipeline import collector
 
 
+def heated_seats_on(c, key):
+    """The captured official table lists premium equipment (heated front seats) for this configuration."""
+    c.evidence[key]['fr_heat'] = [{'value': 'O', 'availability': 'standard', 'package': '', 'quote': 'Heated front seats',
+                                   'applicability_quote': 'standard', 'source_id': 's1', 'official': True}]
+
+
 class NotListedTests(unittest.TestCase):
     def test_equipment_absent_from_a_complete_official_table_is_not_listed(self):
         c = collector()
         key = c.add_config('LE', 'FWD', 'ICE')
         c.table_keys.add(key)
         c.inventory_complete = True
+        heated_seats_on(c, c.add_config('XLE', 'FWD', 'ICE'))
         row = c.settle(key, False)
         self.assertEqual(row['dr_massage'], NA)
         self.assertEqual(row['provenance']['dr_massage']['status'], 'not_listed')
@@ -22,6 +29,16 @@ class NotListedTests(unittest.TestCase):
         key = c.add_config('LE', 'FWD', 'ICE')
         c.table_keys.add(key)
         self.assertEqual(c.settle(key, False)['dr_massage'], ERR)
+
+    def test_a_page_listing_no_premium_equipment_proves_no_absence(self):
+        # A price/grade table (toyota.jp Alphard, run 278) names no heated seats for any grade: that is not "no heated seats".
+        c = collector()
+        key = c.add_config('Executive Lounge', '2WD', 'FHEV')
+        c.table_keys.add(key)
+        c.inventory_complete = True
+        row = c.settle(key, False)
+        self.assertEqual(row['fr_heat'], ERR)
+        self.assertEqual(row['mid_ottoman'], ERR)
 
     def test_not_listed_counts_as_settled_but_yields_to_real_evidence(self):
         old = {'dr_massage': NA, 'provenance': {'dr_massage': {'status': 'not_listed'}}}
