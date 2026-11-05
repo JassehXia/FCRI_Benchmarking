@@ -143,6 +143,8 @@ export default function EditorPane({
   const settle = () => setSettled(n => n + 1)
   useEffect(() => { void document.fonts?.ready.then(() => setFontsLoaded(true)) }, [])
   useLayoutEffect(() => {
+    // Sizes stay put while a tab is dragged, so the other tabs only slide, never resize
+    if (isDragging) return
     let widest = 0
     document.querySelectorAll<HTMLElement>('.tab-strip-tabs > .workspace-tab').forEach(el => {
       const label = el.querySelector<HTMLElement>('.tab-title')
@@ -167,9 +169,14 @@ export default function EditorPane({
   })
 
   /** Hovering a tab: land before it on its left half, after it on its right half. */
+  // Uses where the tab sits in the layout, not where it is drawn mid-slide, so a tab gliding under the pointer
+  // cannot flip the decision back and forth
   const overTab = (index: number, e: { clientX: number; currentTarget: HTMLElement }) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    setDropAt(e.clientX > rect.left + rect.width / 2 ? index + 1 : index)
+    const el = e.currentTarget
+    const strip = el.parentElement
+    const parent = el.offsetParent as HTMLElement | null
+    const left = (parent?.getBoundingClientRect().left ?? 0) + el.offsetLeft - (strip?.scrollLeft ?? 0)
+    setDropAt(e.clientX > left + el.offsetWidth / 2 ? index + 1 : index)
   }
   const gapTab = dragPreview && (() => {
     const Icon = dragPreview.Icon ?? FileText
@@ -208,15 +215,16 @@ export default function EditorPane({
         }}
       >
         <div className="tab-strip-tabs flex items-stretch min-w-0 overflow-x-auto" style={tabBasis ? { ['--tab-basis' as string]: `${tabBasis}px` } : undefined}>
-          {tabs.map((tab, index) => {
+          {/* One flat list (gap included) so the gap moves between tabs instead of being rebuilt each time */}
+          {tabs.flatMap((tab, index) => {
             const active = activeKey === tab.key
             const Icon = tab.Icon ?? FileText
             // The dragged tab folds away while its copy shows in the gap
             const folded = index === sourceIndex && gapAt !== null
-            return (
-              <Fragment key={tab.key}>
-              {gapAt === index && gapTab}
+            return [
+              gapAt === index ? gapTab : null,
               <div
+                key={tab.key}
                 ref={el => { if (el) tabEls.current.set(tab.key, el); else tabEls.current.delete(tab.key) }}
                 onAnimationEnd={settle}
                 onTransitionEnd={e => { if (e.propertyName === 'flex-basis') settle() }}
@@ -251,11 +259,11 @@ export default function EditorPane({
                 >
                   <X className="w-3 h-3" />
                 </button>
-              </div>
-              </Fragment>
-            )
+              </div>,
+              index === tabs.length - 1 && gapAt === tabs.length ? gapTab : null,
+            ]
           })}
-          {gapAt === tabs.length && gapTab}
+          {!tabs.length && gapAt === 0 && gapTab}
 
           {/* Home tab: stands for the home screen while it shows; opening a window from it takes its place.
               With other tabs open, its X goes back to the last one. */}

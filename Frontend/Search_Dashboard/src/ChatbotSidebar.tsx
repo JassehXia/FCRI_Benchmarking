@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { Bot, Globe, History, X, Sparkles } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Bot, Globe, History, Maximize2, Minimize2, X, Sparkles } from 'lucide-react'
 import type { WindowId, WindowConfig } from './types/workspace'
 import type { Row } from './features'
 import {
@@ -55,6 +56,14 @@ export default function ChatbotSidebar({
   })
 
   const [showHistoryView, setShowHistoryView] = useState(false)
+  // Docked chat blown up to the whole window; Escape shrinks it back
+  const [fullscreen, setFullscreen] = useState(false)
+  useEffect(() => {
+    if (!fullscreen) return
+    const shrink = (event: KeyboardEvent) => { if (event.key === 'Escape') setFullscreen(false) }
+    window.addEventListener('keydown', shrink)
+    return () => window.removeEventListener('keydown', shrink)
+  }, [fullscreen])
   const [messages, setMessages] = useState<ChatMessage[]>([DEFAULT_WELCOME_MSG])
   const [isTyping, setIsTyping] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -656,8 +665,11 @@ export default function ChatbotSidebar({
     )
   }
 
-  return (
-    <div className="h-full flex flex-col bg-slate-950 text-slate-200 font-sans text-xs select-none">
+  // Docked chat: full screen covers everything below the app's title bar (Escape or the shrink button returns it
+  // to the side bar)
+  const titleBarBottom = fullscreen ? document.querySelector('.theme-titlebar')?.getBoundingClientRect().bottom ?? 0 : 0
+  const docked = (
+    <div style={fullscreen ? { top: titleBarBottom } : undefined} className={`${fullscreen ? 'adam-fullscreen fixed inset-x-0 bottom-0 z-[90]' : 'h-full'} flex flex-col bg-slate-950 text-slate-200 font-sans text-xs select-none`}>
       {scrapeFormModal}
       {/* Sidebar Header */}
       <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between shrink-0">
@@ -689,6 +701,14 @@ export default function ChatbotSidebar({
             )}
           </button>
 
+          <button
+            onClick={() => setFullscreen(value => !value)}
+            className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded cursor-pointer transition-colors ml-1"
+            title={fullscreen ? 'Shrink back to the side bar (Esc)' : 'Full screen'}
+            aria-label={fullscreen ? 'Shrink Adam' : 'Make Adam full screen'}
+          >
+            {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
           {onClose && (
             <button
               onClick={onClose}
@@ -754,4 +774,5 @@ export default function ChatbotSidebar({
       />
     </div>
   )
+  return fullscreen ? createPortal(docked, document.body) : docked
 }
