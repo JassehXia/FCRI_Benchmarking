@@ -9,6 +9,7 @@ import { getGraphSession, renameOldTitle, saveGraphPreview, upsertGraphSession }
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
 
+import type { ChartPoint } from './ChartView'
 const ChartView = lazy(() => import('./ChartView'))
 
 type FeatureRow = Row
@@ -303,7 +304,7 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
 
   useEffect(() => {
     if (!variableMenuOpen) return
-    const closeOnOutsideClick = (event: MouseEvent) => {
+    const closeOnOutsideClick = (event: globalThis.MouseEvent) => {
       if (dataToolbarRef.current && !dataToolbarRef.current.contains(event.target as Node)) setVariableMenuOpen(false)
     }
     document.addEventListener('mousedown', closeOnOutsideClick)
@@ -312,7 +313,7 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
 
   useEffect(() => {
     if (!sortOpen) return
-    const closeSortOnOutsideClick = (event: MouseEvent) => {
+    const closeSortOnOutsideClick = (event: globalThis.MouseEvent) => {
       if (sortBoundaryRef.current && !sortBoundaryRef.current.contains(event.target as Node)) setSortOpen(false)
     }
     document.addEventListener('mousedown', closeSortOnOutsideClick)
@@ -502,8 +503,8 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
   const variableSections = [
     { id: 'make', title: 'Make', fieldKeys: ['maker'], groups: [{ key: 'maker', label: 'Makes', values: makeOptions }] },
     { id: 'model', title: 'Model', fieldKeys: ['model', 'class'], groups: [{ key: 'model', label: 'Models', values: allModelOptions }, { key: 'class', label: 'Classes', values: options('class') }] },
-    { id: 'year', title: 'Year', fieldKeys: ['my'], groups: [{ key: 'my', label: 'Years', values: yearOptions }], range: 'year' },
-    { id: 'msrp', title: 'MSRP', fieldKeys: ['msrp'], groups: [], range: 'msrp' },
+    { id: 'year', title: 'Year', fieldKeys: ['my'], groups: [{ key: 'my', label: 'Years', values: yearOptions }], range: 'year' as const },
+    { id: 'msrp', title: 'MSRP', fieldKeys: ['msrp'], groups: [], range: 'msrp' as const },
     { id: 'trim', title: 'Trim', fieldKeys: ['trim', 'pt'], groups: [{ key: 'trim', label: 'Trims', values: allGradeOptions }, { key: 'pt', label: 'Powertrains', values: options('pt') }] },
     ...featureSections.map(section => ({ ...section, fieldKeys: section.keys, groups: [] as { key: string; label: string; values: string[] }[] })),
     { id: 'other', title: 'Other', fieldKeys: otherFieldKeys, groups: [] as { key: string; label: string; values: string[] }[] },
@@ -576,7 +577,7 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
       if (category !== '—' && !axisExcluded.x.includes(category)) grouped.set(category, [...(grouped.get(category) ?? []), row])
     })
     return [...grouped.entries()].map(([category, categoryRows]) => {
-      const point: Record<string, string | number> = { category }
+      const point: ChartPoint = { category }
       if (effectiveYAxis === '__count') {
         point.__count = categoryRows.length
       } else if (effectiveYAxis) {

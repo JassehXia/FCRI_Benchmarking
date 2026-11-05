@@ -1,13 +1,13 @@
 from typing import Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from services.interpretation.locales import MARKETS
+from services.interpretation.locales import MARKETS, market_of_url
 
 
 class CollectionRequest(BaseModel):
     brand: str = 'Toyota'
     model: str = 'Camry'
-    market: str = Field('US', description='Market code from config/locales.json, e.g. US or CN')
+    market: Optional[str] = Field(None, description='Market code from config/locales.json, e.g. US or JP; defaults to the site_url country domain, else US')
     segment: Optional[str] = Field(None, description='Vehicle class from the FCRI spreadsheet (e.g. MPV, HD3); saved to fcri_features.class')
     site_url: str = Field('https://www.toyota.com/camry/features/', description='Official page where the browser agent starts')
     official_domains: list[str] = Field(default_factory=list, description='Manufacturer hostnames; defaults to the site_url domain')
@@ -36,7 +36,19 @@ class CollectionRequest(BaseModel):
     @field_validator('market')
     @classmethod
     def known_market(cls, value):
+        if value is None:
+            return None
         value = value.strip().upper()
         if value not in MARKETS:
             raise ValueError(f'unknown market {value!r}; add it to config/locales.json (known: {", ".join(MARKETS)})')
         return value
+
+    @model_validator(mode='after')
+    def market_matches_site(self):
+        # A Japanese site read as a US run keeps only English seat words and loses nearly every field (run 279).
+        site = market_of_url(self.site_url)
+        if self.market and site and site != self.market:
+            raise ValueError(f'site_url {self.site_url} is a {site} site but market is {self.market}; '
+                             f'use market {site} or the {self.market} site')
+        self.market = self.market or site or 'US'
+        return self

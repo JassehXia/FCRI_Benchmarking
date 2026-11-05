@@ -199,6 +199,14 @@ class MarketTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             CollectionRequest(market='XX')
 
+    def test_market_comes_from_the_site_and_must_agree_with_it(self):
+        jp = 'https://toyota.jp/alphard/'
+        self.assertEqual(CollectionRequest(site_url=jp).market, 'JP')
+        self.assertEqual(CollectionRequest(site_url='https://www.toyota.com/camry/').market, 'US')
+        self.assertEqual(CollectionRequest(site_url='https://www.toyota.com/camry/', market='jp').market, 'JP')
+        with self.assertRaises(ValidationError):
+            CollectionRequest(site_url=jp, market='US')  # run 279: a Japanese site read as US lost every field
+
     def test_pages_of_another_market_are_not_kept(self):
         from services.agent.browsing import Pages, other_market
         self.assertTrue(other_market('https://www.zeekrlife.com/en-au/models/009/', 'CN'))

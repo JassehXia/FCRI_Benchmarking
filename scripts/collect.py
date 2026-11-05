@@ -24,7 +24,7 @@ def main():
     parser.add_argument('--model', default='Camry')
     parser.add_argument('--url', default='https://www.toyota.com/camry/features/')
     parser.add_argument('--year', type=int, default=2026)
-    parser.add_argument('--market', default='US', help='Market code from config/locales.json, e.g. US or CN')
+    parser.add_argument('--market', help='Market code from config/locales.json, e.g. US or JP; defaults to the --url country domain, else US')
     parser.add_argument('--domain', action='append', default=[],
                         help='Another official manufacturer domain (repeatable), e.g. volkswagen-nutzfahrzeuge.de')
     parser.add_argument('--audit-only', action='store_true', help='Inspect saved data without model calls or browsing')

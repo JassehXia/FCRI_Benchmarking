@@ -14,7 +14,8 @@ import ChatMessageItem from './components/chat/ChatMessageItem'
 import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
-import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs } from './components/chat/chatStore'
+import { SCRAPE_LIMITS, scrapeProblems } from './components/chat/scrapeRules'
+import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs, vehicleOf } from './components/chat/chatStore'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
@@ -421,13 +422,16 @@ export default function ChatbotSidebar({
 
   async function handleStartScrape(msgId: string, confirmData: ScrapeConfirmData) {
     try {
+      const problems = scrapeProblems(confirmData)
+      if (problems.length) throw new Error(problems.join(' '))
       const run_id = await postCollection({
         brand: confirmData.brand,
         model: confirmData.model,
-        site_url: confirmData.url || `https://www.${confirmData.brand.toLowerCase()}.com`,
-        years: [confirmData.year || 2026],
+        market: confirmData.market,
+        site_url: confirmData.url,
+        years: [confirmData.year],
         allow_paid_calls: true,
-        max_model_calls: confirmData.call_budget || 16,
+        ...SCRAPE_LIMITS,
       })
 
       setMessages(prev =>
@@ -446,7 +450,7 @@ export default function ChatbotSidebar({
         )
       )
 
-      trackScrape(run_id, msgId, { brand: confirmData.brand, model: confirmData.model, year: confirmData.year || 2026 })
+      trackScrape(run_id, msgId, vehicleOf(confirmData))
     } catch (err: unknown) {
       const errStr = err instanceof Error ? err.message : String(err)
       setMessages(prev =>
@@ -474,15 +478,20 @@ export default function ChatbotSidebar({
     // the agent navigates from there and its domain becomes the run's official-site lock.
     const lookup = await fetch(`/api/agent/suggest-url?brand=${encodeURIComponent(form.brand)}&model=${encodeURIComponent(form.model)}`)
     if (!lookup.ok) throw new Error(`Could not look up the manufacturer site (HTTP ${lookup.status}).`)
-    const { url, segment } = (await lookup.json()) as { url: string; segment: string | null }
+    const { url, segment, market: siteMarket } = (await lookup.json()) as { url: string; segment: string | null; market: string }
+    const market = form.market || siteMarket
+    const problems = scrapeProblems({ ...form, url, market })
+    if (problems.length) throw new Error(problems.join(' '))
 
     const run_id = await postCollection({
       brand: form.brand,
       model: form.model,
+      market,
       site_url: url,
       years: [form.year],
       segment: form.segment || segment || null,
       allow_paid_calls: true,
+      ...SCRAPE_LIMITS,
       max_model_calls: form.callBudget,
       web_search: form.webSearch,
       fill_missing_only: form.fillMissingOnly,
@@ -498,7 +507,7 @@ export default function ChatbotSidebar({
         sender: 'assistant',
         text: `Started a scrape for **${vehicle}**. The agent starts at ${url} and finds the official pages from there.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        scrapeConfirm: { brand: form.brand, model: form.model, year: form.year, url, call_budget: form.callBudget },
+        scrapeConfirm: { brand: form.brand, model: form.model, year: form.year, url, market, call_budget: form.callBudget },
         scrapeJob: { run_id, status: 'queued', phase: 'Starting autonomous agent...', complete: false },
       },
     ])

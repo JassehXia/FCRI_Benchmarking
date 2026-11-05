@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from db import supabase
+from services.interpretation.locales import market_of_url
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +227,7 @@ Provide your markdown prose first. At the very end of your response, emit a JSON
 }
 ```
 If asking clarifying questions, set "clarification": {"needs_input": true, "question": "..."} and "scrape_confirm": null.
-If ready to scrape, set "scrape_confirm": {"brand": "Honda", "model": "Accord", "year": 2025, "url": "https://automobiles.honda.com/accord-sedan", "call_budget": 16, "message": "Ready to collect..."} and "clarification": null.
+If ready to scrape, set "scrape_confirm": {"brand": "Honda", "model": "Accord", "year": 2025, "url": "https://automobiles.honda.com/accord-sedan", "market": "US", "call_budget": 40, "message": "Ready to collect..."} and "clarification": null.
 If no highlights or actions are relevant, provide an empty array `[]` or null.
 """
 
@@ -372,6 +373,9 @@ async def chat_stream(request: ChatRequest):
                         b = scrape_confirm.get("brand", "")
                         m = scrape_confirm.get("model", "")
                         scrape_confirm["url"] = resolve_vehicle_url(b, m)
+                    if scrape_confirm:
+                        # The site's country decides the market (toyota.jp is JP); the confirm card shows it.
+                        scrape_confirm["market"] = market_of_url(scrape_confirm.get("url")) or str(scrape_confirm.get("market") or "US").upper()
                 except Exception as json_err:
                     logger.warning("Could not parse json_payload: %s (Raw: %s)", json_err, clean_payload)
 

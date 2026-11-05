@@ -5,6 +5,7 @@
 // keeps the hand-entered values and shows its progress in the chat.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { ScrapeForm } from './components/chat/StartScrapeModal'
+import { SCRAPE_LIMITS } from './components/chat/scrapeRules'
 import { GROUPS, fullLabel, isFeatureKey, provenanceOf, type Row } from './features'
 
 export const ROW_SAVED = 'fcri:row-saved'
@@ -65,7 +66,7 @@ async function addColumn(group: string, name: string) {
 /** Asks the chatbot to scrape the trim's vehicle, the same run as its Start Scrape form. */
 function startScrape(row: Row) {
   const form: ScrapeForm = { brand: String(row.maker ?? ''), model: String(row.model ?? ''), year: Number(row.my),
-    segment: String(row.class ?? ''), callBudget: 16, webSearch: true, fillMissingOnly: true }
+    segment: String(row.class ?? ''), market: '', callBudget: SCRAPE_LIMITS.max_model_calls, webSearch: true, fillMissingOnly: true }
   window.dispatchEvent(new CustomEvent<ScrapeForm>(START_SCRAPE, { detail: form }))
 }
 

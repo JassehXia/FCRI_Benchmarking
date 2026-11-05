@@ -14,6 +14,8 @@ export type ScrapeConfirmData = {
   year: number
   powertrain?: string
   url?: string
+  /** Market code (US, JP, ...); the backend sets it from the site's country domain. */
+  market?: string
   call_budget?: number
   message?: string
 }

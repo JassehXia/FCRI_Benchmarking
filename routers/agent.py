@@ -61,8 +61,11 @@ def suggest_url(brand: str, model: str):
                   if v.get("brand", "").upper() == brand.strip().upper()
                   and v.get("model", "").upper() == model.strip().upper()
                   and v.get("url") and not v.get("skip")), None)
+    from services.interpretation.locales import market_of_url
+    url = known["url"] if known else resolve_vehicle_url(brand, model)
     return {
-        "url": known["url"] if known else resolve_vehicle_url(brand, model),
+        "url": url,
+        "market": market_of_url(url) or "US",
         "known": known is not None,
         "segment": known.get("class") if known else None,
     }

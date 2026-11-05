@@ -22,11 +22,11 @@ class SuggestUrlTests(unittest.TestCase):
 
     def test_known_vehicle_uses_saved_url_and_segment(self):
         self.assertEqual(self.suggest('Chrysler', 'Pacifica'),
-                         {'url': 'https://www.chrysler.com/pacifica.html', 'known': True, 'segment': 'MPV'})
+                         {'url': 'https://www.chrysler.com/pacifica.html', 'market': 'US', 'known': True, 'segment': 'MPV'})
 
     def test_unknown_model_falls_back_to_brand_domain(self):
         self.assertEqual(self.suggest('Toyota', 'Grand Highlander'),
-                         {'url': 'https://www.toyota.com/grand-highlander', 'known': False, 'segment': None})
+                         {'url': 'https://www.toyota.com/grand-highlander', 'market': 'US', 'known': False, 'segment': None})
 
 
 if __name__ == '__main__':
