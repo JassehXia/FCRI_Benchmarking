@@ -14,7 +14,7 @@ import ChatMessageItem from './components/chat/ChatMessageItem'
 import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
-import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs, vehicleOf } from './components/chat/chatStore'
+import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs } from './components/chat/chatStore'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
@@ -446,7 +446,7 @@ export default function ChatbotSidebar({
         )
       )
 
-      trackScrape(run_id, msgId, vehicleOf({ ...confirmData, year: confirmData.year || 2026 }))
+      trackScrape(run_id, msgId, { brand: confirmData.brand, model: confirmData.model, year: confirmData.year || 2026 })
     } catch (err: unknown) {
       const errStr = err instanceof Error ? err.message : String(err)
       setMessages(prev =>
@@ -502,7 +502,7 @@ export default function ChatbotSidebar({
         scrapeJob: { run_id, status: 'queued', phase: 'Starting autonomous agent...', complete: false },
       },
     ])
-    trackScrape(run_id, msgId, vehicle)
+    trackScrape(run_id, msgId, { brand: form.brand, model: form.model, year: form.year })
   }
 
   function handleCancelScrape(msgId: string) {
