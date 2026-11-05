@@ -1465,3 +1465,60 @@ input, select, textarea {
 .database-workspace:not(.is-database) .database-filter-row { margin: 0; justify-content: center; row-gap: 6px; }
 .database-workspace:not(.is-database) .sheet-title { font-size: 16px; line-height: 20px; }
 .database-workspace:not(.is-database) .sheet-subtitle { font-size: 11px; line-height: 15px; }
+
+/* Dragging a tab along the strip: the others slide apart and a copy of it fills the gap where it would land */
+.workspace-tab.is-drag-gap { z-index: 2; box-shadow: 0 4px 14px -4px rgba(15, 23, 42, .35); cursor: grabbing; }
+.workspace-tab.is-drag-folded { width: 0; min-width: 0; margin: 0; padding: 0; border-width: 0; overflow: hidden; opacity: 0; }
+.workspace-tab.is-drag-source { opacity: .45; }
+
+/* Tabs: all the same width; with many open they shrink together and their titles cut off with "…".
+   The row never shows a scrollbar (which used to squash the tabs upward). */
+.tab-strip-tabs { flex: 1 1 auto; scrollbar-width: none; }
+.tab-strip-tabs::-webkit-scrollbar { display: none; }
+.tab-strip-tabs > .workspace-tab { flex: 0 1 var(--tab-basis, 180px); min-width: 56px; }
+.tab-strip-tabs > .workspace-tab > span.tab-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.tab-strip-tabs > .workspace-tab.is-drag-folded { flex: 0 0 0; min-width: 0; }
+
+/* Home page: three groups of two large buttons */
+.home-group-title { margin: 0 0 10px 2px; color: var(--color-slate-400); font: 700 11px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.home-card-graphs { --hc-from: #6366f1; --hc-to: #312e81; --hc-glow: rgba(99, 102, 241, 0.55); }
+.home-card-voice { --hc-from: #14b8a6; --hc-to: #0f5f59; --hc-glow: rgba(20, 184, 166, 0.5); }
+.home-card-pictures { --hc-from: #f59e0b; --hc-to: #b45309; --hc-glow: rgba(245, 158, 11, 0.5); }
+:root[data-theme="light"] .home-card-graphs { --hc-from: #575757; --hc-to: #262626; --hc-glow: rgba(38, 38, 38, 0.4); }
+:root[data-theme="light"] .home-card-voice { --hc-from: #b8362a; --hc-to: #6e1f17; --hc-glow: rgba(192, 57, 43, 0.4); }
+:root[data-theme="light"] .home-card-pictures { --hc-from: #e0533d; --hc-to: #9e2f22; --hc-glow: rgba(224, 83, 61, 0.4); }
+/* Home groups: three columns left to right, each with its two buttons stacked. Card height follows the
+   window so all six fit on screen without scrolling (between 96px and 180px tall). */
+.home-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.home-group-cards { display: grid; grid-template-rows: 1fr 1fr; gap: 14px; }
+.home-group-cards .home-card { height: clamp(96px, calc((100vh - 420px) / 2), 180px); min-height: 0; }
+@media (max-width: 760px) {
+  .home-groups { grid-template-columns: 1fr; }
+  .home-group-cards { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .home-group-cards .home-card { height: 104px; }
+}
+
+/* Home screen: white in both themes, so it reads as one piece with its white Home tab */
+.home-canvas, :root[data-theme="light"] .home-canvas { background-color: #fff; color: #0f172a; }
+.home-canvas .home-heading { margin-top: 28px; }
+.home-canvas .home-heading h1 { color: #0f172a; }
+.home-canvas .home-heading p { color: #64748b; }
+.home-canvas .home-group-title { color: #64748b; }
+
+/* Each open tab keeps its own scroll position; loading messages sit on white */
+.tab-view { height: 100%; overflow-y: auto; background: #fff; }
+.tab-view[hidden] { display: none; }
+/* Tab titles have one weight whether selected or not, so selecting a tab never changes tab widths */
+.tab-strip-tabs > .workspace-tab { font-weight: 500; }
+
+/* Tab motion: new tabs grow in, closing tabs shrink away (the rest slide over), sizes and moves glide */
+.tab-strip-tabs > .workspace-tab {
+  overflow: hidden;
+  transition: flex-basis .22s ease, min-width .22s ease, padding .22s ease, margin .22s ease, opacity .22s ease, transform .2s ease, background-color .15s ease, color .15s ease;
+  animation: tab-grow-in .24s ease backwards;
+}
+@keyframes tab-grow-in { from { flex-basis: 0; min-width: 0; padding-left: 0; padding-right: 0; opacity: 0; } }
+.tab-strip-tabs > .workspace-tab.is-closing { flex-basis: 0; min-width: 0; margin-left: 0; padding-left: 0; padding-right: 0; border-width: 0; opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .tab-strip-tabs > .workspace-tab { transition: none; animation: none; } }
+/* Dropdown filters inside a page heading (Feature Pictures): compact, sized to their text */
+.page-sheet .database-filter-row select { width: auto; max-width: 240px; flex: 0 0 auto; height: 28px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #0f172a; font: 500 12px var(--font-sans); }

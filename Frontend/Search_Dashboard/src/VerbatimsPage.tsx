@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect } from 'react'
-import { Check, AlertTriangle, Info, X } from 'lucide-react'
+import { Check, AlertTriangle, Info, MessageSquareQuote, Plus, X } from 'lucide-react'
+import SheetHeader from './SheetHeader'
 
 export type Verbatim = {
   id: string
@@ -252,27 +253,18 @@ export default function VerbatimsPage({
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800">
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-8">
-        {/* Header & Controls */}
-        <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#c0392b] font-mono">FC/RI · Voice of Customer</span>
-              <span className="text-xs bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-medium">{stats.total} verbatims indexed</span>
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Seat Verbatims & Reviews</h1>
-            <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-              Real owner feedback and automotive press verbatims from Edmunds, Reddit, enthusiast forums, and road tests on seat ergonomics, cushioning, heat/vent, and rear passenger comfort.
-            </p>
-          </div>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-[#c0392b] text-white rounded-lg text-sm font-semibold hover:bg-[#a83225] shadow-sm transition-colors cursor-pointer"
-          >
-            <span>+ Add Verbatim Quote</span>
-          </button>
-        </div>
+    <div className="page-sheet min-h-full bg-[#f8fafc] text-slate-800">
+      {/* Heading: same white bar as Insights, Graphs and Wins and Losses */}
+      <SheetHeader
+        leading={{ icon: <MessageSquareQuote className="h-4 w-4" aria-hidden="true" />, label: 'Voice of Customer', tone: 'brand' }}
+        title="Voice of Customer"
+        subtitle={`${stats.total} verbatims · owner feedback and press reviews on seat comfort`}
+        actions={<button type="button" className="sheet-action is-primary" onClick={() => setShowAddModal(true)}>
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Add Verbatim Quote</span>
+        </button>}
+      />
+      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-6">
 
         {/* KPI Summary Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">

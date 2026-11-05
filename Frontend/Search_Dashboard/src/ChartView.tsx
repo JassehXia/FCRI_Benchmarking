@@ -61,8 +61,10 @@ export default function ChartView({ kind, data, metrics, colors: metricColors, c
       <Tooltip formatter={formatValue} />
       {metrics.map((metric, index) => kind === 'line'
         ? <Line key={metric} type="monotone" dataKey={metric} name={yAxisLabel || metric} stroke={metricColors[metric] ?? colors[index % colors.length]} strokeWidth={2.5} dot={props => {
+          // A category with no value for this measure has no point: drawing one would put it at the top of the chart
+          if (props.value == null || !Number.isFinite(Number(props.cy))) return <g key={props.key} />
           const category = String(props.payload?.category ?? '')
-          return <circle cx={props.cx} cy={props.cy} r={5} fill={categoryColors[category] ?? metricColors[metric] ?? colors[index % colors.length]} stroke="#fff" strokeWidth={1.5} />
+          return <circle key={props.key} cx={props.cx} cy={props.cy} r={5} fill={categoryColors[category] ?? metricColors[metric] ?? colors[index % colors.length]} stroke="#fff" strokeWidth={1.5} />
         }} connectNulls />
         : stackKeys.length ? null : <Bar key={metric} dataKey={metric} name={yAxisLabel || metric} fill={metricColors[metric] ?? colors[index % colors.length]} maxBarSize={36} radius={[3, 3, 0, 0]}>
           {data.map(point => <Cell key={String(point.category)} fill={categoryColors[String(point.category)] ?? metricColors[metric] ?? colors[index % colors.length]} />)}

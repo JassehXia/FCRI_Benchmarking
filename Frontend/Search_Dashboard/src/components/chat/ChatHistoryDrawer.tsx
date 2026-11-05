@@ -19,7 +19,7 @@ export default function ChatHistoryDrawer({
       <div className="flex items-center justify-between pb-2 border-b border-slate-800/80 mb-2">
         <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
           <History className="w-3.5 h-3.5 text-blue-400" />
-          <span>Saved Chat Sessions</span>
+          <span>Global Chat History</span>
         </span>
         <button
           onClick={onBackToChat}
@@ -33,9 +33,9 @@ export default function ChatHistoryDrawer({
       {sessions.length === 0 ? (
         <div className="text-center py-8 text-slate-500">
           <MessageSquare className="w-8 h-8 mx-auto mb-2 opacity-40" />
-          <p className="text-xs">No saved chat sessions yet.</p>
+          <p className="text-xs">No saved chats yet.</p>
           <p className="text-[11px] mt-1 text-slate-600">
-            Start asking questions and your chats will be saved here automatically.
+            Chats from everyone using the app are saved here automatically.
           </p>
         </div>
       ) : (

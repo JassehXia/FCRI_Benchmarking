@@ -162,6 +162,8 @@ export default function TrendsPanel({ data, trendRows, scopeLabel = 'All trims' 
     measure()
     const observer = new ResizeObserver(measure)
     if (scroller) observer.observe(scroller)
+    // Also re-measure when the panel itself appears (its tab was loaded in the background, hidden)
+    observer.observe(el)
     window.addEventListener('resize', measure)
     return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
   }, [])

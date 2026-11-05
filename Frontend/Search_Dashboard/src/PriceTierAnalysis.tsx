@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import {
   DollarSign,
   TrendingUp,
@@ -14,6 +14,7 @@ import {
 import { fullLabel, type Row } from './features'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
+import { useSlideTarget } from './slideTargets'
 
 type PriceBracket = {
   id: string
@@ -146,10 +147,14 @@ const TRACKED_FEATURES: TrackedFeature[] = [
 export default function PriceTierAnalysis({
   rows,
   initialMake,
+  embedded = false,
 }: {
   rows: Row[]
   initialMake?: string
+  /** Shown as a section at the bottom of Insights: a card instead of a page, saved by the heading's Save to slides. */
+  embedded?: boolean
 }) {
+  const sectionRef = useRef<HTMLDivElement>(null)
   const [selectedMake, setSelectedMake] = useState<string>(initialMake ?? '')
 
   useEffect(() => {
@@ -223,14 +228,37 @@ export default function PriceTierAnalysis({
     })
   }, [rows])
 
+  function saveTiers() {
+    saveSlide({
+      title: `Price Tier Penetration Matrix ${selectedMake ? `(${selectedMake})` : '(All Makes)'}`,
+      subtitle: `Feature adoption across ${bracketStats.length} MSRP brackets (${pricedRows.length} priced trims)`,
+      origin: 'Seat Insights',
+      table: {
+        headers: ['MSRP Bracket', 'Trims', 'Avg MSRP', ...TRACKED_FEATURES.map(f => f.label)],
+        rows: bracketStats.map(b => [
+          b.label,
+          String(b.total),
+          `$${Math.round(b.avgMsrp).toLocaleString()}`,
+          ...b.featureRates.map(r => `${r.stdPercent}% std (${r.optPercent}% opt)`),
+        ]),
+      },
+    })
+  }
+  // In Insights, the page heading's Save to slides saves this section when it fills the screen
+  useSlideTarget(sectionRef, embedded ? saveTiers : undefined)
+
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 text-slate-800 p-4 sm:p-6 space-y-6">
+    <div ref={sectionRef} className={embedded
+      ? 'rounded-xl mb-6 p-5 sm:p-6 space-y-6 bg-white border border-slate-200 text-slate-800'
+      : 'h-full overflow-y-auto bg-slate-50 text-slate-800 p-4 sm:p-6 space-y-6'}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
             <DollarSign className="w-5 h-5 text-emerald-600" />
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">Price Tier & MSRP Threshold Analysis</h1>
+            {embedded
+              ? <h2 className="text-lg font-semibold text-slate-900">Price tiers: MSRP brackets and feature thresholds</h2>
+              : <h1 className="text-xl font-bold text-slate-900 tracking-tight">Price Tier & MSRP Threshold Analysis</h1>}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Feature standard adoption rates and market thresholds across MSRP brackets from {rows.length} vehicles.
@@ -250,24 +278,8 @@ export default function PriceTierAnalysis({
               </option>
             ))}
           </select>
-          <SaveSlideButton
-            onSave={async () => {
-              saveSlide({
-                title: `Price Tier Penetration Matrix ${selectedMake ? `(${selectedMake})` : '(All Makes)'}`,
-                subtitle: `Feature adoption across ${bracketStats.length} MSRP brackets (${pricedRows.length} priced trims)`,
-                origin: 'Seat Insights',
-                table: {
-                  headers: ['MSRP Bracket', 'Trims', 'Avg MSRP', ...TRACKED_FEATURES.map(f => f.label)],
-                  rows: bracketStats.map(b => [
-                    b.label,
-                    String(b.total),
-                    `$${Math.round(b.avgMsrp).toLocaleString()}`,
-                    ...b.featureRates.map(r => `${r.stdRate}% std (${r.optRate}% opt)`),
-                  ]),
-                },
-              })
-            }}
-          />
+          {!embedded && <>
+          <SaveSlideButton onSave={saveTiers} />
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
@@ -275,6 +287,7 @@ export default function PriceTierAnalysis({
             <Printer className="w-3.5 h-3.5 text-slate-500" />
             <span>Print Report</span>
           </button>
+          </>}
         </div>
       </div>
 
