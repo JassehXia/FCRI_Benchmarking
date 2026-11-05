@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Globe, X } from 'lucide-react'
+import { MARKETS, MAX_YEAR, MIN_YEAR, SCRAPE_LIMITS, scrapeProblems } from './scrapeRules'
 
 /** What the Start Scrape form collects; ChatbotSidebar turns it into a /api/agent/collect request. */
 export type ScrapeForm = {
   brand: string
   model: string
   year: number
+  /** US, JP, ...; '' takes the market of the site found for the vehicle (rescrapes from a saved row). */
+  market: string
   segment: string
   callBudget: number
   webSearch: boolean
   fillMissingOnly: boolean
 }
 
-// Same limits /api/agent/collect enforces, checked here so mistakes show before a request is sent.
-const MIN_YEAR = 2010
-const MAX_YEAR = 2028
-const EMPTY: ScrapeForm = { brand: '', model: '', year: 2026, segment: '', callBudget: 16, webSearch: true, fillMissingOnly: true }
+const EMPTY: ScrapeForm = { brand: '', model: '', year: 2026, market: '', segment: '', callBudget: SCRAPE_LIMITS.max_model_calls, webSearch: true, fillMissingOnly: true }
 
 const inputClass = 'w-full bg-slate-900 border border-slate-800 text-white rounded-lg p-2 text-xs focus:border-blue-500 focus:outline-none'
 const labelClass = 'block text-[11px] font-semibold text-slate-300 mb-1'
@@ -60,8 +60,9 @@ export default function StartScrapeModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!form.brand.trim() || !form.model.trim()) return setError('Brand and model are required.')
-    if (!Number.isInteger(form.year) || form.year < MIN_YEAR || form.year > MAX_YEAR) return setError(`Model year must be between ${MIN_YEAR} and ${MAX_YEAR}.`)
+    const problems = scrapeProblems(form)
+    if (problems.length) return setError(problems.join(' '))
+    if (form.callBudget < 20) return setError('Call budget must be at least 20; smaller runs stop before reading the spec pages.')
     setError('')
     setSubmitting(true)
     try {
@@ -104,9 +105,18 @@ export default function StartScrapeModal({
             </div>
           </div>
 
-          <div className="w-1/2 pr-1.5">
-            <label className={labelClass} htmlFor="scrape-year">Model year *</label>
-            <input id="scrape-year" type="number" min={MIN_YEAR} max={MAX_YEAR} value={form.year || ''} onChange={e => set('year', Number(e.target.value))} className={inputClass} />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass} htmlFor="scrape-year">Model year *</label>
+              <input id="scrape-year" type="number" min={MIN_YEAR} max={MAX_YEAR} value={form.year || ''} onChange={e => set('year', Number(e.target.value))} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="scrape-market">Market *</label>
+              <select id="scrape-market" value={form.market} onChange={e => set('market', e.target.value)} className={inputClass}>
+                <option value="">Choose…</option>
+                {MARKETS.map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </div>
           </div>
 
           <div className="border-t border-slate-800 pt-3">
@@ -124,7 +134,7 @@ export default function StartScrapeModal({
                   </div>
                   <div>
                     <label className={labelClass} htmlFor="scrape-budget">Call budget</label>
-                    <input id="scrape-budget" type="number" min={1} max={100} value={form.callBudget || ''} onChange={e => set('callBudget', Number(e.target.value))} className={inputClass} />
+                    <input id="scrape-budget" type="number" min={20} max={100} value={form.callBudget || ''} onChange={e => set('callBudget', Number(e.target.value))} className={inputClass} />
                   </div>
                 </div>
                 <label className="flex items-center gap-2 cursor-pointer">

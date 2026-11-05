@@ -86,7 +86,7 @@ def save_start_url(vehicle, url):
 def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
     host = vehicle['url'].split('/')[2]
     return CollectionRequest(
-        brand=vehicle['brand'], model=vehicle['model'], market=vehicle.get('market', 'US'), segment=vehicle['class'],
+        brand=vehicle['brand'], model=vehicle['model'], market=vehicle.get('market'), segment=vehicle['class'],
         site_url=vehicle['url'], years=[year],
         official_domains=list(dict.fromkeys(['.'.join(host.split('.')[-2:]), *vehicle.get('official_domains', [])])),
         web_search=gap_fill,

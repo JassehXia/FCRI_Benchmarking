@@ -18,6 +18,7 @@ import {
 import type { WindowId, WindowConfig } from '../../types/workspace'
 import type { ChatMessage, ScrapeConfirmData } from './types'
 import MarkdownText from './MarkdownText'
+import { SCRAPE_LIMITS, hostOf, scrapeProblems } from './scrapeRules'
 
 export function renderActionIcon(icon?: string): ReactNode {
   switch (icon) {
@@ -128,7 +129,9 @@ export default function ChatMessageItem({
         )}
 
         {/* Scrape Confirmation Card */}
-        {msg.scrapeConfirm && !msg.scrapeJob && (
+        {msg.scrapeConfirm && !msg.scrapeJob && (() => {
+          const problems = scrapeProblems(msg.scrapeConfirm)
+          return (
           <div className="mt-3 p-3 bg-slate-950/90 border border-blue-900/60 rounded-xl space-y-2">
             <div className="flex items-center gap-1.5 text-blue-400 font-semibold text-xs">
               <Database className="w-3.5 h-3.5" />
@@ -139,12 +142,19 @@ export default function ChatMessageItem({
                 `No records in fcri_features. Ready to benchmark ${msg.scrapeConfirm.year} ${msg.scrapeConfirm.brand} ${msg.scrapeConfirm.model} from ${msg.scrapeConfirm.url || 'official portal'}.`}
             </p>
             <div className="text-[10px] text-slate-400 font-mono">
-              Estimated ceiling: ~{msg.scrapeConfirm.call_budget || 16} calls • US Market
+              {msg.scrapeConfirm.market || 'No market'} market • {hostOf(msg.scrapeConfirm.url) || 'no site'} • up to {SCRAPE_LIMITS.max_model_calls} calls
             </div>
+            {problems.length > 0 && (
+              <ul role="alert" className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-800 rounded-lg px-3 py-2 list-disc list-inside">
+                {problems.map(p => <li key={p}>{p}</li>)}
+                <li>Tell Adam the correction to get a new confirmation.</li>
+              </ul>
+            )}
             <div className="flex items-center gap-2 pt-1">
               <button
                 onClick={() => onStartScrape(msg.id, msg.scrapeConfirm!)}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer transition-colors shadow-xs flex items-center gap-1.5"
+                disabled={problems.length > 0}
+                className="px-3 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer transition-colors shadow-xs flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>Confirm & Start Scrape</span>
@@ -157,7 +167,8 @@ export default function ChatMessageItem({
               </button>
             </div>
           </div>
-        )}
+          )
+        })()}
 
         {/* Scrape Job Progress Card */}
         {msg.scrapeJob && (

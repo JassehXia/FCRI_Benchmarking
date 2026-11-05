@@ -28,6 +28,13 @@ def market_languages(market):
     return MARKETS.get(market, MARKETS['US'])['languages']
 
 
+def market_of_url(url):
+    """The market whose country domain the site uses (toyota.jp -> JP), or None for .com and other global domains."""
+    from urllib.parse import urlparse
+    tld = (urlparse(url or '').hostname or '').rsplit('.', 1)[-1].lower()
+    return next((code for code, market in MARKETS.items() if tld in market.get('tlds', [])), None)
+
+
 def extend(pattern, ws):
     """A regex source with the given words added as escaped alternatives."""
     return f'{pattern}|{"|".join(map(re.escape, ws))}' if ws else pattern
