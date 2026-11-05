@@ -24,7 +24,6 @@ import Tutorial, { tutorialSeen } from './Tutorial'
 
 // Sidebars
 import ChatbotSidebar, { type ScrapeRequest } from './ChatbotSidebar'
-import ScrapeBanner from './components/workspace/ScrapeBanner'
 import { SCRAPE_FINISHED } from './components/chat/chatStore'
 import { EditHost, ROW_SAVED, START_SCRAPE, type RowSaved } from './editing'
 import type { ScrapeForm } from './components/chat/StartScrapeModal'
@@ -68,6 +67,12 @@ const MIN_PANE_SHARE = 0.12
 
 export default function VSCodeWorkspace() {
   const [rows, setRows] = useState<Row[]>([])
+  // When data was last scraped or added: the newest created / updated time on any record (ISO text sorts by time)
+  const lastAdded = useMemo(() => rows.reduce<string>((latest, row) => {
+    const r = row as Record<string, unknown>
+    for (const value of [r.updated_at, r.created_at]) if (typeof value === 'string' && value > latest) latest = value
+    return latest
+  }, ''), [rows])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [refreshCount, setRefreshCount] = useState(0)
@@ -549,6 +554,8 @@ export default function VSCodeWorkspace() {
             key={compKey}
             mode="database"
             focusMaker={cfg.maker}
+            focusModel={cfg.model}
+            focusYear={cfg.year}
             globalFilters={{ maker: globalMaker, year: globalYear }}
             onOpenGraphs={() => openWindow('graphdashboard', paneNumber, false)}
           />
@@ -628,8 +635,6 @@ export default function VSCodeWorkspace() {
         onHome={goHome}
         onShowTutorial={showTutorial}
       />
-
-      <ScrapeBanner onOpenChat={() => { setActiveActivity('chat'); setSidebarOpen(true) }} />
 
       {/* Main Workspace Body */}
       <div className="flex-1 flex overflow-hidden">
@@ -793,6 +798,8 @@ export default function VSCodeWorkspace() {
       {/* 5. VS Code Bottom Status Bar (24px) */}
       <StatusBar
         totalRows={rows.length}
+        lastAdded={lastAdded}
+        onViewScrape={job => openWindow('raw', undefined, false, { maker: job.brand, model: job.model, year: job.year ? String(job.year) : undefined })}
         splitMode={splitMode}
         globalMaker={globalMaker}
         bottomPanelOpen={bottomPanelOpen}

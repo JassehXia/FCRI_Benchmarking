@@ -31,7 +31,15 @@ export function claimHistoryLoad(sessionId: string) {
 // chat closed and resumes after a page reload. Messages show a run's latest state from here (see jobFor), and the
 // workspace's top bar lists the ones still going. SCRAPE_FINISHED is sent when a run saved data.
 export const SCRAPE_FINISHED = 'fcri:scrape-finished'
-export type TrackedScrape = ScrapeJobState & { vehicle: string, sessionId: string, msgId: string, startedAt: number, dismissed?: boolean }
+export type TrackedScrape = ScrapeJobState & {
+  vehicle: string, sessionId: string, msgId: string, startedAt: number, dismissed?: boolean
+  /** The vehicle's parts, so "view the new data" can filter the Database to exactly it. */
+  brand?: string, model?: string, year?: number
+  /** Estimated share done (0 to 1) and rough seconds left; see estimateProgress. */
+  progress?: number, remainingSeconds?: number | null
+  /** When the run was seen to end (ms), so the bottom bar can show it full for a moment before hiding. */
+  endedAt?: number
+}
 
 const JOBS_KEY = 'fcri_scrape_jobs'
 const DONE = ['success', 'partial', 'failed', 'error']
@@ -51,10 +59,49 @@ export const dismissScrape = (runId: number) => setJob(runId, { dismissed: true 
 export const vehicleOf = (c: { year: number | string, brand: string, model: string }) => `${c.year} ${c.brand} ${c.model}`.toUpperCase()
 
 /** Starts following a run that was just queued for message `msgId` of the current session. */
-export function trackScrape(runId: number, msgId: string, vehicle: string) {
+export function trackScrape(runId: number, msgId: string, car: { brand: string, model: string, year: number }) {
   setJob(runId, { run_id: runId, status: 'queued', phase: 'Starting autonomous agent...', steps: 0, complete: false,
-    vehicle: vehicle.toUpperCase(), sessionId: state.sessionId, msgId, startedAt: Date.now() })
+    vehicle: vehicleOf(car), ...car, progress: 0.02, remainingSeconds: null, sessionId: state.sessionId, msgId, startedAt: Date.now() })
+  notify('started', runId)
   poll(runId)
+}
+
+// How far along each pipeline phase usually is, matched against the phase text the backend reports.
+const PHASE_PROGRESS: [RegExp, number][] = [
+  [/reconnaissance/i, 0.08], [/browser agent/i, 0.15], [/searching for the official/i, 0.25], [/third-party/i, 0.35],
+  [/naming the trim columns/i, 0.42], [/explaining/i, 0.5], [/listing the trims/i, 0.55], [/seat facts/i, 0.65],
+  [/review-site/i, 0.75], [/opening .* web search/i, 0.8], [/reading .* web page/i, 0.86], [/saving/i, 0.95],
+]
+// A typical run takes a few minutes; time alone moves the estimate toward (never past) 90% on that scale.
+const TYPICAL_SECONDS = 240
+
+/** The backend reports a phase, its elapsed time and model calls used, not a percentage: estimate one from those.
+ *  It never goes backwards, and stays under 100% until the run is done. */
+function estimateProgress(previous: number, data: { phase?: string, elapsed_seconds?: number, token_usage?: { model_calls?: number, max_model_calls?: number } }, complete: boolean) {
+  if (complete) return { progress: 1, remainingSeconds: null }
+  const elapsed = Number(data.elapsed_seconds) || 0
+  const calls = Number(data.token_usage?.model_calls) || 0
+  const maxCalls = Number(data.token_usage?.max_model_calls) || 0
+  const byPhase = PHASE_PROGRESS.find(([pattern]) => pattern.test(data.phase ?? ''))?.[1] ?? 0
+  const byCalls = maxCalls ? Math.min(calls / maxCalls, 1) * 0.9 : 0
+  const byTime = 0.9 * (1 - Math.exp(-elapsed / TYPICAL_SECONDS))
+  const progress = Math.min(0.97, Math.max(previous, byPhase, byCalls, byTime))
+  return { progress, remainingSeconds: elapsed < 10 ? null : Math.round((elapsed / progress) * (1 - progress)) }
+}
+
+// Notices for the bottom bar: one when a run starts (pointing at its progress bar), one when it ends.
+export type ScrapeNotice = { id: number, kind: 'started' | 'finished' | 'failed', runId: number }
+let notices: ScrapeNotice[] = []
+let noticeId = 0
+const noticeListeners = new Set<() => void>()
+const setNotices = (next: ScrapeNotice[]) => { notices = next; noticeListeners.forEach(l => l()) }
+export const useScrapeNotices = () => useSyncExternalStore(cb => { noticeListeners.add(cb); return () => noticeListeners.delete(cb) }, () => notices)
+export const dismissNotice = (id: number) => { if (notices.some(n => n.id === id)) setNotices(notices.filter(n => n.id !== id)) }
+function notify(kind: ScrapeNotice['kind'], runId: number) {
+  const notice = { id: ++noticeId, kind, runId }
+  setNotices([...notices.filter(n => n.runId !== runId), notice])
+  // The start notice only points at the bar; the finish notice stays longer so its button can be used.
+  setTimeout(() => dismissNotice(notice.id), kind === 'started' ? 7000 : 20000)
 }
 
 const polling = new Set<number>()
@@ -70,6 +117,8 @@ function poll(runId: number) {
       const complete = DONE.includes(status)
       setJob(runId, {
         status, steps: data.steps || 0, complete, error: data.error,
+        ...estimateProgress(jobs[runId]?.progress ?? 0, data, complete),
+        ...(complete ? { endedAt: Date.now() } : {}),
         phase: complete
           ? status === 'success' ? 'Scrape complete! Trim data written to fcri_features.' : `Finished with status: ${status}`
           : data.phase || 'Navigating official portal...',
@@ -77,7 +126,9 @@ function poll(runId: number) {
       if (complete) {
         clearInterval(interval)
         polling.delete(runId)
-        if (status === 'success' || status === 'partial') window.dispatchEvent(new Event(SCRAPE_FINISHED))
+        const saved = status === 'success' || status === 'partial'
+        notify(saved ? 'finished' : 'failed', runId)
+        if (saved) window.dispatchEvent(new Event(SCRAPE_FINISHED))
       }
     } catch { /* try again next tick */ }
   }, 2000)

@@ -1530,3 +1530,12 @@ input, select, textarea {
 /* Adam full screen: covers the window; messages and the input stay a readable width, centered */
 .adam-fullscreen { font-size: 13px; }
 .adam-fullscreen > :not(:first-child) { padding-left: max(16px, calc((100% - 960px) / 2)); padding-right: max(16px, calc((100% - 960px) / 2)); }
+
+/* Scrape progress, centered in the bottom status bar, and the notices above it */
+.scrape-progress{display:flex;align-items:center;gap:8px;max-width:min(520px,50vw);white-space:nowrap}
+.scrape-progress-track{position:relative;display:inline-block;width:160px;height:6px;border-radius:999px;background:#1e293b;overflow:hidden;flex-shrink:0}
+.scrape-progress-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;transition:width .6s ease}
+.scrape-progress-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:scrape-shimmer 1.4s linear infinite}
+@keyframes scrape-shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.scrape-notice{animation:scrape-notice-in .22s ease-out backwards}
+@keyframes scrape-notice-in{from{opacity:0;transform:translateY(6px)}}

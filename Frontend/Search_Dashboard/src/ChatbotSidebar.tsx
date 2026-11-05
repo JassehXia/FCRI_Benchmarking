@@ -511,7 +511,7 @@ export default function ChatbotSidebar({
         scrapeJob: { run_id, status: 'queued', phase: 'Starting autonomous agent...', complete: false },
       },
     ])
-    trackScrape(run_id, msgId, vehicle)
+    trackScrape(run_id, msgId, { brand: form.brand, model: form.model, year: form.year })
   }
 
   function handleCancelScrape(msgId: string) {

@@ -202,11 +202,13 @@ type GraphsPageProps = {
   onOpenGraphs?: () => void
   /** Database mode: open filtered to this make (e.g. Adam's "View in Database"); shown and clearable in Add section. */
   focusMaker?: string
+  focusModel?: string
+  focusYear?: string
   /** The side bar's make and year: narrow the records on top of this page's own selections; never saved into it. */
   globalFilters?: { maker: string, year: string }
 }
 
-export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard, onOpenGraphs, focusMaker, globalFilters }: GraphsPageProps) {
+export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard, onOpenGraphs, focusMaker, focusModel, focusYear, globalFilters }: GraphsPageProps) {
   const isDatabase = mode === 'database'
   const storageKey = isDatabase ? DATABASE_VIEW_KEY : `fcri.graph.session.${sessionId}`
   const [comparisons, setComparisons] = useState<ComparisonWorkspace[]>(() => {
@@ -363,8 +365,14 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     if (!isDatabase || !focusMaker || focusApplied.current || !rows.length) return
     focusApplied.current = true
     const maker = rows.map(row => String(row.maker ?? '')).find(value => value.toLowerCase() === focusMaker.toLowerCase())
-    if (maker) setDbFilters(current => ({ ...current, maker: [maker], model: [] }))
-  }, [isDatabase, focusMaker, rows])
+    if (!maker) return
+    const model = focusModel ? rows.find(row => String(row.maker ?? '') === maker && String(row.model ?? '').toLowerCase() === focusModel.toLowerCase())?.model : undefined
+    const year = focusYear && rows.some(row => String(row.my ?? '') === focusYear) ? focusYear : undefined
+    // A make-only focus keeps the other filters; a vehicle focus (a finished scrape) shows just that vehicle
+    setDbFilters(current => model
+      ? { ...NO_DATABASE_FILTERS, maker: [maker], model: [String(model)], my: year ? [year] : [] }
+      : { ...current, maker: [maker], model: [] })
+  }, [isDatabase, focusMaker, focusModel, focusYear, rows])
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
