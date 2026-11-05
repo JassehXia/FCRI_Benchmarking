@@ -7,6 +7,7 @@ import { saveSlide } from './slides'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import GraphDashboard from './GraphDashboard'
 
+import type { ChartPoint } from './ChartView'
 const ChartView = lazy(() => import('./ChartView'))
 
 type FeatureRow = Row
@@ -613,7 +614,7 @@ export default function GraphsPage({
       if (category !== '—') grouped.set(category, [...(grouped.get(category) ?? []), row])
     })
     return [...grouped.entries()].map(([category, categoryRows]) => {
-      const point: Record<string, string | number> = { category }
+      const point: ChartPoint = { category }
       if (effectiveYAxis === '__count') {
         point.__count = categoryRows.length
       } else if (effectiveYAxis) {
