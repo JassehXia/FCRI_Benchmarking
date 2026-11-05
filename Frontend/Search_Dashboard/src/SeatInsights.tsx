@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, kindOf, modelName, rowKey, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
+import { GROUPS, catOf, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, modelName, rowKey, type Cat, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
 
 import { BarChart3, MessageSquare, Presentation } from 'lucide-react'
 import TrendsPanel from './TrendsPanel'
@@ -13,7 +13,6 @@ import { saveSlide, snapshot, type Slide } from './slides'
 // FCRI-summary-style seat benchmarking, modelled on the ID3 "FCRI Summary Presentation" deck.
 
 // ---- Categories: the deck's PWR / MAN / NA and O / OPTION / NA vocabulary ----
-type Cat = 'PWR' | 'Standard' | 'PWR option' | 'Option' | 'MAN' | 'NA' | 'Not found'
 const CAT_ORDER: Cat[] = ['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA', 'Not found']
 const CAT_COLOR: Record<Cat, string> = {
   PWR: '#1f6fb2', Standard: '#2e8b57', 'PWR option': '#7b4fa8', Option: '#e0a526', MAN: '#c4572a', NA: '#d5d8d3', 'Not found': '#fde2e4',
@@ -23,16 +22,6 @@ const CODE: Record<Cat, string> = { PWR: 'PWR', Standard: 'O', 'PWR option': 'PW
 // Feature level used for Win/Lose: power/standard beats option beats manual beats none.
 const LEVEL: Record<Cat, number | null> = { PWR: 3, Standard: 3, 'PWR option': 2, Option: 2, MAN: 1, NA: 0, 'Not found': null }
 
-function catOf(row: Row, key: string): Cat {
-  const kind = kindOf(row, key)
-  if (kind === 'err') return 'Not found'
-  if (kind === 'no') return 'NA'
-  const t = String(row[key]).toUpperCase()
-  if (t.includes('PWR')) return t.includes('OPTION') ? 'PWR option' : 'PWR'
-  if (t.includes('OPTION')) return 'Option'
-  if (/\bMAN\b/.test(t)) return 'MAN'
-  return 'Standard'
-}
 // A feature is shown only where at least one trim has it; all "Not found" / NA means no data to show.
 const hasData = (list: Row[], key: string) => list.some(r => !['NA', 'Not found'].includes(catOf(r, key)))
 
@@ -152,9 +141,10 @@ function Marker({ shape, x, y, color }: { shape: typeof SHAPES[number], x: numbe
 
 // ---- Page ----
 // Which sections answer each home-page question, in the order shown. No question = the Executive Overview, which
-// leaves out Win / Lose (asked for through the compare question).
+// leaves out Win / Lose and MSRP range (asked for through the compare and feature questions; the Overview's price
+// table covers entry prices).
 const QUESTION_SECTIONS: Record<Question, string[]> = { feature: ['pen', 'price'], compare: ['eval', 'walk'], overview: ['thermal', 'split'] }
-const ALL_SECTIONS = ['walk', 'thermal', 'split', 'pen', 'price']
+const ALL_SECTIONS = ['walk', 'thermal', 'split', 'pen']
 
 type Props = {
   scope?: InsightScope | null, onClearScope?: () => void, onBackToTable?: () => void,
@@ -695,7 +685,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
 
-      {/* Price tiers (formerly the Price Tier Matrix window): MSRP brackets and feature thresholds for the filtered trims */}
+      {/* Feature entry prices (also the Feature Entry Prices window): cheapest trim with each seat feature, for the filtered trims */}
       <PriceTierAnalysis rows={data} embedded />
 
       {/* Next steps: only when there is a step to offer (otherwise the card would be empty) */}

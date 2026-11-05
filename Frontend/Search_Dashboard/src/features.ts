@@ -50,6 +50,18 @@ export function kindOf(row: Row, key: string): Kind {
   if (text.includes('OPTION')) return 'option'
   return 'yes'
 }
+/** How a trim has a feature, in the deck's PWR / MAN / NA and O / OPTION / NA vocabulary ("O" is standard). */
+export type Cat = 'PWR' | 'Standard' | 'PWR option' | 'Option' | 'MAN' | 'NA' | 'Not found'
+export function catOf(row: Row, key: string): Cat {
+  const kind = kindOf(row, key)
+  if (kind === 'err') return 'Not found'
+  if (kind === 'no') return 'NA'
+  const t = String(row[key]).toUpperCase()
+  if (t.includes('PWR')) return t.includes('OPTION') ? 'PWR option' : 'PWR'
+  if (t.includes('OPTION')) return 'Option'
+  if (/\bMAN\b/.test(t)) return 'MAN'
+  return 'Standard'
+}
 export const isAvailable = (row: Row, key: string) => ['yes', 'option'].includes(kindOf(row, key))
 /** The value (or, with key 'trim', the trim itself) comes only from a third-party site, not the manufacturer. */
 export const isUnofficial = (row: Row, key: string) => provenanceOf(row, key).status === 'third_party'

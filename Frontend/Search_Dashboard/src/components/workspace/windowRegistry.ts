@@ -22,10 +22,10 @@ export const ALL_WINDOWS: TabItem[] = [
   },
   {
     id: 'pricetier',
-    title: 'Price Tier Matrix',
+    title: 'Feature Entry Prices',
     Icon: DollarSign,
     shortcut: 'Ctrl+3',
-    description: 'Feature penetration across MSRP brackets ($30k-$65k+)',
+    description: 'Cheapest trim with each seat feature: standard, power, or option',
     badge: 'All Segments',
     presetConfig: { maker: '' },
   },
@@ -86,8 +86,8 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
   },
   {
     id: 'pricetier',
-    title: 'Price Tier Penetration Matrix',
-    subtitle: 'Feature adoption curves across entry (<$30k), volume, and luxury ($65k+) brackets.',
+    title: 'Feature Entry Prices',
+    subtitle: 'The cheapest trim that has each seat feature standard, as power, or as an option.',
     badge: 'Pricing Intelligence',
     tagColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
     Icon: DollarSign,
