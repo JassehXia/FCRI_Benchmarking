@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, useMemo, useRef } from 'react'
-import { Database } from 'lucide-react'
+import { Database, Home } from 'lucide-react'
 import type { WindowId, SplitMode, ActivityId, BottomPanelTab, WindowConfig } from './types/workspace'
 import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistry'
 
@@ -17,7 +17,7 @@ import FeaturePictures from './FeaturePictures'
 import TitleBar from './components/workspace/TitleBar'
 import ActivityBar from './components/workspace/ActivityBar'
 import StatusBar from './components/workspace/StatusBar'
-import EditorPane, { type PaneTab } from './components/workspace/EditorPane'
+import EditorPane, { HomeScreen, type PaneTab } from './components/workspace/EditorPane'
 import BottomPanel from './components/workspace/BottomPanel'
 import CommandPalette from './components/workspace/CommandPalette'
 import IngestModal from './components/workspace/IngestModal'
@@ -84,13 +84,16 @@ export default function VSCodeWorkspace() {
   // Zero windows open on startup / reload.
   const nextPaneId = useRef(1)
   const newPane = (size = 1): Pane => ({ id: nextPaneId.current++, tabs: [], active: null, size })
-  const [panes, setPanes] = useState<Pane[]>(() => [newPane()])
+  // The home screen is a tab like the others: the app opens on it, and it stays open beside the windows opened from it
+  const homePane = (): Pane => ({ ...newPane(), tabs: [{ key: 'home', windowId: 'home', version: 0 }], active: 'home' })
+  const [panes, setPanes] = useState<Pane[]>(() => [homePane()])
   const [focusedPane, setFocusedPane] = useState(0)
   const splitMode: SplitMode = panes.length > 1 ? 'horizontal' : 'none'
   const focused = panes[Math.min(focusedPane, panes.length - 1)]
   const focusedTab = focused.tabs.find(t => t.key === focused.active)
 
-  const hasOpenTabs = panes.some(p => p.tabs.length > 0)
+  // Windows other than Home (the Home tab alone counts as nothing open yet)
+  const hasOpenTabs = panes.some(p => p.tabs.some(t => t.windowId !== 'home'))
 
   // A tab being dragged (from which pane and position), for reordering and moving between panes
   const [draggedTab, setDraggedTab] = useState<{ pane: number; index: number } | null>(null)
@@ -286,7 +289,8 @@ export default function VSCodeWorkspace() {
         const tab: Tab = { key, windowId, config: resolved, version: existing ? existing.version + (config ? 1 : 0) : 0 }
         return {
           ...p,
-          tabs: existing ? p.tabs.map(t => (t.key === key ? tab : t)) : [...p.tabs, tab],
+          // Home (from the + button) always moves to the end of the tab row; other windows keep their place
+          tabs: windowId === 'home' ? [...p.tabs.filter(t => t.key !== key), tab] : existing ? p.tabs.map(t => (t.key === key ? tab : t)) : [...p.tabs, tab],
           active: key,
         }
       })
@@ -423,7 +427,7 @@ export default function VSCodeWorkspace() {
   function closeAllWindows(pane?: number) {
     setActiveMenu(null)
     if (pane !== undefined && panes.length > 1) return closePane(pane)
-    setPanes([newPane()])
+    setPanes([homePane()])
     setFocusedPane(0)
     setSidebarOpen(false)
   }
@@ -465,6 +469,7 @@ export default function VSCodeWorkspace() {
 
   /** Tab strip label and icon: SubSets show their own name ("Graph 1"), other windows their title. */
   function tabView(tab: Tab): PaneTab {
+    if (tab.windowId === 'home') return { key: tab.key, title: 'Home', Icon: Home }
     const win = ALL_WINDOWS.find(w => w.id === tab.windowId)
     const sessionId = tab.windowId === 'builder' ? tab.config?.graphSessionId : undefined
     return {
@@ -487,6 +492,8 @@ export default function VSCodeWorkspace() {
     const compKey = `${tab.key}_v${tab.version}_${refreshCount}`
 
     switch (windowId) {
+      case 'home':
+        return <HomeScreen key={compKey} paneNumber={paneNumber} onOpenWindow={openWindow} />
       case 'insights':
         return (
           <SeatInsights
@@ -566,7 +573,7 @@ export default function VSCodeWorkspace() {
   // What Adam sees: the window in the focused pane and any global filters.
   const focusedConfig = focusedTab?.config
   const workspaceContext = {
-    active_window: focusedTab?.windowId ?? null,
+    active_window: focusedTab && focusedTab.windowId !== 'home' ? focusedTab.windowId : null,
     split_mode: splitMode,
     focused_vehicle: focusedConfig
       ? {
@@ -717,6 +724,9 @@ export default function VSCodeWorkspace() {
                   onClosePane={() => closePane(index + 1)}
                   isDragging={draggedTab !== null}
                   onTabDragStart={tabIndex => setDraggedTab({ pane: index + 1, index: tabIndex })}
+                  dragPreview={draggedTab && panes[draggedTab.pane - 1]?.tabs[draggedTab.index]
+                    ? { ...tabView(panes[draggedTab.pane - 1].tabs[draggedTab.index]), fromPane: draggedTab.pane, fromIndex: draggedTab.index }
+                    : null}
                   onTabDrop={toIndex => {
                     if (draggedTab) moveTab(draggedTab, index + 1, toIndex)
                     setDraggedTab(null)
@@ -727,7 +737,8 @@ export default function VSCodeWorkspace() {
                   }}
                   onTabDragEnd={() => setDraggedTab(null)}
                   onOpenWindow={openWindow}
-                  content={renderTab(pane.tabs.find(t => t.key === pane.active), index + 1)}
+                  // Every open tab stays mounted (only the active one is shown), so switching back is instant: no reload, same scroll and settings
+                  content={pane.tabs.map(t => <div key={t.key} hidden={t.key !== pane.active} className="tab-view">{renderTab(t, index + 1)}</div>)}
                   renderLanding={
                     panes.length === 1 && !hasOpenTabs && chatLandingOpen
                       ? () => (

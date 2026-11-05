@@ -4,6 +4,7 @@ import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKe
 
 import { BarChart3, MessageSquare, Presentation } from 'lucide-react'
 import TrendsPanel from './TrendsPanel'
+import PriceTierAnalysis from './PriceTierAnalysis'
 import SheetHeader from './SheetHeader'
 import { SaveSlideButton } from './SlidesPanel'
 import { SlideTargetsContext, useSlideTarget, useSlideTargetsRoot } from './slideTargets'
@@ -252,9 +253,11 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   const [evalRow, setEvalRow] = useState('fr')
 
   useEffect(() => { if (knownFeatures.length && !knownFeatures.includes(focusFeature)) setFocusFeature(knownFeatures.find(k => k.startsWith('mid_')) ?? knownFeatures[0]) }, [knownFeatures, focusFeature])
-  useEffect(() => { if (models.length && !models.includes(matrixModel)) setMatrixModel(models[0]) }, [models, matrixModel])
+  // Default model for the trim walk and Win / Lose sections: the Honda Pilot when the filters include it
+  const pilot = models.find(m => /^honda\s+pilot$/i.test(m))
+  useEffect(() => { if (models.length && !models.includes(matrixModel)) setMatrixModel(pilot ?? models[0]) }, [models, matrixModel, pilot])
   useEffect(() => { if (question === 'compare' && target) setMatrixModel(target) }, [question, target])
-  useEffect(() => { if (models.length && !models.includes(target)) setTarget(models.find(m => /^(honda|acura)/i.test(m)) ?? models[0]) }, [models, target])
+  useEffect(() => { if (models.length && !models.includes(target)) setTarget(pilot ?? models.find(m => /^(honda|acura)/i.test(m)) ?? models[0]) }, [models, target, pilot])
 
   // 1. Thermal comfort by row (deck slide 5)
   const thermal = useMemo(() => ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => featureKeys.includes(k) && hasData(thermalData, k)).map(key => {
@@ -691,14 +694,18 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
 
-      <section className="rounded-xl mb-6 px-6 py-5" style={{ background: T.card, border: `1px solid ${T.line}` }} aria-label="Next steps">
+      {/* Price tiers (formerly the Price Tier Matrix window): MSRP brackets and feature thresholds for the filtered trims */}
+      <PriceTierAnalysis rows={data} embedded />
+
+      {/* Next steps: only when there is a step to offer (otherwise the card would be empty) */}
+      {(onOpenTable || question || onAsk) && <section className="rounded-xl mb-6 px-6 py-5" style={{ background: T.card, border: `1px solid ${T.line}` }} aria-label="Next steps">
         <div className="flex flex-wrap gap-3">
           {onOpenTable && <button type="button" className="rounded-md px-4 py-2 text-sm font-medium cursor-pointer text-white" style={{ background: T.red }} onClick={openTable}>See these {data.length} trims in a table →</button>}
           {question === 'feature' && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion('compare')}>Compare a model on this</button>}
           {question && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ border: `1px solid ${T.line}`, color: T.ink }} onClick={() => setQuestion(undefined)}>See all insights</button>}
           {onAsk && <button type="button" className="rounded-md px-4 py-2 text-sm cursor-pointer" style={{ color: T.ink2 }} onClick={onAsk}>Ask another question</button>}
         </div>
-      </section>
+      </section>}
       </>}
     </main>
   </div>

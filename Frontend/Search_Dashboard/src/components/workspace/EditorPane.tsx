@@ -1,8 +1,25 @@
-import { BarChart3, Columns2, Database, Plus, Trophy, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
+import { BarChart3, Columns2, Database, Home, Image, LineChart, MessageSquareQuote, Plus, Trophy, X, FileText, ArrowRight, Sparkles } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { WindowId, WindowConfig } from '../../types/workspace'
 import { ALL_WINDOWS, PRESET_LAUNCH_CARDS } from './windowRegistry'
+
+type HomeCard = { id: WindowId; title: string; label: string; Icon: ComponentType<{ className?: string }>; tone: string; config?: WindowConfig }
+/** The home page: six large buttons in three groups. */
+const HOME_GROUPS: { title: string; cards: HomeCard[] }[] = [
+  { title: 'Analysis', cards: [
+    { id: 'insights', title: 'Insights', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
+    { id: 'winloss', title: 'Wins and Losses', label: 'Comparisons', Icon: Trophy, tone: 'home-card-wins', config: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' } },
+  ] },
+  { title: 'Data', cards: [
+    { id: 'raw', title: 'Database', label: 'All Records', Icon: Database, tone: 'home-card-database' },
+    { id: 'graphdashboard', title: 'Graphs', label: 'Build Graphs', Icon: LineChart, tone: 'home-card-graphs' },
+  ] },
+  { title: 'In Practice', cards: [
+    { id: 'verbatims', title: 'Voice of Customer', label: 'Commentary', Icon: MessageSquareQuote, tone: 'home-card-voice', config: { sentiment: 'negative', topic: 'cushion' } },
+    { id: 'pictures', title: 'Feature Pictures', label: 'Pictures', Icon: Image, tone: 'home-card-pictures' },
+  ] },
+]
 
 /** What the tab strip needs to draw one tab. */
 export interface PaneTab {
@@ -29,6 +46,8 @@ interface EditorPaneProps {
   /** A tab is being dragged somewhere in the workspace (it can be dropped on any pane's strip). */
   isDragging: boolean
   onTabDragStart: (index: number) => void
+  /** The tab being dragged (from any pane), drawn in the gap where it would land. */
+  dragPreview?: (PaneTab & { fromPane: number; fromIndex: number }) | null
   /** Drop at `index` in this pane, or at the end when null. */
   onTabDrop: (index: number | null) => void
   /** A tab dropped on the left or right edge of this pane: split it off into a new pane on that side. */
@@ -55,6 +74,7 @@ export default function EditorPane({
   onClosePane,
   isDragging,
   onTabDragStart,
+  dragPreview,
   onTabDrop,
   onTabSplit,
   onTabDragEnd,
@@ -67,8 +87,101 @@ export default function EditorPane({
   // Which edge of the content a dragged tab is over (drop there to split the screen), or none.
   const [splitSide, setSplitSide] = useState<'left' | 'right' | null>(null)
   useEffect(() => { if (!isDragging) setSplitSide(null) }, [isDragging])
+  useEffect(() => { if (!isDragging) setDropAt(null) }, [isDragging])
   const isSplit = paneCount > 1
   const showContent = activeKey !== null
+
+  // While a tab is dragged over this strip, the other tabs part and a copy of it sits where it would land.
+  // `dropAt` is an index in `tabs` (land before that tab), 'end', or null (not over this strip).
+  const sourceIndex = isDragging && dragPreview?.fromPane === paneNumber ? dragPreview.fromIndex : null
+  const target = isDragging && dragPreview && dropAt !== null ? (dropAt === 'end' ? tabs.length : dropAt) : null
+  // Dropping a tab right where it already is changes nothing, so no gap is shown
+  const gapAt = target !== null && !(sourceIndex !== null && (target === sourceIndex || target === sourceIndex + 1)) ? target : null
+
+  // Tabs glide (not jump) to new places when dragged or reordered. Opening, closing and resizing animate in CSS;
+  // switching tabs never moves them.
+  const tabEls = useRef(new Map<string, HTMLElement>())
+  const lastLeft = useRef(new Map<string, number>())
+  const lastOrder = useRef('')
+  useLayoutEffect(() => {
+    const order = tabs.map(t => t.key)
+    const reordered = lastOrder.current !== order.join('|') && lastOrder.current.split('|').sort().join('|') === [...order].sort().join('|')
+    lastOrder.current = order.join('|')
+    const next = new Map<string, number>()
+    tabEls.current.forEach((el, key) => {
+      const left = el.getBoundingClientRect().left
+      next.set(key, left)
+      const before = lastLeft.current.get(key)
+      if (!(isDragging || reordered) || before === undefined || before === left) return
+      el.style.transition = 'none'
+      el.style.transform = `translateX(${before - left}px)`
+      void el.offsetWidth
+      el.style.transition = ''
+      el.style.transform = ''
+    })
+    lastLeft.current = next
+  })
+
+  // Closing: the tab shrinks away while the others slide over, then it is removed
+  const [closing, setClosing] = useState<string[]>([])
+  const closeTab = (key: string) => {
+    if (closing.includes(key)) return
+    setClosing(current => [...current, key])
+    window.setTimeout(() => {
+      onCloseTab(key)
+      setClosing(current => current.filter(item => item !== key))
+    }, 200)
+  }
+
+  // Every tab is as wide as the longest title needs (so titles show in full); with many tabs they all shrink
+  // together from there and titles end in "…". Capped so one very long name doesn't make every tab huge.
+  // Measured across every pane, so split panes share one tab size; measured again once the app font has loaded.
+  const [tabBasis, setTabBasis] = useState<number>()
+  const [, setFontsLoaded] = useState(false)
+  // Re-measure once a tab finishes growing in or resizing (until then its width is not final)
+  const [, setSettled] = useState(0)
+  const settle = () => setSettled(n => n + 1)
+  useEffect(() => { void document.fonts?.ready.then(() => setFontsLoaded(true)) }, [])
+  useLayoutEffect(() => {
+    let widest = 0
+    document.querySelectorAll<HTMLElement>('.tab-strip-tabs > .workspace-tab').forEach(el => {
+      const label = el.querySelector<HTMLElement>('.tab-title')
+      if (!label || !el.offsetWidth) return
+      // The text's own width (the label box stretches with the tab, so measuring the box would keep growing)
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      widest = Math.max(widest, el.offsetWidth - label.clientWidth + range.getBoundingClientRect().width)
+    })
+    // No wider than the most crowded pane can fit, so tabs are the same size in every pane
+    let fits = Infinity
+    document.querySelectorAll<HTMLElement>('.tab-strip-tabs').forEach(strip => {
+      const tabsHere = strip.querySelectorAll<HTMLElement>(':scope > .workspace-tab:not(.is-drag-folded):not(.is-closing)')
+      const count = tabsHere.length
+      const extras = [...strip.children].filter(child => !child.classList.contains('workspace-tab')).reduce((sum, child) => sum + (child as HTMLElement).offsetWidth, 0)
+      // Each tab also has a small gap on its left
+      const gap = count ? parseFloat(getComputedStyle(tabsHere[0]).marginLeft) || 0 : 0
+      if (count) fits = Math.min(fits, (strip.clientWidth - Math.min(extras, 60)) / count - gap - 1)
+    })
+    const next = widest ? Math.max(56, Math.floor(Math.min(Math.ceil(widest) + 4, 320, fits))) : undefined
+    if (next !== tabBasis) setTabBasis(next)
+  })
+
+  /** Hovering a tab: land before it on its left half, after it on its right half. */
+  const overTab = (index: number, e: { clientX: number; currentTarget: HTMLElement }) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    setDropAt(e.clientX > rect.left + rect.width / 2 ? index + 1 : index)
+  }
+  const gapTab = dragPreview && (() => {
+    const Icon = dragPreview.Icon ?? FileText
+    return <div key="drag-gap" ref={el => { if (el) tabEls.current.set('drag-gap', el); else tabEls.current.delete('drag-gap') }}
+      className="workspace-tab is-active is-drag-gap shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 text-xs font-medium"
+      onDragOver={e => { e.preventDefault(); e.stopPropagation() }}
+      aria-hidden="true">
+      <Icon className="w-3.5 h-3.5 shrink-0" />
+      <span className="tab-title whitespace-nowrap">{dragPreview.title}</span>
+      <span className="w-4 h-4" />
+    </div>
+  })()
 
   return (
     <div
@@ -79,8 +192,8 @@ export default function EditorPane({
       {/* Tab strip segment. Every pane's segment is the same height, so side by side they read as one
           strip with a divider line between panes. Hidden on the chat landing (its own screen, not a tab)
           and on an unsplit screen with no tabs. */}
-      {!renderLanding && (tabs.length > 0 || isSplit) && <div
-        className={`h-9 bg-slate-950 flex items-stretch justify-between border-b border-slate-800 shrink-0 select-none${isDragging && dropAt === 'end' ? ' theme-drop-zone' : ''}`}
+      {!renderLanding && <div
+        className="h-9 bg-slate-950 flex items-stretch justify-between border-b border-slate-800 shrink-0 select-none"
         onDragOver={e => {
           if (!isDragging) return
           e.preventDefault()
@@ -94,13 +207,19 @@ export default function EditorPane({
           setDropAt(null)
         }}
       >
-        <div className="tab-strip-tabs flex items-stretch min-w-0 overflow-x-auto">
+        <div className="tab-strip-tabs flex items-stretch min-w-0 overflow-x-auto" style={tabBasis ? { ['--tab-basis' as string]: `${tabBasis}px` } : undefined}>
           {tabs.map((tab, index) => {
             const active = activeKey === tab.key
             const Icon = tab.Icon ?? FileText
+            // The dragged tab folds away while its copy shows in the gap
+            const folded = index === sourceIndex && gapAt !== null
             return (
+              <Fragment key={tab.key}>
+              {gapAt === index && gapTab}
               <div
-                key={tab.key}
+                ref={el => { if (el) tabEls.current.set(tab.key, el); else tabEls.current.delete(tab.key) }}
+                onAnimationEnd={settle}
+                onTransitionEnd={e => { if (e.propertyName === 'flex-basis') settle() }}
                 draggable
                 onDragStart={e => {
                   e.dataTransfer.effectAllowed = 'move'
@@ -111,23 +230,21 @@ export default function EditorPane({
                   if (!isDragging) return
                   e.preventDefault()
                   e.stopPropagation()
-                  setDropAt(index)
+                  if (index !== sourceIndex) overTab(index, e)
                 }}
                 onDragEnd={() => { setDropAt(null); onTabDragEnd() }}
                 onClick={() => onSelectTab(tab.key)}
                 title={`${tab.title} (drag to reorder or move to another pane)`}
                 className={`workspace-tab shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 cursor-pointer text-xs relative group transition-colors ${
-                  active ? 'is-active font-medium' : 'text-slate-400 hover:text-slate-200'
-                }`}
+                  active ? 'is-active' : 'text-slate-400 hover:text-slate-200'
+                }${closing.includes(tab.key) ? ' is-closing' : ''}${folded ? ' is-drag-folded' : ''}${index === sourceIndex && gapAt === null ? ' is-drag-source' : ''}`}
               >
-                {/* Drop marker: the dragged tab lands before this one */}
-                {isDragging && dropAt === index && <span aria-hidden="true" className="absolute top-1 bottom-1 left-0 w-0.5 bg-blue-500" />}
                 <Icon className={`w-3.5 h-3.5 shrink-0${active ? '' : ' text-slate-500'}`} />
-                <span className="whitespace-nowrap">{tab.title}</span>
+                <span className="tab-title whitespace-nowrap">{tab.title}</span>
                 <button
                   onClick={e => {
                     e.stopPropagation()
-                    onCloseTab(tab.key)
+                    closeTab(tab.key)
                   }}
                   className="w-4 h-4 rounded flex items-center justify-center text-[10px] text-slate-500 hover:text-white hover:bg-slate-800 cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
                   title={`Close ${tab.title} (Ctrl+W)`}
@@ -135,18 +252,34 @@ export default function EditorPane({
                   <X className="w-3 h-3" />
                 </button>
               </div>
+              </Fragment>
             )
           })}
+          {gapAt === tabs.length && gapTab}
 
-          {/* '+' Button: open the welcome screen in this pane to pick another window */}
+          {/* Home tab: stands for the home screen while it shows; opening a window from it takes its place.
+              With other tabs open, its X goes back to the last one. */}
+          {!showContent && <div className="workspace-tab is-active font-medium shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 text-xs relative group cursor-default" title="Home">
+            <Home className="w-3.5 h-3.5 shrink-0" />
+            <span className="tab-title whitespace-nowrap">Home</span>
+            {tabs.length > 0 && <button
+              onClick={e => { e.stopPropagation(); onSelectTab(tabs[tabs.length - 1].key) }}
+              className="w-4 h-4 rounded flex items-center justify-center text-slate-500 hover:text-white hover:bg-slate-800 cursor-pointer opacity-60 group-hover:opacity-100 transition-opacity"
+              title="Close Home"
+            >
+              <X className="w-3 h-3" />
+            </button>}
+          </div>}
+
+          {/* '+' Button: open the home screen in this pane to pick another window (always shown; from Home it moves the Home tab to the end) */}
           <button
             onClick={e => {
               e.stopPropagation()
-              onSelectTab(null)
+              onOpenWindow('home', paneNumber)
             }}
             className="tab-plus shrink-0 px-1.5 flex items-center text-xs text-slate-400 cursor-pointer"
-            title="Open the welcome screen"
-            aria-label="Open the welcome screen"
+            title="Open the home screen"
+            aria-label="Open the home screen"
           >
             <span className="tab-plus-circle"><Plus className="w-3.5 h-3.5" /></span>
           </button>
@@ -206,89 +339,75 @@ export default function EditorPane({
         }}
       >
       {splitSide && <div aria-hidden="true" className={`split-drop-hint is-${splitSide}`} />}
-      <div className={`flex-1 min-h-0 overflow-y-auto ${showContent ? 'theme-view bg-[#f8fafc] text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
-        {showContent ? (
-          content
-        ) : renderLanding ? (
+      {/* The full-screen Adam chat comes first: it opens over the Home tab when no other window is open */}
+      <div className={`flex-1 min-h-0 overflow-y-auto ${showContent && !renderLanding ? 'theme-view bg-white text-slate-800' : 'bg-slate-950 text-slate-100'}`}>
+        {renderLanding ? (
           renderLanding()
+        ) : showContent ? (
+          content
         ) : (
-          /* Guided Story & Steps Workflow Canvas */
-          <div className="home-canvas h-full bg-slate-950 flex flex-col items-center justify-start overflow-y-auto p-6 sm:p-10 select-none text-slate-200">
-            <div className="max-w-3xl w-full my-auto space-y-8 py-4">
-              {/* Header / Intro */}
-              <div className="text-center space-y-2">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                  Explore the FCRI benchmark data
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-400">
-                  Pick a view below, or ask Adam anything.
-                </p>
-              </div>
-
-              {/* Main Workflow Cards (the same three options as the chat's quick actions) */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {(
-                  [
-                    { id: 'insights', title: 'Insights', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
-                    { id: 'winloss', title: 'Wins and Losses', label: 'Comparisons', Icon: Trophy, tone: 'home-card-wins', config: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' } },
-                    { id: 'raw', title: 'Database', label: 'All Records', Icon: Database, tone: 'home-card-database', config: undefined },
-                  ] satisfies { id: WindowId; title: string; label: string; Icon: typeof BarChart3; tone: string; config?: WindowConfig }[]
-                ).map(({ id, title, label, Icon, tone, config }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onOpenWindow(id, paneNumber, false, config)}
-                    className={`home-card ${tone} group relative overflow-hidden rounded-2xl p-5 min-h-40 text-left flex flex-col justify-between cursor-pointer transition-all duration-200 hover:-translate-y-1`}
-                  >
-                    {/* Oversized faint icon for texture */}
-                    <Icon
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white/10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
-                    />
-                    <div className="relative flex items-center justify-between">
-                      <span className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
-                        <Icon className="w-5 h-5 text-white" />
-                      </span>
-                      <span className="text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded-full bg-white/15 text-white/90">
-                        {label}
-                      </span>
-                    </div>
-                    <div className="relative flex items-end justify-between gap-2">
-                      <h3 className="text-lg font-bold tracking-tight text-white">{title}</h3>
-                      <span className="w-8 h-8 shrink-0 rounded-full bg-white/20 flex items-center justify-center transition-all group-hover:bg-white/30 group-hover:translate-x-0.5">
-                        <ArrowRight className="w-4 h-4 text-white" />
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-
-              {/* Direct Window Jump Grid */}
-              <div className="pt-2">
-                <div className="text-[11px] uppercase tracking-wider font-mono text-slate-500 text-center mb-3">
-                  Or Jump Directly to Any Analytic Window
-                </div>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {ALL_WINDOWS.map(win => {
-                    const { Icon } = win
-                    return (
-                      <button
-                        key={win.id}
-                        onClick={() => onOpenWindow(win.id, paneNumber, false, win.presetConfig)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900/80 hover:bg-slate-850 hover:text-white text-slate-300 rounded-lg border border-slate-800 text-xs cursor-pointer transition-colors shadow-2xs"
-                      >
-                        <Icon className="w-3.5 h-3.5 text-blue-400" />
-                        <span>{win.title}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
+          <HomeScreen paneNumber={paneNumber} onOpenWindow={onOpenWindow} />
         )}
       </div>
       </div>
     </div>
+  )
+}
+
+/** The home screen: the title and the six large buttons. Shown in the Home tab (and in an empty pane). */
+export function HomeScreen({ paneNumber, onOpenWindow }: { paneNumber: number; onOpenWindow: EditorPaneProps['onOpenWindow'] }) {
+  return (
+      <div className="home-canvas h-full bg-slate-950 flex flex-col items-center justify-start overflow-y-auto p-6 sm:p-10 select-none text-slate-200">
+        <div className="home-content max-w-5xl w-full my-auto space-y-6 py-2">
+          {/* Header / Intro */}
+          <div className="home-heading text-center space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              Explore the FCRI benchmark data
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Pick a view below, or ask Adam anything.
+            </p>
+          </div>
+
+          {/* Six large buttons: three groups side by side (Analysis, Data, In Practice), each a pair stacked top to bottom */}
+          <div className="home-groups">
+            {HOME_GROUPS.map(group => (
+              <section key={group.title} aria-label={group.title}>
+                <h2 className="home-group-title">{group.title}</h2>
+                <div className="home-group-cards">
+                  {group.cards.map(({ id, title, label, Icon, tone, config }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onOpenWindow(id, paneNumber, false, config)}
+                      className={`home-card ${tone} group relative overflow-hidden rounded-2xl p-5 text-left flex flex-col justify-between cursor-pointer transition-all duration-200 hover:-translate-y-1`}
+                    >
+                      {/* Oversized faint icon for texture */}
+                      <Icon
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white/10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
+                      />
+                      <div className="relative flex items-center justify-between">
+                        <span className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
+                          <Icon className="w-5 h-5 text-white" />
+                        </span>
+                        <span className="text-[10px] uppercase font-mono tracking-wider px-2 py-0.5 rounded-full bg-white/15 text-white/90">
+                          {label}
+                        </span>
+                      </div>
+                      <div className="relative flex items-end justify-between gap-2">
+                        <h3 className="text-lg font-bold tracking-tight text-white">{title}</h3>
+                        <span className="w-8 h-8 shrink-0 rounded-full bg-white/20 flex items-center justify-center transition-all group-hover:bg-white/30 group-hover:translate-x-0.5">
+                          <ArrowRight className="w-4 h-4 text-white" />
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
+      </div>
   )
 }

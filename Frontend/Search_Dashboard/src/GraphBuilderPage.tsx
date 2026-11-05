@@ -1,11 +1,13 @@
 import { Badge, EvidencePopover } from './Results'
 import { GROUPS, featureLabel, fullLabel, groupOf, isAvailable, isFeatureKey, valueText, type Row } from './features'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { ArrowLeft, ArrowUpDown, BarChart3, Database, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowUpDown, BarChart3, Database, Plus, Presentation, RotateCcw } from 'lucide-react'
 import SheetHeader, { SheetDownloadButton, SheetZoomControls, downloadCsv, useSheetZoom } from './SheetHeader'
 import { ManualTag, editableColumns, isManual, openRowEditor, openValueEditor } from './editing'
 import { columnWidths, useVirtualRows } from './useVirtualRows'
 import { getGraphSession, renameOldTitle, saveGraphPreview, upsertGraphSession } from './GraphDashboard'
+import { SaveSlideButton } from './SlidesPanel'
+import { saveSlide } from './slides'
 
 const ChartView = lazy(() => import('./ChartView'))
 
@@ -663,6 +665,26 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     if (previewJson) saveGraphPreview(sessionId, JSON.parse(previewJson))
   }, [previewJson, sessionId])
 
+  // Save to slides (the graph page's heading button): the plotted graph as an editable chart slide
+  function saveGraphSlide() {
+    if (!effectiveXAxis || !visibleChartData.length) throw new Error('Pick an X axis and a Y axis first.')
+    const labels = visibleChartData.map(point => String(point.category))
+    const value = (point: Record<string, string | number>, key: string) => Math.round(Number(point[key] ?? 0) * 100) / 100
+    const series = stackKeys.length
+      ? stackKeys.map(key => ({ name: key.replace(/^__segment__/, ''), values: visibleChartData.map(point => value(point, key)) }))
+      : [{ name: variableLabel(visibleMeasures[0] ?? '__count'), values: visibleChartData.map(point => value(point, visibleMeasures[0] ?? '__count')) }]
+    const filtersText = [activeFilters.maker.join(', '), activeFilters.model.join(', '), activeFilters.my.join(', ')].filter(Boolean).join(' · ')
+    saveSlide({
+      origin: 'Graph builder',
+      title: workspace.title || displayTitle,
+      subtitle: [displayTitle, filtersText || 'All records', `${results.length} records`].join(' · '),
+      chart: {
+        type: chartKind, labels, series, stacked: stackKeys.length > 0,
+        colors: chartKind === 'pie' ? labels.map(label => categoryColorMap[label] ?? chartColors[0]) : stackKeys.length ? stackKeys.map(key => stackColors[key]) : [categoryColorMap[labels[0]] ?? chartColors[0]],
+      },
+    })
+  }
+
   const displayTitle = activeTab === 'graphs'
     ? `${variableLabel(effectiveXAxis)} by ${selectedMeasures.length ? selectedMeasures.map(variableLabel).join(' + ') : 'selected data'}`
     : `${[params.manufacturer, params.model, params.year, params.grade].filter(Boolean).join(' ') || 'All makes'} data`
@@ -769,7 +791,8 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
         />}
         subtitle={loading ? 'Loading records…' : `${sortedResults.length} of ${rows.length} records`}
         actions={<>
-          <SheetDownloadButton onClick={() => downloadCsv(workspace.title, tableFields.filter((field, index) => tableFields.indexOf(field) === index), sortedResults)} />
+          {/* Graphs go to the slides; the Excel (CSV) download lives in the Database */}
+          <SaveSlideButton className="sheet-action" style={{}} icon={<Presentation className="h-3.5 w-3.5" aria-hidden="true" />} onSave={saveGraphSlide} />
         </>}
       >
         {/* The same filters as the main Database pick the records this graph uses */}

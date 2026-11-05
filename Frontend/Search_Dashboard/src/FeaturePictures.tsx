@@ -5,6 +5,8 @@ import { fullLabel } from './features'
 import { asSlideImage } from './FeatureImage'
 import { saveSlide } from './slides'
 import { SaveSlideButton } from './SlidesPanel'
+import { Image as ImageIcon } from 'lucide-react'
+import SheetHeader from './SheetHeader'
 
 type Picture = {
   maker: string, model: string, my: string, trim?: string | null
@@ -42,31 +44,28 @@ export default function FeaturePictures() {
   const cars = useMemo(() => [...new Set(pictures.map(carOf))].sort(), [pictures])
   const shown = pictures.filter(p => (!car || carOf(p) === car) && (!groupKey || p.picture_group === groupKey))
   const sections = groups.map(g => ({ group: g, items: shown.filter(p => p.picture_group === g.key) })).filter(s => s.items.length)
-  const select = 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800'
+  const select = 'rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800'
 
   return (
-    <div className="min-h-full bg-[#f8fafc] text-slate-800">
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#c0392b] font-mono">FC/RI · Feature pictures</p>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Seat feature pictures</h1>
-            <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-              Every picture found so far, by group. One picture covers all the features in its group. To find a new one,
-              click a cell in the Database and use “Find image”.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <select className={select} value={car} onChange={e => setCar(e.target.value)} aria-label="Car">
-              <option value="">All cars ({cars.length})</option>
-              {cars.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select className={select} value={groupKey} onChange={e => setGroupKey(e.target.value)} aria-label="Group">
-              <option value="">All groups</option>
-              {groups.map(g => <option key={g.key} value={g.key}>{g.title}</option>)}
-            </select>
-          </div>
-        </header>
+    <div className="page-sheet min-h-full bg-[#f8fafc] text-slate-800">
+      {/* Heading: same white bar as Insights, Graphs and Wins and Losses */}
+      <SheetHeader
+        leading={{ icon: <ImageIcon className="h-4 w-4" aria-hidden="true" />, label: 'Feature Pictures', tone: 'brand' }}
+        title="Feature Pictures"
+        subtitle={state === 'ready' ? `${shown.length} picture${shown.length === 1 ? '' : 's'} · ${cars.length} car${cars.length === 1 ? '' : 's'} · find a new one from a Database cell (“Find image”)` : 'Loading pictures…'}
+      >
+        <div className="database-filter-row" aria-label="Picture filters">
+          <select className={select} value={car} onChange={e => setCar(e.target.value)} aria-label="Car">
+            <option value="">All cars ({cars.length})</option>
+            {cars.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select className={select} value={groupKey} onChange={e => setGroupKey(e.target.value)} aria-label="Group">
+            <option value="">All groups</option>
+            {groups.map(g => <option key={g.key} value={g.key}>{g.title}</option>)}
+          </select>
+        </div>
+      </SheetHeader>
+      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-6">
 
         {state === 'loading' && <p className="text-sm text-slate-500 animate-pulse">Loading pictures…</p>}
         {state === 'error' && <p role="alert" className="text-sm text-rose-700">{error}</p>}

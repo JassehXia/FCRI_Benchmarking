@@ -39,7 +39,7 @@ export default function ChatbotSidebar({
   onRefreshData?: () => void
   isLanding?: boolean
 }) {
-  // Start each page load with a fresh chat session; saved sessions remain in History.
+  // Start each page load with a fresh chat session; saved sessions remain in Global History.
   const [sessionId, setSessionId] = useState<string>(() => {
     return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
   })
@@ -572,10 +572,10 @@ export default function ChatbotSidebar({
                   ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
                   : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
               }`}
-              title="Saved chats and history"
+              title="Every saved chat, from everyone using the app"
             >
               <History className="w-3.5 h-3.5" />
-              <span>History</span>
+              <span>Global History</span>
               {sessions.length > 0 && (
                 <span className="ml-1 text-[10px] px-1.5 bg-slate-800 rounded-full text-slate-300 font-mono">
                   {sessions.length}
@@ -678,10 +678,10 @@ export default function ChatbotSidebar({
                 ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
-            title="Saved chats and history"
+            title="Every saved chat, from everyone using the app"
           >
             <History className="w-3 h-3" />
-            <span>History</span>
+            <span>Global History</span>
             {sessions.length > 0 && (
               <span className="ml-0.5 text-[9px] px-1 bg-slate-800 rounded-full text-slate-300 font-mono">
                 {sessions.length}

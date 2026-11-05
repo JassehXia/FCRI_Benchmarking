@@ -9,6 +9,7 @@ export type WindowId =
   | 'graphdashboard'
   | 'verbatims'
   | 'pictures'
+  | 'home'
 
 export interface WindowConfig {
   // Insights presets
