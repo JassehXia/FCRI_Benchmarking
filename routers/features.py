@@ -203,3 +203,37 @@ def create_row(body: NewRow):
     invalidate_features_cache()
     logger.info("Manual new row %s %s", NEW_ROW_TABLE, saved.get("id"))
     return as_served(NEW_ROW_TABLE, saved)
+
+
+# ---- New feature columns --------------------------------------------------------------------------------
+# "+ Add feature" in a group of the trim form adds a TEXT column to fcri_features through the
+# add_feature_column SQL function (migrations/add_feature_column.sql). The scraper does not collect these.
+import re
+
+GROUP_PREFIX = {"Vehicle": "veh_", "Driver seat": "dr_", "Passenger seat": "as_", "Front row": "fr_",
+                "2nd row": "mid_", "3rd row": "rr_"}
+
+
+class NewColumn(BaseModel):
+    group: str
+    name: str = Field(..., min_length=2, max_length=40)
+
+
+@router.post("/columns", status_code=201)
+def add_column(body: NewColumn):
+    prefix = GROUP_PREFIX.get(body.group)
+    if not prefix:
+        raise HTTPException(status_code=400, detail=f"Unknown group: {body.group}")
+    slug = re.sub(r"[^a-z0-9]+", "_", body.name.lower()).strip("_")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", slug):
+        raise HTTPException(status_code=400, detail="Use a name that starts with a letter, e.g. 'Swivel'.")
+    column = prefix + slug
+    try:
+        supabase.rpc("add_feature_column", {"column_name": column}).execute()
+    except APIError as exc:
+        logger.warning("add_feature_column %s failed: %s", column, exc.message)
+        raise HTTPException(status_code=503, detail="Could not add the column. Run migrations/add_feature_column.sql "
+                                                    f"in the Supabase SQL editor first. ({exc.message})")
+    invalidate_features_cache()
+    logger.info("New feature column %s", column)
+    return {"column": column}

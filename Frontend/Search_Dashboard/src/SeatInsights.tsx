@@ -151,9 +151,10 @@ function Marker({ shape, x, y, color }: { shape: typeof SHAPES[number], x: numbe
 }
 
 // ---- Page ----
-// Which sections answer each home-page question, in the order shown. No question = every section.
+// Which sections answer each home-page question, in the order shown. No question = the Executive Overview, which
+// leaves out Win / Lose (asked for through the compare question).
 const QUESTION_SECTIONS: Record<Question, string[]> = { feature: ['pen', 'price'], compare: ['eval', 'walk'], overview: ['thermal', 'split'] }
-const ALL_SECTIONS = ['thermal', 'split', 'pen', 'price', 'walk', 'eval']
+const ALL_SECTIONS = ['walk', 'thermal', 'split', 'pen', 'price']
 
 type Props = {
   scope?: InsightScope | null, onClearScope?: () => void, onBackToTable?: () => void,
@@ -470,15 +471,45 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
         </span>
       </div>}
 
-      {/* Market Trends: one graph (feature adoption first) that Change graph swaps for others */}
-      <TrendsPanel data={data} trendRows={trendRows} scopeLabel={[year ? `MY ${year}` : 'All years', segment || 'All segments', makes.join(', ')].filter(Boolean).join(' · ')} />
-
       {!data.length ? <Empty>No trims match these filters. <button type="button" className="underline cursor-pointer" style={{ color: T.red }} onClick={resetFilters}>Reset filters</button></Empty> : <>
 
       {question && answer && <div className="rounded-xl mb-6 px-6 py-5" style={{ background: T.card, border: `1px solid ${T.line}`, borderLeft: `4px solid ${T.red}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }} role="status">
         <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>Answer</p>
         <p className="text-base" style={{ color: T.ink }}>{answer}</p>
       </div>}
+
+      {show('walk') && question !== 'compare' && <>
+      <Section n={num('walk')} title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway="Seat content per trim, ordered by MSRP, like the competitor spec sheets."
+        right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
+        <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
+        <div className="overflow-x-auto mt-3">
+          <table className="text-xs border-separate" style={{ borderSpacing: 0 }}>
+            <thead>
+              <tr>
+                <th className="sticky left-0 bg-white text-left py-2 pr-4 font-medium" style={{ color: T.ink2, minWidth: 150 }}>Trim</th>
+                {matrixTrims.map(t => <th key={String(t.id)} className="px-2 py-2 font-semibold text-center whitespace-nowrap" style={{ color: T.ink }}>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {GROUPS.filter(g => g.title !== 'Vehicle').map(g => {
+                const keys = featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k))
+                if (!keys.length) return null
+                return [
+                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{g.title}</td></tr>,
+                  ...keys.map(k => <tr key={k}>
+                    <td className="sticky left-0 bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
+                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
+                  </tr>),
+                ]
+              })}
+              <tr><td className="sticky left-0 bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="px-2 pt-4 text-center whitespace-nowrap" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–')}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      </>}
+      {/* Market Trends, under the trim walk: one graph (feature adoption first) that Change graph swaps for others */}
+      <TrendsPanel data={data} trendRows={trendRows} scopeLabel={[year ? `MY ${year}` : 'All years', segment || 'All segments', makes.join(', ')].filter(Boolean).join(' · ')} />
 
       {show('thermal') && <>
       <Section n={num('thermal')} title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
@@ -579,36 +610,6 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
             </div>
           </div>
         })() : <Empty>No MSRP data yet.</Empty>}
-      </Section>
-      </>}
-      {show('walk') && question !== 'compare' && <>
-      <Section n={num('walk')} title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway="Seat content per trim, ordered by MSRP, like the competitor spec sheets."
-        right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
-        <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
-        <div className="overflow-x-auto mt-3">
-          <table className="text-xs border-separate" style={{ borderSpacing: 0 }}>
-            <thead>
-              <tr>
-                <th className="sticky left-0 bg-white text-left py-2 pr-4 font-medium" style={{ color: T.ink2, minWidth: 150 }}>Trim</th>
-                {matrixTrims.map(t => <th key={String(t.id)} className="px-2 py-2 font-semibold text-center whitespace-nowrap" style={{ color: T.ink }}>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {GROUPS.filter(g => g.title !== 'Vehicle').map(g => {
-                const keys = featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k))
-                if (!keys.length) return null
-                return [
-                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{g.title}</td></tr>,
-                  ...keys.map(k => <tr key={k}>
-                    <td className="sticky left-0 bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
-                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
-                  </tr>),
-                ]
-              })}
-              <tr><td className="sticky left-0 bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="px-2 pt-4 text-center whitespace-nowrap" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–')}</td>)}</tr>
-            </tbody>
-          </table>
-        </div>
       </Section>
       </>}
       {show('eval') && <>

@@ -39,21 +39,6 @@ export const ALL_WINDOWS: TabItem[] = [
     presetConfig: { searchTerm: '' },
   },
   {
-    id: 'builder',
-    title: 'Graph Studio',
-    Icon: LineChart,
-    shortcut: 'Ctrl+6',
-    description: 'Side-by-side vehicle comparison: CR-V vs RAV4 vs Forester vs Tucson',
-    badge: '4-Car Shootout',
-    presetConfig: {
-      graphX: 'model',
-      graphY: 'msrp',
-      graphKind: 'bar',
-      graphSort: 'value-desc',
-      graphCars: ['CR-V', 'RAV4', 'Forester', 'Tucson'],
-    },
-  },
-  {
     id: 'graphdashboard',
     title: 'Graphs',
     Icon: LineChart,
@@ -98,21 +83,6 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
     tagColor: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
     Icon: Trophy,
     preset: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' },
-  },
-  {
-    id: 'builder',
-    title: '4-Way Compact SUV Shootout',
-    subtitle: 'Graph MSRP vs seat feature richness across CR-V, RAV4, Forester, and Tucson.',
-    badge: 'Graph Studio',
-    tagColor: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
-    Icon: LineChart,
-    preset: {
-      graphX: 'model',
-      graphY: 'msrp',
-      graphKind: 'bar',
-      graphSort: 'value-desc',
-      graphCars: ['CR-V', 'RAV4', 'Forester', 'Tucson'],
-    },
   },
   {
     id: 'pricetier',

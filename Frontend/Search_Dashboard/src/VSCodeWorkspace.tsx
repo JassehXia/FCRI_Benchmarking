@@ -4,7 +4,6 @@ import type { WindowId, SplitMode, ActivityId, BottomPanelTab, WindowConfig } fr
 import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistry'
 
 // Windows
-import GraphsPage from './GraphsPage'
 import GraphDashboard, { GRAPH_SESSIONS_EVENT, getGraphSession } from './GraphDashboard'
 import GraphBuilderPage from './GraphBuilderPage'
 import SeatInsights from './SeatInsights'
@@ -24,8 +23,11 @@ import IngestModal from './components/workspace/IngestModal'
 import Tutorial, { tutorialSeen } from './Tutorial'
 
 // Sidebars
-import ChatbotSidebar from './ChatbotSidebar'
-import { EditHost, ROW_SAVED, type RowSaved } from './editing'
+import ChatbotSidebar, { type ScrapeRequest } from './ChatbotSidebar'
+import ScrapeBanner from './components/workspace/ScrapeBanner'
+import { SCRAPE_FINISHED } from './components/chat/chatStore'
+import { EditHost, ROW_SAVED, START_SCRAPE, type RowSaved } from './editing'
+import type { ScrapeForm } from './components/chat/StartScrapeModal'
 import ExplorerSidebar from './components/sidebar/ExplorerSidebar'
 import FiltersSidebar from './components/sidebar/FiltersSidebar'
 
@@ -192,6 +194,25 @@ export default function VSCodeWorkspace() {
     return () => window.removeEventListener(ROW_SAVED, onSaved)
   }, [])
 
+  // "Save & scrape the rest" in the trim form: open the chat, which runs the scrape and shows its progress.
+  const [scrapeRequest, setScrapeRequest] = useState<ScrapeRequest | null>(null)
+  useEffect(() => {
+    const onScrape = (e: Event) => {
+      setActiveActivity('chat')
+      setSidebarOpen(true)
+      setScrapeRequest({ id: Date.now(), form: (e as CustomEvent<ScrapeForm>).detail })
+    }
+    window.addEventListener(START_SCRAPE, onScrape)
+    return () => window.removeEventListener(START_SCRAPE, onScrape)
+  }, [])
+
+  // A scrape saved data (it may have run with the chat closed): reload the records.
+  useEffect(() => {
+    const onFinished = () => setRefreshCount(c => c + 1)
+    window.addEventListener(SCRAPE_FINISHED, onFinished)
+    return () => window.removeEventListener(SCRAPE_FINISHED, onFinished)
+  }, [])
+
   // Click outside to close menus and dropdowns
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -238,7 +259,6 @@ export default function VSCodeWorkspace() {
   // Global filters (side bar). Windows with their own make / year controls get those set to the filter;
   // windows without them get only the matching records. Win / Loss compares two makes, so it follows the year only.
   const yearRows = useMemo(() => (globalYear ? rows.filter(r => String(r.my ?? '') === globalYear) : rows), [rows, globalYear])
-  const filteredRows = useMemo(() => (globalMaker ? yearRows.filter(r => String(r.maker ?? '') === globalMaker) : yearRows), [yearRows, globalMaker])
 
   function handleRefreshDb() {
     setRefreshCount(c => c + 1)
@@ -534,6 +554,7 @@ export default function VSCodeWorkspace() {
           />
         )
       case 'builder':
+        // A saved graph opened from Graphs; without one there is nothing to show, so Graphs opens instead.
         if (cfg.graphSessionId) {
           return (
             <GraphBuilderPage
@@ -544,17 +565,7 @@ export default function VSCodeWorkspace() {
             />
           )
         }
-        return (
-          <GraphsPage
-            key={compKey}
-            rows={filteredRows}
-            initialXAxis={cfg.graphX ?? (cfg.graphCars?.length ? 'model' : 'maker')}
-            initialYAxis={cfg.graphY ?? 'msrp'}
-            initialChartKind={cfg.graphKind ?? 'bar'}
-            initialChartSort={cfg.graphSort ?? 'value-desc'}
-            initialCars={cfg.graphCars}
-          />
-        )
+        return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
       case 'verbatims':
         return (
           <VerbatimsPage
@@ -618,6 +629,8 @@ export default function VSCodeWorkspace() {
         onShowTutorial={showTutorial}
       />
 
+      <ScrapeBanner onOpenChat={() => { setActiveActivity('chat'); setSidebarOpen(true) }} />
+
       {/* Main Workspace Body */}
       <div className="flex-1 flex overflow-hidden">
         {/* 2. Left Activity Bar */}
@@ -646,7 +659,7 @@ export default function VSCodeWorkspace() {
                 }}
                 onClose={() => setSidebarOpen(false)}
                 workspaceContext={workspaceContext}
-                onRefreshData={handleRefreshDb}
+                scrapeRequest={scrapeRequest}
               />
             )}
 
@@ -749,7 +762,6 @@ export default function VSCodeWorkspace() {
                               openFromChat('raw', false, mk ? { maker: mk } : undefined)
                             }}
                             workspaceContext={workspaceContext}
-                            onRefreshData={handleRefreshDb}
                             isLanding={true}
                             onClose={closeChatLanding}
                           />

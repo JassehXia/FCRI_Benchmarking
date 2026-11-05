@@ -24,7 +24,7 @@ const STEPS: Step[] = [
   {
     target: 'activity-explorer',
     title: 'Open analysis windows',
-    body: 'Executive Overview, Win / Loss, Price Tier Matrix, Database, Graph Studio and more. Windows open as tabs; drag a tab or split a pane to compare side by side.',
+    body: 'Executive Overview, Win / Loss, Price Tier Matrix, Database, Graphs and more. Windows open as tabs; drag a tab or split a pane to compare side by side.',
   },
   {
     target: 'activity-filters',
@@ -37,7 +37,7 @@ const STEPS: Step[] = [
   },
   {
     title: 'Fix or add data',
-    body: 'In the Database, click a value to see its source and edit it, or add a trim. Changes are saved for everyone, with your name and note in the edit history.',
+    body: 'In the Database, click a value to see its source and edit it, or add a trim. In the trim form, + Add feature adds a new feature to a group, and Save & scrape the rest fills the empty fields from the official site. Changes are saved for everyone, with your name and note in the edit history.',
   },
   {
     target: 'command-bar',

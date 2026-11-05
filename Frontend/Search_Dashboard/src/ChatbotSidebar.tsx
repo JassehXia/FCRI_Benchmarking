@@ -14,9 +14,13 @@ import ChatMessageItem from './components/chat/ChatMessageItem'
 import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
+import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs, vehicleOf } from './components/chat/chatStore'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
+
+export type ScrapeRequest = { id: number, form: ScrapeForm }
+let lastScrapeRequest = 0
 
 export default function ChatbotSidebar({
   rows,
@@ -24,8 +28,8 @@ export default function ChatbotSidebar({
   onApplyFilter,
   onClose,
   workspaceContext,
-  onRefreshData,
   isLanding = false,
+  scrapeRequest,
 }: {
   rows: Row[]
   onOpenWindow: (windowId: WindowId, split?: boolean, config?: WindowConfig) => void
@@ -37,13 +41,19 @@ export default function ChatbotSidebar({
     focused_vehicle?: Record<string, unknown> | null
     global_filters?: Record<string, unknown>
   }
-  onRefreshData?: () => void
   isLanding?: boolean
+  /** A scrape asked for outside the chat (Database trim form → "Save & scrape the rest"); runs like the Start Scrape form. */
+  scrapeRequest?: ScrapeRequest | null
 }) {
-  // Start each page load with a fresh chat session; saved sessions remain in Global History.
-  const [sessionId, setSessionId] = useState<string>(() => {
-    return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-  })
+  // Each page load starts a fresh chat session (saved sessions remain in Global History). Session, messages and
+  // running scrapes are kept in chatStore, so they survive the panel closing.
+  const { sessionId, messages: stored, isTyping } = useChatState()
+  // Scrape messages show their run's latest progress, which chatStore keeps polling while the chat is closed
+  const jobs = useScrapeJobs()
+  const messages = useMemo(() => stored.map(m => {
+    const scrapeJob = jobFor(m, sessionId, jobs)
+    return scrapeJob === m.scrapeJob ? m : { ...m, scrapeJob }
+  }), [stored, sessionId, jobs])
 
   // 2. Saved Sessions Index
   const [sessions, setSessions] = useState<SavedSession[]>(() => {
@@ -64,14 +74,25 @@ export default function ChatbotSidebar({
     window.addEventListener('keydown', shrink)
     return () => window.removeEventListener('keydown', shrink)
   }, [fullscreen])
-  const [messages, setMessages] = useState<ChatMessage[]>([DEFAULT_WELCOME_MSG])
-  const [isTyping, setIsTyping] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const fcriRowCount = rows.filter(r => r.data_source === 'scraped').length || rows.length
 
   // Start Scrape form (button above the text box in both chat views); suggestions come from the loaded rows
   const [showScrapeForm, setShowScrapeForm] = useState(false)
+  useEffect(() => {
+    if (!scrapeRequest || scrapeRequest.id <= lastScrapeRequest) return
+    lastScrapeRequest = scrapeRequest.id  // once, even if the sidebar remounts with the same request
+    handleFormScrape(scrapeRequest.form).catch((err: unknown) => {
+      const vehicle = `${scrapeRequest.form.year} ${scrapeRequest.form.brand} ${scrapeRequest.form.model}`
+      setMessages(prev => [...prev, {
+        id: `s_${Date.now()}`,
+        sender: 'assistant',
+        text: `Could not start the scrape for **${vehicle}**: ${err instanceof Error ? err.message : String(err)}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }])
+    })
+  }, [scrapeRequest])
   const distinct = (key: string) => [...new Set(rows.map(r => String(r[key] ?? '').trim()).filter(Boolean))].sort()
   const scrapeMakes = useMemo(() => distinct('maker'), [rows])
   const scrapeSegments = useMemo(() => distinct('class'), [rows])
@@ -88,23 +109,30 @@ export default function ChatbotSidebar({
   // Cache messages of active session to localStorage
   useEffect(() => {
     try {
-      if (messages.length > 1 || (messages.length === 1 && messages[0].id !== 'welcome')) {
-        localStorage.setItem(`fcri_chat_msgs_${sessionId}`, JSON.stringify(messages))
+      if (stored.length > 1 || (stored.length === 1 && stored[0].id !== 'welcome')) {
+        localStorage.setItem(`fcri_chat_msgs_${sessionId}`, JSON.stringify(stored))
       }
     } catch {
       // ignore
     }
-  }, [messages, sessionId])
+  }, [stored, sessionId])
 
-  // Load session messages
+  // Load session messages when a session is opened (not when the panel remounts, which would drop scrape progress)
   useEffect(() => {
-    let cancelled = false
+    if (!claimHistoryLoad(sessionId)) return
+    const cancelled = () => currentSessionId() !== sessionId
     async function loadHistory() {
+      try {
+        const cached = JSON.parse(localStorage.getItem(`fcri_chat_msgs_${sessionId}`) ?? 'null')
+        if (Array.isArray(cached) && cached.length) return setMessages(cached)
+      } catch {
+        // no usable copy in this browser
+      }
       try {
         const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(sessionId)}`)
         if (res.ok) {
           const data = await res.json()
-          if (!cancelled && Array.isArray(data.messages) && data.messages.length > 0) {
+          if (!cancelled() && Array.isArray(data.messages) && data.messages.length > 0) {
             const mapped: ChatMessage[] = data.messages.map((m: any) => ({
               id: m.id || `msg_${Date.now()}_${Math.random()}`,
               sender: m.sender as 'user' | 'assistant',
@@ -125,15 +153,12 @@ export default function ChatbotSidebar({
         // fallback
       }
 
-      if (!cancelled) {
+      if (!cancelled()) {
         setMessages([DEFAULT_WELCOME_MSG])
       }
     }
 
     loadHistory()
-    return () => {
-      cancelled = true
-    }
   }, [sessionId])
 
   async function refreshSessionsList() {
@@ -172,7 +197,7 @@ export default function ChatbotSidebar({
   }, [messages, isTyping])
 
   function handleStartNewChat() {
-    const newId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    const newId = newSessionId()
     setSessionId(newId)
     setMessages([DEFAULT_WELCOME_MSG])
     setShowHistoryView(false)
@@ -421,7 +446,7 @@ export default function ChatbotSidebar({
         )
       )
 
-      pollScrapeProgress(msgId, run_id)
+      trackScrape(run_id, msgId, vehicleOf({ ...confirmData, year: confirmData.year || 2026 }))
     } catch (err: unknown) {
       const errStr = err instanceof Error ? err.message : String(err)
       setMessages(prev =>
@@ -477,7 +502,7 @@ export default function ChatbotSidebar({
         scrapeJob: { run_id, status: 'queued', phase: 'Starting autonomous agent...', complete: false },
       },
     ])
-    pollScrapeProgress(msgId, run_id)
+    trackScrape(run_id, msgId, vehicle)
   }
 
   function handleCancelScrape(msgId: string) {
@@ -492,52 +517,6 @@ export default function ChatbotSidebar({
           : m
       )
     )
-  }
-
-  function pollScrapeProgress(msgId: string, runId: number) {
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/agent/collections/${runId}`)
-        if (!res.ok) return
-
-        const data = await res.json()
-        const status = data.status || 'processing'
-        const phase = data.phase || 'Navigating official portal...'
-        const steps = data.steps || 0
-        const isDone = ['success', 'partial', 'failed', 'error'].includes(status)
-
-        setMessages(prev =>
-          prev.map(m =>
-            m.id === msgId
-              ? {
-                  ...m,
-                  scrapeJob: {
-                    run_id: runId,
-                    status,
-                    phase: isDone
-                      ? status === 'success'
-                        ? 'Scrape complete! Trim data written to fcri_features.'
-                        : `Finished with status: ${status}`
-                      : phase,
-                    steps,
-                    complete: isDone,
-                    error: data.error,
-                  },
-                }
-              : m
-          )
-        )
-
-        if (isDone) {
-          clearInterval(interval)
-          if (status === 'success' || status === 'partial') {
-            onRefreshData?.()
-          }
-        }
-      } catch {
-        // silent polling catch
-      }
-    }, 2000)
   }
 
   const scrapeFormModal = (

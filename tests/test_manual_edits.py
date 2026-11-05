@@ -86,3 +86,23 @@ class ManualEditTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NewColumnTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(main.app)
+
+    def test_adds_prefixed_column(self):
+        db = MagicMock()
+        with patch('routers.features.supabase', db):
+            res = self.client.post('/api/features/columns', json={'group': 'Driver seat', 'name': 'Swivel base'})
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json(), {'column': 'dr_swivel_base'})
+        db.rpc.assert_called_once_with('add_feature_column', {'column_name': 'dr_swivel_base'})
+
+    def test_bad_group_or_name_refused(self):
+        db = MagicMock()
+        with patch('routers.features.supabase', db):
+            for body in ({'group': 'Trunk', 'name': 'Swivel'}, {'group': 'Vehicle', 'name': '9 lives'}):
+                self.assertEqual(self.client.post('/api/features/columns', json=body).status_code, 400, body)
+        db.rpc.assert_not_called()

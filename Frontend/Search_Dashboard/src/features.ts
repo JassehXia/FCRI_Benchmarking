@@ -14,18 +14,22 @@ const PARTS: Record<string, string> = {
   row_removable: 'Removable row', ctr_removable: 'Removable center seat', remote_fold: 'Remote fold',
   remote_raise: 'Remote raise', zero_g: 'Zero-gravity', ottoman: 'Ottoman', row_wt: 'Row weight', passengers: 'Passengers',
 }
+// `prefix` names the group's columns; features added from the dashboard are `<prefix><name>` (veh_ for Vehicle).
 export const GROUPS = [
-  { title: 'Vehicle', match: (k: string) => k in VEHICLE },
-  { title: 'Driver seat', match: (k: string) => k.startsWith('dr_') },
-  { title: 'Passenger seat', match: (k: string) => k.startsWith('as_') },
-  { title: 'Front row', match: (k: string) => k.startsWith('fr_') },
-  { title: '2nd row', match: (k: string) => k.startsWith('mid_') },
-  { title: '3rd row', match: (k: string) => k.startsWith('rr_') },
+  { title: 'Vehicle', prefix: 'veh_', match: (k: string) => k in VEHICLE || k.startsWith('veh_') },
+  { title: 'Driver seat', prefix: 'dr_', match: (k: string) => k.startsWith('dr_') },
+  { title: 'Passenger seat', prefix: 'as_', match: (k: string) => k.startsWith('as_') },
+  { title: 'Front row', prefix: 'fr_', match: (k: string) => k.startsWith('fr_') },
+  { title: '2nd row', prefix: 'mid_', match: (k: string) => k.startsWith('mid_') },
+  { title: '3rd row', prefix: 'rr_', match: (k: string) => k.startsWith('rr_') },
 ]
 
 export const isFeatureKey = (key: string) => GROUPS.some(g => g.match(key))
 export const groupOf = (key: string) => GROUPS.find(g => g.match(key))?.title ?? ''
-export const featureLabel = (key: string) => VEHICLE[key] ?? PARTS[key.split('_').slice(1).join('_')] ?? key
+const part = (key: string) => key.split('_').slice(1).join('_')
+// Added features have no label here, so their name is spelled out from the column ("veh_tow_hitch" → "Tow hitch").
+const spelled = (key: string) => { const p = part(key).replace(/_/g, ' '); return p ? p[0].toUpperCase() + p.slice(1) : key }
+export const featureLabel = (key: string) => VEHICLE[key] ?? PARTS[part(key)] ?? spelled(key)
 // Seat functions Seat Insights can chart (yes / option / no); layouts, weights and free text are left out.
 const NOT_BINARY = new Set(['arrangement', 'option_arrangement', 'wt', 'row_wt', 'passengers', 'walk_in_type', 'memory_position_count', 'other'])
 export const isSeatInsightKey = (key: string) => isFeatureKey(key) && groupOf(key) !== 'Vehicle' && !NOT_BINARY.has(key.split('_').slice(1).join('_'))
