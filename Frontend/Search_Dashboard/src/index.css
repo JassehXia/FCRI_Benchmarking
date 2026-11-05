@@ -1530,3 +1530,19 @@ input, select, textarea {
 /* Adam full screen: covers the window; messages and the input stay a readable width, centered */
 .adam-fullscreen { font-size: 13px; }
 .adam-fullscreen > :not(:first-child) { padding-left: max(16px, calc((100% - 960px) / 2)); padding-right: max(16px, calc((100% - 960px) / 2)); }
+
+/* Scrape progress in the status bar, and its start / finish notifications */
+.scrape-progress-track{position:relative;display:inline-block;width:120px;height:6px;border-radius:999px;background:#1e293b;overflow:hidden;flex-shrink:0}
+.scrape-progress-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;background:linear-gradient(90deg,#2563eb,#38bdf8);transition:width .6s ease}
+.scrape-progress-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:scrape-shimmer 1.4s linear infinite}
+@keyframes scrape-shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.scrape-toasts{position:absolute;left:12px;bottom:calc(100% + 10px);z-index:120;display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100vw - 24px));font-family:inherit}
+.scrape-toast{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 10px 30px -8px rgba(15,23,42,.35);font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px;line-height:1.35;user-select:none;animation:scrape-toast-in .22s ease-out backwards}
+@keyframes scrape-toast-in{from{opacity:0;transform:translateY(8px)}}
+.scrape-toast-icon{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:#eff6ff;color:#2563eb;flex-shrink:0}
+.scrape-toast-icon.is-done{background:#ecfdf5;color:#059669}
+.scrape-toast-icon.is-failed{background:#fff1f2;color:#e11d48}
+.scrape-toast-action{flex-shrink:0;padding:6px 10px;border-radius:7px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
+.scrape-toast-action:hover{background:#1d4ed8}
+.scrape-toast-close{flex-shrink:0;padding:4px;border-radius:6px;color:#94a3b8;cursor:pointer}
+.scrape-toast-close:hover{background:#f1f5f9;color:#475569}

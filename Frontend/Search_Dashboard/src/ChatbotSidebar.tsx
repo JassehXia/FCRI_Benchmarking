@@ -14,6 +14,7 @@ import ChatMessageItem from './components/chat/ChatMessageItem'
 import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
+import { scrapeStarted, scrapeProgress } from './scrapeStatus'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
@@ -404,6 +405,7 @@ export default function ChatbotSidebar({
         allow_paid_calls: true,
         max_model_calls: confirmData.call_budget || 16,
       })
+      scrapeStarted(run_id, confirmData.brand, confirmData.model, confirmData.year || 2026)
 
       setMessages(prev =>
         prev.map(m =>
@@ -462,6 +464,7 @@ export default function ChatbotSidebar({
       web_search: form.webSearch,
       fill_missing_only: form.fillMissingOnly,
     })
+    scrapeStarted(run_id, form.brand, form.model, form.year)
 
     const msgId = `s_${Date.now()}`
     const vehicle = `${form.year} ${form.brand} ${form.model}`
@@ -505,6 +508,7 @@ export default function ChatbotSidebar({
         const phase = data.phase || 'Navigating official portal...'
         const steps = data.steps || 0
         const isDone = ['success', 'partial', 'failed', 'error'].includes(status)
+        scrapeProgress(runId, { ...data, status })
 
         setMessages(prev =>
           prev.map(m =>

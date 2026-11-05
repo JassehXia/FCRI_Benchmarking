@@ -529,6 +529,8 @@ export default function VSCodeWorkspace() {
             key={compKey}
             mode="database"
             focusMaker={cfg.maker}
+            focusModel={cfg.model}
+            focusYear={cfg.year}
             globalFilters={{ maker: globalMaker, year: globalYear }}
             onOpenGraphs={() => openWindow('graphdashboard', paneNumber, false)}
           />
@@ -785,6 +787,7 @@ export default function VSCodeWorkspace() {
         globalMaker={globalMaker}
         bottomPanelOpen={bottomPanelOpen}
         setBottomPanelOpen={setBottomPanelOpen}
+        onViewScrape={({ brand, model, year }) => openWindow('raw', undefined, false, { maker: brand, model, year: String(year) })}
       />
 
       {/* Command Palette Window (Ctrl+P) */}
