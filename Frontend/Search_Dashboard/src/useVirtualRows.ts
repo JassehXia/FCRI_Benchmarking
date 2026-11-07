@@ -33,11 +33,25 @@ export function useVirtualRows(count: number, { estimate = 36, overscan = 12, sc
     }
   }, [el])
 
+  // Heights measured so far, newest last: used to spot a flip-flop (see measureRow)
+  const measured = useRef<number[]>([])
+
   /** Ref for one drawn row (e.g. the first); keeps the row height in step with the real one. */
   const measureRow = useCallback((row: HTMLElement | null) => {
     if (!row) return
     const h = row.getBoundingClientRect().height / scaleRef.current
-    if (h > 0) setBaseRowHeight(prev => (Math.abs(prev - h) > 0.5 ? h : prev))
+    if (!(h > 0)) return
+    setBaseRowHeight(prev => {
+      if (Math.abs(prev - h) <= 0.5) return prev
+      // One row taller than the rest would make the height flip between two values as the first drawn row
+      // changes (each flip moves which row is first), an endless update loop. Back to a height just left:
+      // settle on the larger of the two and stop.
+      const seen = measured.current
+      const flipFlop = seen.length >= 2 && Math.abs(seen[seen.length - 2] - h) <= 0.5
+      if (flipFlop) return Math.max(prev, h)
+      measured.current = [...seen.slice(-2), h]
+      return h
+    })
   }, [])
 
   const scrollToTop = useCallback(() => {

@@ -11,6 +11,8 @@ interface ActivityBarProps {
   hasOpenTabs?: boolean
   chatLandingOpen?: boolean
   onShowChatLanding?: () => void
+  /** Closes the full-screen chat (clicking the Adam icon again while it is open). */
+  onCloseChatLanding?: () => void
   showChatHint?: boolean
   onDismissChatHint?: () => void
 }
@@ -24,6 +26,7 @@ export default function ActivityBar({
   hasOpenTabs,
   chatLandingOpen,
   onShowChatLanding,
+  onCloseChatLanding,
   showChatHint,
   onDismissChatHint,
 }: ActivityBarProps) {
@@ -41,6 +44,8 @@ export default function ActivityBar({
   function handleSelect(id: ActivityId) {
     if (id === 'chat') onDismissChatHint?.()
     if (!hasOpenTabs && id === 'chat') {
+      // The icon toggles the full-screen chat: a second click closes it
+      if (chatLandingOpen) return onCloseChatLanding?.()
       setActiveActivity('chat')
       setSidebarOpen(false)
       onShowChatLanding?.()

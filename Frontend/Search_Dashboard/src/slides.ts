@@ -13,7 +13,7 @@ export type SlideChart = {
 export type SlideTable = { headers: string[], rows: string[][], fills?: (string | null)[][] }
 export type SlideImage = { src: string, width: number, height: number }
 export type Slide = {
-  id: string, title: string, subtitle: string, origin: 'Seat Insights' | 'Graph builder' | 'Market & Trends' | 'Feature pictures', savedAt: string,
+  id: string, title: string, subtitle: string, origin: 'Executive Overview' | 'Seat Insights' | 'Graph builder' | 'Market & Trends' | 'Feature pictures', savedAt: string,
   note?: string, chart?: SlideChart, table?: SlideTable, image?: SlideImage,
   caption?: string,         // small line under a picture: which car and feature it shows
 }

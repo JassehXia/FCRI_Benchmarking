@@ -1539,3 +1539,54 @@ input, select, textarea {
 @keyframes scrape-shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 .scrape-notice{animation:scrape-notice-in .22s ease-out backwards}
 @keyframes scrape-notice-in{from{opacity:0;transform:translateY(6px)}}
+/* A tab that took the Home tab's place keeps its size: only its name and icon change */
+.tab-strip-tabs > .workspace-tab.is-replacing { animation: none; }
+.tab-strip-tabs.is-instant > .workspace-tab { transition: background-color .15s ease, color .15s ease; }
+
+/* Print Report (printReport.ts): only the page being printed, broken up by section, no app chrome */
+@media print {
+  /* Standard paper (the printer's default size, portrait) */
+  @page { margin: 10mm; }
+  html.is-printing-report, html.is-printing-report body, html.is-printing-report #root {
+    height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important;
+  }
+  html.is-printing-report * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Everything that neither holds the report nor is part of it: title bar, tabs, side panels, status bar, Adam */
+  html.is-printing-report body :not(:has(.print-root)):not(.print-root):not(.print-root *) { display: none !important; }
+  /* The containers around the report stop being fixed-height scroll boxes, so it flows onto as many pages as it needs */
+  html.is-printing-report body :has(.print-root) {
+    display: block !important; position: static !important; width: auto !important; height: auto !important;
+    min-height: 0 !important; max-height: none !important; overflow: visible !important; flex: none !important;
+    margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important;
+    background: transparent !important; transform: none !important;
+  }
+  .print-root { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
+  /* The page's heading bar (title, view switch, Print / Save buttons) and other on-screen-only controls */
+  .print-root .sheet-header, .print-root [data-print-hide] { display: none !important; }
+  .print-root .print-sections { padding: 0 !important; }
+  /* Each section stays whole on a page; one taller than a page starts on a new one and continues from there */
+  .print-root .print-sections > * { break-inside: avoid; }
+  .print-root tr { break-inside: avoid; }
+  .print-root thead { display: table-header-group; }
+  /* Portrait paper is narrower than the screen: side-by-side layouts stay side by side instead of stacking */
+  .print-root .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .print-root .lg\:flex-row { flex-direction: row !important; }
+  /* Rows that scroll sideways on screen (the category buttons) wrap instead of being cut off */
+  .print-root .overflow-x-auto { overflow: visible !important; flex-wrap: wrap; }
+  /* Report heading: the Honda wordmark over a red line, as in the app's title bar */
+  .print-root .print-brand { display: block !important; padding: 0 0 8px; margin: 0 0 14px; border-bottom: 2px solid #c0392b; }
+  .print-root .print-brand .honda-wordmark { display: inline-block !important; color: #c0392b; font-size: 20px; }
+  .print-root .print-brand img { display: block !important; height: 18px; width: auto; }
+  .print-root .shadow-xs, .print-root .shadow-sm { box-shadow: none !important; }
+}
+/* The tab row (behind the tabs only): a very light gray in the light theme */
+:root[data-theme="light"] .tab-row { background-color: #f8f9fb; }
+/* Split screen: the focused pane's tab row (behind the tabs only, not the work area) is tinted with the accent,
+   along with its accent line. Only ever on a split screen, since only then is a pane marked focused. */
+.theme-focused-pane > :first-child { background-color: color-mix(in srgb, #3b82f6 10%, var(--color-slate-950)); }
+:root[data-theme="light"] .theme-focused-pane > :first-child { background-color: #f1e4e2; }
+/* Database rows must all be one height: the table draws only the rows in view and places them by that height.
+   With "normal" line spacing, text in a fallback font (Japanese trim names) made its row taller (34px vs 31px),
+   the measured row height flipped back and forth while scrolling, and the app crashed to a blank screen.
+   A fixed line height keeps every row the same whatever font a cell needs. */
+.database-table tbody td, .database-table tbody th { line-height: 14px; }

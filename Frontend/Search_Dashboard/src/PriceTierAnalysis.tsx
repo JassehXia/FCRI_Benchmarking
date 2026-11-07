@@ -72,7 +72,7 @@ export default function PriceTierAnalysis({
     saveSlide({
       title: 'Feature entry prices',
       subtitle: `${scopeText} · ${priced.length} priced trims`,
-      origin: 'Seat Insights',
+      origin: 'Executive Overview',
       table: {
         headers: ['Feature', 'Trims with it', 'Cheapest standard', 'Cheapest power', 'Cheapest as option'],
         rows: entries.map(e => [`${e.group} · ${featureLabel(e.key)}`, `${e.withIt} (${pct(e.withIt, priced.length)}%)`,

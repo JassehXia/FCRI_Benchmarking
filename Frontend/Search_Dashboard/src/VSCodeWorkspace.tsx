@@ -8,7 +8,6 @@ import GraphDashboard, { GRAPH_SESSIONS_EVENT, getGraphSession } from './GraphDa
 import GraphBuilderPage from './GraphBuilderPage'
 import SeatInsights from './SeatInsights'
 import WinLossBenchmark from './WinLossBenchmark'
-import PriceTierAnalysis from './PriceTierAnalysis'
 import VerbatimsPage from './VerbatimsPage'
 import FeaturePictures from './FeaturePictures'
 
@@ -24,6 +23,7 @@ import Tutorial, { tutorialSeen } from './Tutorial'
 
 // Sidebars
 import ChatbotSidebar, { type ScrapeRequest } from './ChatbotSidebar'
+import TabErrorBoundary from './components/workspace/TabErrorBoundary'
 import { SCRAPE_FINISHED } from './components/chat/chatStore'
 import { EditHost, ROW_SAVED, START_SCRAPE, type RowSaved } from './editing'
 import type { ScrapeForm } from './components/chat/StartScrapeModal'
@@ -49,6 +49,8 @@ type Tab = {
   config?: WindowConfig
   /** Bumped when the tab is reopened with new settings, which remounts its window. */
   version: number
+  /** It took another tab's place (Home turned into the picked window): it appears at full size, without growing in. */
+  replaced?: boolean
 }
 
 /** One editor pane: its tabs, the visible one, and its share of the row's width. */
@@ -290,16 +292,16 @@ export default function VSCodeWorkspace() {
     windowId: WindowId,
     pane?: number,
     split = false,
-    config?: WindowConfig
+    config?: WindowConfig,
+    /** A tab (the Home tab an option was picked on) that the opened window takes the place of. */
+    replaceKey?: string
   ) {
     setActiveMenu(null)
 
     // Leaving the full-screen chat (e.g. from a menu): it closes rather than docking, and a hint points
-    // to where it lives. Leaving the home screen needs no hint, since the chat was not open.
-    if (!hasOpenTabs) {
-      setActiveActivity('chat')
-      if (chatLandingOpen) setChatHint(true)
-    }
+    // to where it lives. Leaving the home screen needs no hint, since the chat was not open. The side panel
+    // stays on what it shows (e.g. the Workbench a tab was opened from) until the user changes it.
+    if (!hasOpenTabs && chatLandingOpen) setChatHint(true)
 
     const key = tabKey(windowId, config)
     // `split` opens the window in a new pane at the end; otherwise in the given (or focused) pane.
@@ -312,6 +314,13 @@ export default function VSCodeWorkspace() {
         // Reopening with new settings replaces them (and remounts the window); otherwise just switch to it.
         const resolved = config ?? existing?.config ?? ALL_WINDOWS.find(w => w.id === windowId)?.presetConfig
         const tab: Tab = { key, windowId, config: resolved, version: existing ? existing.version + (config ? 1 : 0) : 0 }
+        // Picked on the Home tab: the window takes Home's place in the row (or, if already open, Home just goes)
+        if (replaceKey && replaceKey !== key && p.tabs.some(t => t.key === replaceKey)) {
+          const tabs = existing
+            ? p.tabs.filter(t => t.key !== replaceKey).map(t => (t.key === key ? tab : t))
+            : p.tabs.map(t => (t.key === replaceKey ? { ...tab, replaced: true } : t))
+          return { ...p, tabs, active: key }
+        }
         return {
           ...p,
           // Home (from the + button) always moves to the end of the tab row; other windows keep their place
@@ -470,8 +479,15 @@ export default function VSCodeWorkspace() {
     setFocusedPane(0)
   }
 
+  /** The Honda logo / title: show the home screen in the focused pane, keeping every open tab (and split pane).
+   *  Switches to that pane's Home tab where it already has one (where it sits), otherwise opens one. */
   function goHome() {
-    closeAllWindows()
+    setActiveMenu(null)
+    setChatLandingOpen(false)
+    const index = paneIndex(undefined)
+    const home = panes[index]?.tabs.find(t => t.windowId === 'home')
+    if (home) updatePane(index, cur => ({ ...cur, active: home.key }))
+    else openWindow('home', index + 1)
   }
 
   function closeChatLanding() {
@@ -501,6 +517,7 @@ export default function VSCodeWorkspace() {
       key: tab.key,
       title: sessionId ? getGraphSession(sessionId)?.title || 'Graph' : win?.title ?? tab.windowId,
       Icon: sessionId ? Database : win?.Icon,
+      replaced: tab.replaced,
     }
   }
 
@@ -518,7 +535,7 @@ export default function VSCodeWorkspace() {
 
     switch (windowId) {
       case 'home':
-        return <HomeScreen key={compKey} paneNumber={paneNumber} onOpenWindow={openWindow} />
+        return <HomeScreen key={compKey} paneNumber={paneNumber} onOpenWindow={(id, pane, split, config) => openWindow(id, pane, split, config, split ? undefined : tab.key)} />
       case 'insights':
         return (
           <SeatInsights
@@ -537,14 +554,6 @@ export default function VSCodeWorkspace() {
             onOpenEvidence={handleOpenEvidence}
             targetModelPattern={cfg.targetModelPattern ?? 'cr-v'}
             compModelPattern={cfg.compModelPattern ?? 'rav4'}
-          />
-        )
-      case 'pricetier':
-        return (
-          <PriceTierAnalysis
-            key={compKey}
-            rows={yearRows}
-            initialMake={globalMaker || cfg.maker}
           />
         )
       case 'raw':
@@ -648,6 +657,7 @@ export default function VSCodeWorkspace() {
           hasOpenTabs={hasOpenTabs}
           chatLandingOpen={!hasOpenTabs && chatLandingOpen}
           onShowChatLanding={() => setChatLandingOpen(true)}
+          onCloseChatLanding={() => setChatLandingOpen(false)}
           showChatHint={chatHint}
           onDismissChatHint={() => setChatHint(false)}
         />
@@ -756,7 +766,7 @@ export default function VSCodeWorkspace() {
                   onTabDragEnd={() => setDraggedTab(null)}
                   onOpenWindow={openWindow}
                   // Every open tab stays mounted (only the active one is shown), so switching back is instant: no reload, same scroll and settings
-                  content={pane.tabs.map(t => <div key={t.key} hidden={t.key !== pane.active} className="tab-view">{renderTab(t, index + 1)}</div>)}
+                  content={pane.tabs.map(t => <div key={t.key} hidden={t.key !== pane.active} className="tab-view"><TabErrorBoundary name={tabView(t).title}>{renderTab(t, index + 1)}</TabErrorBoundary></div>)}
                   renderLanding={
                     panes.length === 1 && !hasOpenTabs && chatLandingOpen
                       ? () => (
