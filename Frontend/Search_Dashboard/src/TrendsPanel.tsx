@@ -236,7 +236,7 @@ export default function TrendsPanel({ data, trendRows, scopeLabel = 'All trims' 
   function save() {
     if (graph.kind === 'msrp-features') {
       saveSlide({
-        origin: 'Seat Insights',
+        origin: 'Executive Overview',
         title: selected ? `Models with features like the ${selected.name}: price comparison` : title,
         subtitle: `${scopeLabel} · seat content within ${SIMILAR_PTS} pts`,
         table: {
@@ -246,7 +246,7 @@ export default function TrendsPanel({ data, trendRows, scopeLabel = 'All trims' 
       })
     } else if (lines) {
       saveSlide({
-        origin: 'Seat Insights', title, subtitle: scopeLabel,
+        origin: 'Executive Overview', title, subtitle: scopeLabel,
         chart: { type: 'line', unit: lines.unit === '%' ? '%' : undefined, labels: years, colors: lines.series.map(s => s.color),
           series: lines.series.map(s => ({ name: s.name, values: lines.points.map(p => Number(p[s.key] ?? 0)) })) },
       })

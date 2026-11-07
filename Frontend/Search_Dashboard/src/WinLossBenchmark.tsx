@@ -18,6 +18,7 @@ import { GROUPS, featureLabel, fullLabel, groupOf, isFeatureKey, kindOf, modelNa
 import SheetHeader from './SheetHeader'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide, snapshot } from './slides'
+import { printReport } from './printReport'
 
 type Cat = 'PWR' | 'Standard' | 'PWR option' | 'Option' | 'MAN' | 'NA' | 'Not found'
 const LEVEL: Record<Cat, number | null> = { PWR: 3, Standard: 3, 'PWR option': 2, Option: 2, MAN: 1, NA: 0, 'Not found': null }
@@ -256,7 +257,7 @@ export default function WinLossBenchmark({
             <button type="button" aria-pressed={viewMode === 'differential'} onClick={() => setViewMode('differential')}>Differential Matrix</button>
           </div>
 
-          <button type="button" className="sheet-action" onClick={() => window.print()}>
+          <button type="button" className="sheet-action" onClick={e => printReport(e.currentTarget.closest<HTMLElement>('.page-sheet'))}>
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Print Report</span>
           </button>
@@ -267,14 +268,14 @@ export default function WinLossBenchmark({
                 saveSlide({
                   title: `${targetModel} vs Competitors: Differential Scatter`,
                   subtitle: `Row: ${ROWS_BY_SEAT.find(r => r.id === evalRow)?.title ?? 'All'} · Competitors: ${evalData?.comps.join(', ') ?? 'All'}`,
-                  origin: 'Seat Insights',
+                  origin: 'Executive Overview',
                   image: img,
                 })
               } else {
                 saveSlide({
                   title: `${targetRow ? vehicleName(targetRow) + ' ' + targetRow.trim : 'Target'} vs ${compRow ? vehicleName(compRow) + ' ' + compRow.trim : 'Competitor'} Win/Loss Scorecard`,
                   subtitle: `Wins: ${wins.length} | Losses: ${losses.length} | Ties: ${ties.length} (${activeCategory} category)`,
-                  origin: 'Seat Insights',
+                  origin: 'Executive Overview',
                   table: {
                     headers: ['Criterion', 'Target Spec', 'Competitor Spec', 'Outcome'],
                     rows: filteredResults.map(r => [
@@ -297,7 +298,7 @@ export default function WinLossBenchmark({
         </>}
       />
 
-      <div className="p-4 sm:p-6 space-y-6">
+      <div className="print-sections p-4 sm:p-6 space-y-6">
 
       {viewMode === 'scorecard' ? (
         <>
@@ -563,7 +564,8 @@ export default function WinLossBenchmark({
             <select
               value={targetModel}
               onChange={e => {
-                const matchingIdx = candidateTrims.findIndex(c => c.model === e.target.value)
+                // Options are full model names ("Honda PILOT"), so match on that, not the bare model ("PILOT")
+                const matchingIdx = candidateTrims.findIndex(c => modelName(c.row) === e.target.value)
                 if (matchingIdx >= 0) setTargetIdx(matchingIdx)
               }}
               className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"

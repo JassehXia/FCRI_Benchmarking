@@ -56,7 +56,7 @@ function Section({ n, title, takeaway, children, right, save }: { n: number, tit
   const body = useRef<HTMLDivElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
   // Saved from the heading's Save to slides button when this section fills most of the screen
-  useSlideTarget(sectionRef, save ? async () => saveSlide({ ...await save(body.current!), origin: 'Seat Insights' }) : undefined)
+  useSlideTarget(sectionRef, save ? async () => saveSlide({ ...await save(body.current!), origin: 'Executive Overview' }) : undefined)
   return <section ref={sectionRef} className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
     <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
@@ -352,7 +352,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
         : question === 'overview' ? ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => hasData(data, k))
           : knownFeatures
     onOpenTable?.({
-      title: question === 'compare' ? `${target} vs competitors` : question === 'feature' && focusFeature ? fullLabel(focusFeature) : segment || 'Insights',
+      title: question === 'compare' ? `${target} vs competitors` : question === 'feature' && focusFeature ? fullLabel(focusFeature) : segment || 'Executive Overview',
       filters: { maker: [...new Set(data.map(r => String(r.maker ?? '')))], model: [...new Set(data.map(r => String(r.model ?? '')))], ...(year ? { my: [year] } : {}) },
       columns: ['maker', 'model', 'my', 'trim', 'pt', 'msrp', ...keys],
     })
@@ -422,8 +422,8 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   <div ref={pageRef} className="page-sheet" style={{ background: '#f8fafc', minHeight: '100%' }}>
     {/* Heading: same layout as the Wins and Losses and Database headings */}
     <SheetHeader
-      leading={{ icon: <BarChart3 className="h-4 w-4" aria-hidden="true" />, label: 'Insights', tone: 'brand' }}
-      title={question ? questionTitle : 'Insights'}
+      leading={{ icon: <BarChart3 className="h-4 w-4" aria-hidden="true" />, label: 'Executive Overview', tone: 'brand' }}
+      title={question ? questionTitle : 'Executive Overview'}
       subtitle={`${data.length} of ${rows.length} trims · ${models.length} model${models.length === 1 ? '' : 's'}`}
       actions={<>
         {onAsk && <button type="button" className="sheet-action" onClick={onAsk}>
@@ -685,7 +685,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
 
-      {/* Feature entry prices (also the Feature Entry Prices window): cheapest trim with each seat feature, for the filtered trims */}
+      {/* Feature entry prices: cheapest trim with each seat feature, for the filtered trims */}
       <PriceTierAnalysis rows={data} embedded />
 
       {/* Next steps: only when there is a step to offer (otherwise the card would be empty) */}

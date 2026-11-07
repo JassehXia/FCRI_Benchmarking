@@ -15,7 +15,7 @@ import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
 import { SCRAPE_LIMITS, scrapeProblems } from './components/chat/scrapeRules'
-import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs, vehicleOf } from './components/chat/chatStore'
+import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs } from './components/chat/chatStore'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
@@ -450,7 +450,7 @@ export default function ChatbotSidebar({
         )
       )
 
-      trackScrape(run_id, msgId, vehicleOf(confirmData))
+      trackScrape(run_id, msgId, { brand: confirmData.brand, model: confirmData.model, year: confirmData.year })
     } catch (err: unknown) {
       const errStr = err instanceof Error ? err.message : String(err)
       setMessages(prev =>
