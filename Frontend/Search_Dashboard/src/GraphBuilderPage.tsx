@@ -1,13 +1,15 @@
 import { Badge, EvidencePopover } from './Results'
 import { GROUPS, featureLabel, fullLabel, groupOf, isAvailable, isFeatureKey, valueText, type Row } from './features'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { ArrowLeft, ArrowUpDown, BarChart3, Database, Plus, Presentation, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowUpDown, BarChart3, Database, Plus, Presentation } from 'lucide-react'
 import SheetHeader, { SheetDownloadButton, SheetZoomControls, downloadCsv, useSheetZoom } from './SheetHeader'
 import { ManualTag, editableColumns, isManual, openRowEditor, openValueEditor } from './editing'
 import { columnWidths, useVirtualRows } from './useVirtualRows'
 import { getGraphSession, renameOldTitle, saveGraphPreview, upsertGraphSession } from './GraphDashboard'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
+import { MultiFilter, MSRP_OPTIONS, ResetFilters, inMsrpBands, inYearPicks, pickLabel } from './filterControls'
+import { pieSliceColors } from './pieColors'
 
 import type { ChartPoint } from './ChartView'
 const ChartView = lazy(() => import('./ChartView'))
@@ -137,59 +139,13 @@ const newDatabaseView = (): ComparisonWorkspace => ({ ...createComparison(0, 'da
 // Main Database filters: each is a multi-select (empty = all). Groups chooses which column groups show;
 // the vehicle identity columns always stay. Saved per browser.
 const DATABASE_FILTERS_KEY = 'fcri.database.filters'
-type DatabaseFilters = { maker: string[], model: string[], msrp: string[], my: string[], groups: string[] }
-const NO_DATABASE_FILTERS: DatabaseFilters = { maker: [], model: [], msrp: [], my: [], groups: [] }
-const MSRP_BANDS = [
-  { id: 'under-30', label: 'Under $30k', test: (n: number) => n < 30000 },
-  { id: '30-40', label: '$30k – $40k', test: (n: number) => n >= 30000 && n < 40000 },
-  { id: '40-50', label: '$40k – $50k', test: (n: number) => n >= 40000 && n < 50000 },
-  { id: '50-65', label: '$50k – $65k', test: (n: number) => n >= 50000 && n < 65000 },
-  { id: '65-plus', label: '$65k and up', test: (n: number) => n >= 65000 },
-]
+type DatabaseFilters = { maker: string[], model: string[], msrp: string[], my: string[], segment: string[], pt: string[], groups: string[] }
+const NO_DATABASE_FILTERS: DatabaseFilters = { maker: [], model: [], msrp: [], my: [], segment: [], pt: [], groups: [] }
 const COLUMN_GROUPS = GROUPS.map(group => group.title)
 const inColumnGroup = (field: string, title: string) => GROUPS.find(group => group.title === title)?.match(field) ?? false
 
 function readDatabaseFilters(): DatabaseFilters {
   try { return { ...NO_DATABASE_FILTERS, ...JSON.parse(localStorage.getItem(DATABASE_FILTERS_KEY) ?? '{}') } } catch { return NO_DATABASE_FILTERS }
-}
-
-/** Compact multi-select dropdown: a button showing the choice, and a checklist (searchable when long). */
-function MultiFilter({ label, options, selected, onChange }: { label: string, options: { value: string, label: string }[], selected: string[], onChange: (next: string[]) => void }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false) }
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', escape)
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape) }
-  }, [open])
-  const summary = !selected.length ? 'All'
-    : selected.length === 1 ? options.find(option => option.value === selected[0])?.label ?? selected[0]
-      : `${selected.length} selected`
-  const shown = search ? options.filter(option => option.label.toLowerCase().includes(search.toLowerCase())) : options
-  const toggle = (value: string) => onChange(selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value])
-  return <div className="multi-filter" ref={ref}>
-    <button type="button" className={`multi-filter-button${selected.length ? ' is-active' : ''}`} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <span className="multi-filter-label">{label}:</span> <span className="multi-filter-summary">{summary}</span> <span aria-hidden="true">▾</span>
-    </button>
-    {open && <div className="multi-filter-menu" role="listbox" aria-multiselectable="true" aria-label={label}>
-      {options.length > 8 && <input autoFocus className="multi-filter-search" value={search} onChange={event => setSearch(event.target.value)} placeholder={`Search ${label.toLowerCase()}…`} aria-label={`Search ${label}`} />}
-      <div className="multi-filter-options">
-        {shown.map(option => <label key={option.value} className="multi-filter-option">
-          <input type="checkbox" checked={selected.includes(option.value)} onChange={() => toggle(option.value)} />
-          <span>{option.label}</span>
-        </label>)}
-        {!shown.length && <p className="multi-filter-empty">No matches</p>}
-      </div>
-      <div className="multi-filter-footer">
-        <span>{selected.length ? `${selected.length} selected` : 'Showing all'}</span>
-        <button type="button" onClick={() => onChange([])} disabled={!selected.length}>Clear</button>
-      </div>
-    </div>}
-  </div>
 }
 
 type GraphsPageProps = {
@@ -335,10 +291,10 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     })
   }, [comparisons, sessionId, storageKey, isDatabase])
 
-  // Main Database filters (Make, Model, MSRP, Year, Groups), saved per browser
+  // Main Database filters (Make, Model, MSRP, Year, Segment, Powertrain, Groups), saved per browser
   const [dbFilters, setDbFilters] = useState<DatabaseFilters>(readDatabaseFilters)
   // A graph keeps its own copy of the same filters (older graphs start from the makes, models and years they had picked)
-  const graphFilters: DatabaseFilters = workspace.filters ?? {
+  const graphFilters: DatabaseFilters = workspace.filters ? { ...NO_DATABASE_FILTERS, ...workspace.filters } : {
     ...NO_DATABASE_FILTERS,
     maker: unitSelections.maker ?? [], model: unitSelections.model ?? [], my: unitSelections.my ?? [],
   }
@@ -427,14 +383,15 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
 
   const globalMaker = globalFilters?.maker ?? ''
   const globalYear = globalFilters?.year ?? ''
-  const msrpBandTests = MSRP_BANDS.filter(band => activeFilters.msrp.includes(band.id)).map(band => band.test)
-  // The Database and every graph filter the same way: the side bar's global filters, then Make, Model, MSRP and Year (each empty = all)
+  // The Database and every graph filter the same way: the side bar's global filters, then Make, Model, MSRP, Year, Segment and Powertrain (each empty = all)
   const results = useMemo(() => rows.filter(row =>
     (!globalMaker || String(row.maker ?? '') === globalMaker) && (!globalYear || String(row.my ?? '') === globalYear) &&
     (!activeFilters.maker.length || activeFilters.maker.includes(String(row.maker ?? ''))) &&
     (!activeFilters.model.length || activeFilters.model.includes(String(row.model ?? ''))) &&
-    (!activeFilters.my.length || activeFilters.my.includes(String(row.my ?? ''))) &&
-    (!msrpBandTests.length || msrpBandTests.some(test => Number(row.msrp) > 0 && test(Number(row.msrp))))
+    inYearPicks(activeFilters.my, row.my) &&
+    (!activeFilters.segment.length || activeFilters.segment.includes(String(row.class ?? ''))) &&
+    (!activeFilters.pt.length || activeFilters.pt.includes(String(row.pt ?? ''))) &&
+    inMsrpBands(activeFilters.msrp, Number(row.msrp))
   ), [rows, globalMaker, globalYear, JSON.stringify(activeFilters)])
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
@@ -682,14 +639,14 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     const series = stackKeys.length
       ? stackKeys.map(key => ({ name: key.replace(/^__segment__/, ''), values: visibleChartData.map(point => value(point, key)) }))
       : [{ name: variableLabel(visibleMeasures[0] ?? '__count'), values: visibleChartData.map(point => value(point, visibleMeasures[0] ?? '__count')) }]
-    const filtersText = [activeFilters.maker.join(', '), activeFilters.model.join(', '), activeFilters.my.join(', ')].filter(Boolean).join(' · ')
+    const filtersText = [activeFilters.maker.join(', '), activeFilters.model.join(', '), activeFilters.my.map(value => pickLabel('year', value)).join(', '), activeFilters.msrp.map(value => pickLabel('msrp', value)).join(', ')].filter(Boolean).join(' · ')
     saveSlide({
       origin: 'Graph builder',
       title: workspace.title || displayTitle,
       subtitle: [displayTitle, filtersText || 'All records', `${results.length} records`].join(' · '),
       chart: {
         type: chartKind, labels, series, stacked: stackKeys.length > 0,
-        colors: chartKind === 'pie' ? labels.map(label => categoryColorMap[label] ?? chartColors[0]) : stackKeys.length ? stackKeys.map(key => stackColors[key]) : [categoryColorMap[labels[0]] ?? chartColors[0]],
+        colors: chartKind === 'pie' ? pieSliceColors(labels, categoryColorMap) : stackKeys.length ? stackKeys.map(key => stackColors[key]) : [categoryColorMap[labels[0]] ?? chartColors[0]],
       },
     })
   }
@@ -738,18 +695,19 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
   const dbMakeOptions = asOptions(distinct(rows, 'maker').sort())
   const dbModelOptions = asOptions(distinct(activeFilters.maker.length ? rows.filter(row => activeFilters.maker.includes(String(row.maker ?? ''))) : rows, 'model').sort())
   const dbYearOptions = asOptions(distinct(rows, 'my').sort().reverse())
-  // Make, Model, MSRP, Year and Groups with Reset: the Database's filters, also used by every graph
+  const dbSegmentOptions = asOptions(distinct(rows, 'class').filter(value => value !== 'null').sort())
+  const dbPtOptions = asOptions(distinct(rows, 'pt').filter(value => value !== 'null').sort())
+  // Make, Model, MSRP, Year, Segment, Powertrain and Groups with Reset: the Database's filters, also used by every graph
   const filterRow = <div className="database-filter-row" aria-label={isDatabase ? 'Database filters' : 'Graph filters'}>
     <span className="database-filter-heading">Filters</span>
     <MultiFilter label="Make" options={dbMakeOptions} selected={activeFilters.maker} onChange={values => setDbFilter('maker', values)} />
     <MultiFilter label="Model" options={dbModelOptions} selected={activeFilters.model} onChange={values => setDbFilter('model', values)} />
-    <MultiFilter label="MSRP" options={MSRP_BANDS.map(band => ({ value: band.id, label: band.label }))} selected={activeFilters.msrp} onChange={values => setDbFilter('msrp', values)} />
-    <MultiFilter label="Year" options={dbYearOptions} selected={activeFilters.my} onChange={values => setDbFilter('my', values)} />
+    <MultiFilter label="MSRP" options={MSRP_OPTIONS} selected={activeFilters.msrp} onChange={values => setDbFilter('msrp', values)} range="msrp" />
+    <MultiFilter label="Year" options={dbYearOptions} selected={activeFilters.my} onChange={values => setDbFilter('my', values)} range="year" />
+    <MultiFilter label="Segment" options={dbSegmentOptions} selected={activeFilters.segment} onChange={values => setDbFilter('segment', values)} />
+    <MultiFilter label="Powertrain" options={dbPtOptions} selected={activeFilters.pt} onChange={values => setDbFilter('pt', values)} />
     <MultiFilter label="Groups" options={COLUMN_GROUPS.map(title => ({ value: title, label: title }))} selected={activeFilters.groups} onChange={values => setDbFilter('groups', values)} />
-    <button type="button" className="database-filter-reset" onClick={() => setActiveFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Show every make, model, price, year and column">
-      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-      <span>Reset filters</span>
-    </button>
+    <ResetFilters onClick={() => setActiveFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Reset filters: show every make, model, price, year, segment, powertrain and column" />
   </div>
 
   return (

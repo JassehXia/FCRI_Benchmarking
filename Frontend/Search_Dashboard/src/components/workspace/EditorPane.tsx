@@ -121,6 +121,14 @@ export default function EditorPane({
       el.style.transition = ''
       el.style.transform = ''
     })
+    // While a tab is dragged, the gap shows where it will land: remember the tab as being there (not at its
+    // folded old spot), so on drop it is already in place and does not slide across from where it started
+    const gap = tabEls.current.get('drag-gap')
+    // Its resting place (offsetLeft), not where it is drawn: the gap itself may be mid-glide
+    const gapParent = gap?.offsetParent as HTMLElement | null
+    if (gap && gapParent && sourceIndex !== null && tabs[sourceIndex]) {
+      next.set(tabs[sourceIndex].key, gapParent.getBoundingClientRect().left + gap.offsetLeft - (gap.parentElement?.scrollLeft ?? 0))
+    }
     lastLeft.current = next
   })
 
@@ -415,10 +423,11 @@ export function HomeScreen({ paneNumber, onOpenWindow }: { paneNumber: number; o
                       onClick={() => onOpenWindow(id, paneNumber, false, config)}
                       className={`home-card ${tone} group relative overflow-hidden rounded-2xl p-5 text-left flex flex-col justify-between cursor-pointer transition-all duration-200 hover:-translate-y-1`}
                     >
-                      {/* Oversized faint icon for texture */}
+                      {/* Oversized faint icon for texture. Faded as a whole (opacity on the icon), not per line: a see-through
+                          line color would double up wherever two lines cross and draw darker spots */}
                       <Icon
                         aria-hidden="true"
-                        className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white/10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
+                        className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white opacity-10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
                       />
                       <div className="relative flex items-center justify-between">
                         <span className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
