@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { GROUPS, catOf, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, modelName, rowKey, type Cat, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
 
-import { BarChart3, MessageSquare, Presentation } from 'lucide-react'
+import { ArrowUpDown, BarChart3, MessageSquare, Presentation } from 'lucide-react'
 import TrendsPanel from './TrendsPanel'
 import PriceTierAnalysis from './PriceTierAnalysis'
+import { MultiFilter, MSRP_OPTIONS, ResetFilters, inMsrpBands, inYearPicks, pickLabel } from './filterControls'
 import SheetHeader from './SheetHeader'
 import { SaveSlideButton } from './SlidesPanel'
 import { SlideTargetsContext, useSlideTarget, useSlideTargetsRoot } from './slideTargets'
@@ -52,7 +53,45 @@ function unofficialNote(list: Row[], keys: string[]) {
 
 // ---- Small building blocks ----
 type SlideDraft = Omit<Slide, 'id' | 'savedAt' | 'origin'>
-function Section({ n, title, takeaway, children, right, save }: { n: number, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode, save?: (body: HTMLElement) => SlideDraft | Promise<SlideDraft> }) {
+// Trim walk: its sort orders, the "Trim" button that picks one, and the light gray of the year above each trim name
+type WalkSort = 'msrp' | 'year' | 'name'
+const WALK_SORTS: { id: WalkSort, label: string, phrase: string }[] = [
+  { id: 'msrp', label: 'MSRP', phrase: 'by MSRP' },
+  { id: 'year', label: 'Year', phrase: 'by model year' },
+  { id: 'name', label: 'A–Z', phrase: 'A–Z by trim' },
+]
+const WALK_YEAR_INK = '#b4bab4'
+
+function WalkSortButton({ value, onChange }: { value: WalkSort, onChange: (next: WalkSort) => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape) }
+  }, [open])
+  const current = WALK_SORTS.find(s => s.id === value)!
+  return <div ref={ref} className="relative inline-block">
+    <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="listbox" title="Reorder the trims"
+      className="walk-sort-button">
+      Trim <ArrowUpDown className="h-3 w-3" aria-hidden="true" /> <span className="walk-sort-current">{current.label}</span>
+    </button>
+    {open && <div className="walk-sort-menu" role="listbox" aria-label="Order trims by">
+      {WALK_SORTS.map(s => <button key={s.id} type="button" role="option" aria-selected={s.id === value}
+        className={s.id === value ? 'is-current' : ''} onClick={() => { onChange(s.id); setOpen(false) }}>{s.label}</button>)}
+    </div>}
+  </div>
+}
+
+/** Width of the trim walk's frozen feature-name column; the year labels above the trims stick just to its right. */
+const WALK_LABEL_W = 160
+/** Width of every trim column in the trim walk, so the trims are spread evenly. */
+const WALK_COL_W = 104
+
+function Section({ title, takeaway, children, right, save }: { title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode, save?: (body: HTMLElement) => SlideDraft | Promise<SlideDraft> }) {
   const body = useRef<HTMLDivElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
   // Saved from the heading's Save to slides button when this section fills most of the screen
@@ -60,9 +99,8 @@ function Section({ n, title, takeaway, children, right, save }: { n: number, tit
   return <section ref={sectionRef} className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
     <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
-        <p className="text-[11px] uppercase tracking-wider mb-1" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{String(n).padStart(2, '0')}</p>
-        <h2 className="text-lg font-semibold" style={{ color: T.ink }}>{title}</h2>
-        {takeaway && <p className="text-sm mt-1 max-w-3xl" style={{ color: T.ink2 }}>{takeaway}</p>}
+        <h2 className="insights-section-title">{title}</h2>
+        {takeaway && <p className="insights-section-subtitle max-w-3xl">{takeaway}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {right}
@@ -183,40 +221,43 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   }, [])
 
   // Page filters (top bar): narrow the data every section below works from. Each list cascades from the ones before it.
-  const [year, setYear] = useState(globalYear || preset.year || '')
-  const [segment, setSegment] = useState(preset.segment ?? '')
-  const [source, setSource] = useState('')
+  // Page filters, the same set and order as the Database's (each empty = all): Make, Model, MSRP, Year, Segment, Powertrain
+  const [yearPick, setYearPick] = useState<string[]>(() => { const y = globalYear || preset.year; return y ? [y] : [] })
+  const [segmentPick, setSegmentPick] = useState<string[]>(preset.segment ? [preset.segment] : [])
   const [makes, setMakes] = useState<string[]>(globalMaker ? [titleCase(globalMaker)] : [])
   const [modelPick, setModelPick] = useState<string[]>([])
   const [pts, setPts] = useState<string[]>([])
-  const [msrpMin, setMsrpMin] = useState('')
-  const [msrpMax, setMsrpMax] = useState('')
+  const [msrpBands, setMsrpBands] = useState<string[]>([])
+  const asOptions = (values: string[]) => values.map(value => ({ value, label: value }))
   const uniq = (list: Row[], f: (r: Row) => string) => [...new Set(list.map(f).filter(v => v && v !== 'null' && v !== 'undefined'))].sort()
   const makeOf = (r: Row) => titleCase(String(r.maker ?? ''))
   const years = useMemo(() => uniq(rows, r => String(r.my ?? '')).reverse(), [rows])
   const segments = useMemo(() => uniq(rows, r => String(r.class ?? '')), [rows])
   const sources = useMemo(() => uniq(rows, r => String(r.data_source ?? '')), [rows])
-  const scoped = useMemo(() => rows.filter(r => (!year || String(r.my) === year) && (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source)), [rows, year, segment, source])
+  const scoped = useMemo(() => rows.filter(r => inYearPicks(yearPick, r.my) && (!segmentPick.length || segmentPick.includes(String(r.class)))), [rows, yearPick, segmentPick])
   const makeOptions = useMemo(() => uniq(scoped, makeOf), [scoped])
   const byMake = useMemo(() => scoped.filter(r => !makes.length || makes.includes(makeOf(r))), [scoped, makes])
   const modelOptions = useMemo(() => uniq(byMake, modelName), [byMake])
   const byModel = useMemo(() => byMake.filter(r => !modelPick.length || modelPick.includes(modelName(r))), [byMake, modelPick])
   const ptOptions = useMemo(() => uniq(byModel, r => String(r.pt ?? '')), [byModel])
   const data = useMemo(() => byModel.filter(r => (!pts.length || pts.includes(String(r.pt ?? ''))) &&
-    (!msrpMin || msrpOf(r) >= Number(msrpMin)) && (!msrpMax || (msrpOf(r) > 0 && msrpOf(r) <= Number(msrpMax)))), [byModel, pts, msrpMin, msrpMax])
+    inMsrpBands(msrpBands, msrpOf(r))), [byModel, pts, msrpBands])
   const models = useMemo(() => [...new Set(data.map(modelName))].sort(), [data])
   // Every model year with the other filters applied, for the adoption trend chart
   const slideTargets = useSlideTargetsRoot()
   const pageRef = useRef<HTMLDivElement>(null)
-  const trendRows = useMemo(() => rows.filter(r => (!segment || String(r.class) === segment) && (!source || String(r.data_source) === source) &&
+  const trendRows = useMemo(() => rows.filter(r => (!segmentPick.length || segmentPick.includes(String(r.class))) &&
     (!makes.length || makes.includes(makeOf(r))) && (!modelPick.length || modelPick.includes(modelName(r))) && (!pts.length || pts.includes(String(r.pt ?? ''))) &&
-    (!msrpMin || msrpOf(r) >= Number(msrpMin)) && (!msrpMax || (msrpOf(r) > 0 && msrpOf(r) <= Number(msrpMax)))), [rows, segment, source, makes, modelPick, pts, msrpMin, msrpMax])
-  const filtersOn = Boolean(year || segment || source || makes.length || modelPick.length || pts.length || msrpMin || msrpMax)
-  const resetFilters = () => { setYear(''); setSegment(''); setSource(''); setMakes([]); setModelPick([]); setPts([]); setMsrpMin(''); setMsrpMax('') }
+    inMsrpBands(msrpBands, msrpOf(r))), [rows, segmentPick, makes, modelPick, pts, msrpBands])
+  const filtersOn = Boolean(yearPick.length || segmentPick.length || makes.length || modelPick.length || pts.length || msrpBands.length)
+  const resetFilters = () => { setYearPick([]); setSegmentPick([]); setMakes([]); setModelPick([]); setPts([]); setMsrpBands([]) }
+  // How the page's year and segment filters read in titles and captions
+  const year = yearPick.map(value => pickLabel('year', value)).join(', ')
+  const segment = segmentPick.join(', ')
   // Follow the global filters when they change (the page's own filters can still be changed afterwards)
   useEffect(() => {
     setMakes(globalMaker ? [titleCase(globalMaker)] : [])
-    setYear(globalYear || preset.year || '')
+    { const y = globalYear || preset.year; setYearPick(y ? [y] : []) }
   }, [globalMaker, globalYear])
 
   // Per-section refinement on top of the page filters: limit a single graph to some of the models.
@@ -239,16 +280,18 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   const [donutRow, setDonutRow] = useState('fr')
   const [focusFeature, setFocusFeature] = useState(preset.feature ?? '')
   const [groupBy, setGroupBy] = useState<'class' | 'maker' | 'model' | 'data_source'>('model')
-  const [matrixModel, setMatrixModel] = useState(preset.target ?? '')
-  const [target, setTarget] = useState(preset.target ?? '')
+  // The model picked for the trim walk and the Win / Lose target ('' = the default). What shows is that pick while
+  // the filters include it, else a stand-in; the pick itself is kept, so clearing a filter (back to All) brings it back.
+  const [matrixPick, setMatrixModel] = useState(preset.target ?? '')
+  const [targetPick, setTarget] = useState(preset.target ?? '')
   const [evalRow, setEvalRow] = useState('fr')
 
   useEffect(() => { if (knownFeatures.length && !knownFeatures.includes(focusFeature)) setFocusFeature(knownFeatures.find(k => k.startsWith('mid_')) ?? knownFeatures[0]) }, [knownFeatures, focusFeature])
   // Default model for the trim walk and Win / Lose sections: the Honda Pilot when the filters include it
   const pilot = models.find(m => /^honda\s+pilot$/i.test(m))
-  useEffect(() => { if (models.length && !models.includes(matrixModel)) setMatrixModel(pilot ?? models[0]) }, [models, matrixModel, pilot])
-  useEffect(() => { if (question === 'compare' && target) setMatrixModel(target) }, [question, target])
-  useEffect(() => { if (models.length && !models.includes(target)) setTarget(pilot ?? models.find(m => /^(honda|acura)/i.test(m)) ?? models[0]) }, [models, target, pilot])
+  const matrixModel = models.includes(matrixPick) ? matrixPick : (pilot ?? models[0] ?? '')
+  const target = models.includes(targetPick) ? targetPick : (pilot ?? models.find(m => /^(honda|acura)/i.test(m)) ?? models[0] ?? '')
+  useEffect(() => { if (question === 'compare' && targetPick) setMatrixModel(targetPick) }, [question, targetPick])
 
   // 1. Thermal comfort by row (deck slide 5)
   const thermal = useMemo(() => ['fr_heat', 'fr_avs', 'mid_heat', 'mid_avs', 'rr_heat', 'rr_avs'].filter(k => featureKeys.includes(k) && hasData(thermalData, k)).map(key => {
@@ -300,7 +343,18 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   const entry = priceRanges.find(p => p.fMin != null)
 
   // 5. Trim walk (deck slides 17–21)
-  const matrixTrims = useMemo(() => data.filter(r => modelName(r) === matrixModel).sort((a, b) => msrpOf(a) - msrpOf(b)), [data, matrixModel])
+  // The trim walk's columns, in the order picked with its "Trim" button: by MSRP (cheapest first, the default),
+  // by model year (newest first, then by MSRP), or A–Z by trim name (then newest year first)
+  const [walkSort, setWalkSort] = useState<WalkSort>('msrp')
+  const matrixTrims = useMemo(() => {
+    const year = (r: Row) => Number(r.my ?? 0)
+    const name = (r: Row) => String(r.trim ?? '')
+    return data.filter(r => modelName(r) === matrixModel).sort((a, b) =>
+      walkSort === 'year' ? year(b) - year(a) || msrpOf(a) - msrpOf(b)
+        : walkSort === 'name' ? name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }) || year(b) - year(a) || msrpOf(a) - msrpOf(b)
+          : msrpOf(a) - msrpOf(b) || year(b) - year(a))
+  }, [data, matrixModel, walkSort])
+  const walkOrder = WALK_SORTS.find(s => s.id === walkSort)!.phrase
 
   // 6. Win / Lose eval vs competitors (deck slides 13–36)
   const evalData = useMemo(() => {
@@ -326,7 +380,6 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   // ---- Question mode: headline answer, visible sections, and the hand-off to the table builder ----
   const visible = question ? QUESTION_SECTIONS[question] : ALL_SECTIONS
   const show = (id: string) => visible.includes(id)
-  const num = (id: string) => visible.indexOf(id) + 1
   const scopeText = [segment || 'All segments', year].filter(Boolean).join(' · ')
   const focusTrims = focusFeature ? data.filter(r => !['NA', 'Not found'].includes(catOf(r, focusFeature))) : []
   const focusModels = [...new Set(focusTrims.map(modelName))].sort()
@@ -353,7 +406,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
           : knownFeatures
     onOpenTable?.({
       title: question === 'compare' ? `${target} vs competitors` : question === 'feature' && focusFeature ? fullLabel(focusFeature) : segment || 'Executive Overview',
-      filters: { maker: [...new Set(data.map(r => String(r.maker ?? '')))], model: [...new Set(data.map(r => String(r.model ?? '')))], ...(year ? { my: [year] } : {}) },
+      filters: { maker: [...new Set(data.map(r => String(r.maker ?? '')))], model: [...new Set(data.map(r => String(r.model ?? '')))], ...(yearPick.length ? { my: yearPick } : {}) },
       columns: ['maker', 'model', 'my', 'trim', 'pt', 'msrp', ...keys],
     })
   }
@@ -407,8 +460,8 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
     rows.push(['Seat material', ...matrixTrims.map(t => String(t.trim_matl ?? '–'))])
     fills.push(matrixTrims.map(() => null).concat([null]))
     return {
-      title: `${matrixModel}: trim walk`, subtitle: `${matrixTrims.length} trims ordered by MSRP · PWR power · O standard · OPT option · MAN manual · – not available · ? not found`,
-      table: { headers: ['Feature', ...matrixTrims.map(t => `${t.trim ?? ''}${msrpOf(t) ? ` ($${msrpOf(t).toLocaleString()})` : ''}`)], rows, fills },
+      title: `${matrixModel}: trim walk`, subtitle: `${matrixTrims.length} trims ordered ${walkOrder} · PWR power · O standard · OPT option · MAN manual · – not available · ? not found`,
+      table: { headers: ['Feature', ...matrixTrims.map(t => `${t.trim ?? ''}${t.my ? ` MY${t.my}` : ''}${msrpOf(t) ? ` ($${msrpOf(t).toLocaleString()})` : ''}`)], rows, fills },
       note: unofficialNote(matrixTrims, keys),
     }
   }
@@ -435,20 +488,16 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
           onSave={() => slideTargets.saveFocused(pageRef.current?.querySelector('.sheet-header')?.getBoundingClientRect().bottom ?? 0)} />
       </>}
     >
-      {/* Page filters: every chart below uses them */}
-      <div className="insights-filters" aria-label="Page filters">
-        <Select label="Year" value={year} onChange={setYear} options={[{ value: '', label: 'All' }, ...years.map(y => ({ value: y, label: y }))]} />
-        <Select label="Segment" value={segment} onChange={setSegment} options={[{ value: '', label: 'All' }, ...segments.map(s => ({ value: s, label: s }))]} />
-        {sources.length > 1 && <Select label="Source" value={source} onChange={setSource} options={[{ value: '', label: 'All' }, ...sources.map(s => ({ value: s, label: SOURCE_LABEL[s] ?? s }))]} />}
-        <MultiSelect label="Make" options={makeOptions} value={makes} onChange={setMakes} />
-        <MultiSelect label="Model" options={modelOptions} value={modelPick} onChange={setModelPick} />
-        <MultiSelect label="Powertrain" options={ptOptions} value={pts} onChange={setPts} />
-        <label className="flex items-center gap-2 text-xs" style={{ color: T.ink2, fontFamily: 'var(--font-mono)' }}>MSRP
-          <input type="number" inputMode="numeric" placeholder="min" value={msrpMin} onChange={e => setMsrpMin(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMin ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
-          –
-          <input type="number" inputMode="numeric" placeholder="max" value={msrpMax} onChange={e => setMsrpMax(e.target.value)} className="w-24 rounded-md border px-2 py-1.5 text-sm bg-white" style={{ borderColor: msrpMax ? T.red : '#dfe4de', color: T.ink, fontFamily: 'var(--font-sans)' }} />
-        </label>
-        {filtersOn && <button type="button" onClick={resetFilters} className="text-xs rounded-md px-3 py-1.5 cursor-pointer" style={{ background: '#f0f2ef', color: T.ink2, fontFamily: 'var(--font-mono)' }}>Reset</button>}
+      {/* Page filters: every chart below uses them. Same controls, style and order as the Database's filters, plus Segment */}
+      <div className="database-filter-row" aria-label="Page filters">
+        <span className="database-filter-heading">Filters</span>
+        <MultiFilter label="Make" options={asOptions(makeOptions)} selected={makes} onChange={setMakes} />
+        <MultiFilter label="Model" options={asOptions(modelOptions)} selected={modelPick} onChange={setModelPick} />
+        <MultiFilter label="MSRP" options={MSRP_OPTIONS} selected={msrpBands} onChange={setMsrpBands} range="msrp" />
+        <MultiFilter label="Year" options={asOptions(years)} selected={yearPick} onChange={setYearPick} range="year" />
+        <MultiFilter label="Segment" options={asOptions(segments)} selected={segmentPick} onChange={setSegmentPick} />
+        <MultiFilter label="Powertrain" options={asOptions(ptOptions)} selected={pts} onChange={setPts} />
+        <ResetFilters onClick={resetFilters} disabled={!filtersOn} title="Reset filters: show every make, model, price, year, segment and powertrain" />
       </div>
     </SheetHeader>
     <main className="max-w-[1600px] mx-auto px-4 pt-4 pb-12">
@@ -469,15 +518,17 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </div>}
 
       {show('walk') && question !== 'compare' && <>
-      <Section n={num('walk')} title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway="Seat content per trim, ordered by MSRP, like the competitor spec sheets."
+      <Section title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway={`Seat content per trim, ordered ${walkOrder}, like the competitor spec sheets.`}
         right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
         <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
-        <div className="overflow-x-auto mt-3">
-          <table className="text-xs border-separate" style={{ borderSpacing: 0 }}>
+        <div className="walk-scroll overflow-x-auto mt-3">
+          <table className="walk-table text-xs border-separate" style={{ borderSpacing: 0, width: WALK_LABEL_W + matrixTrims.length * WALK_COL_W }}>
+            {/* Every trim column is the same width; long names and materials wrap instead of widening theirs */}
+            <colgroup><col style={{ width: WALK_LABEL_W }} />{matrixTrims.map(t => <col key={String(t.id)} style={{ width: WALK_COL_W }} />)}</colgroup>
             <thead>
               <tr>
-                <th className="sticky left-0 bg-white text-left py-2 pr-4 font-medium" style={{ color: T.ink2, minWidth: 150 }}>Trim</th>
-                {matrixTrims.map(t => <th key={String(t.id)} className="px-2 py-2 font-semibold text-center whitespace-nowrap" style={{ color: T.ink }}>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+                <th className="sticky left-0 z-[3] bg-white text-left py-2 pr-4 font-medium align-bottom" style={{ color: T.ink2, width: WALK_LABEL_W, minWidth: WALK_LABEL_W }}><WalkSortButton value={walkSort} onChange={setWalkSort} /></th>
+                {matrixTrims.map(t => <th key={String(t.id)} className="walk-trim-head px-2 py-2 font-semibold text-center align-bottom" style={{ color: T.ink }}><div className="text-[10px] font-normal leading-tight" style={{ color: WALK_YEAR_INK }}>{t.my ? String(t.my) : ' '}</div>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
               </tr>
             </thead>
             <tbody>
@@ -485,14 +536,14 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
                 const keys = featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k))
                 if (!keys.length) return null
                 return [
-                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{g.title}</td></tr>,
+                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}><span className="sticky left-0 inline-block">{g.title}</span></td></tr>,
                   ...keys.map(k => <tr key={k}>
-                    <td className="sticky left-0 bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
+                    <td className="sticky left-0 z-[1] bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
                     {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
                   </tr>),
                 ]
               })}
-              <tr><td className="sticky left-0 bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="px-2 pt-4 text-center whitespace-nowrap" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–')}</td>)}</tr>
+              <tr><td className="sticky left-0 z-[1] bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="walk-wrap px-2 pt-4 text-center align-top" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–').replace(/\//g, '/\u200b')}</td>)}</tr>
             </tbody>
           </table>
         </div>
@@ -502,7 +553,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       <TrendsPanel data={data} trendRows={trendRows} scopeLabel={[year ? `MY ${year}` : 'All years', segment || 'All segments', makes.join(', ')].filter(Boolean).join(' · ')} />
 
       {show('thermal') && <>
-      <Section n={num('thermal')} title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
+      <Section title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
         takeaway={thermal.length ? <>{expected.length ? <><b>{expected.join(', ')}</b> {expected.length === 1 ? 'is' : 'are'} expected (on ≥60% of trims). </> : null}{lacking.length ? <>Less common: {lacking.join(' · ')}.</> : null}</> : undefined}>
         {thermal.length ? <>
           <Legend cats={['Standard', 'Option', 'NA', 'Not found']} />
@@ -524,7 +575,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('split') && <>
-      <Section n={num('split')} title="Feature application split" save={donutsKnown.length ? saveSplit : undefined} takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
+      <Section title="Feature application split" save={donutsKnown.length ? saveSplit : undefined} takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
         right={<div className="flex flex-wrap gap-3">{refinePicker('donut')}<Select label="Row" value={donutRow} onChange={setDonutRow} options={rowOptions} /></div>}>
         <Legend cats={CAT_ORDER.filter(c => donutsKnown.some(d => d.slices.some(s => s.name === c)))} />
         {donutsKnown.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mt-4">
@@ -551,7 +602,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('pen') && <>
-      <Section n={num('pen')} title={`${focusName}: application count`} save={penetration ? savePen : undefined} takeaway="Number and share of trims per application type, broken out by group."
+      <Section title={`${focusName}: application count`} save={penetration ? savePen : undefined} takeaway="Number and share of trims per application type, broken out by group."
         right={<div className="flex flex-wrap gap-3">
           {refinePicker('pen')}
           <Select label="Feature" value={focusFeature} onChange={setFocusFeature} options={featureOptions} />
@@ -577,7 +628,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('price') && <>
-      <Section n={num('price')} title={`${focusName}: MSRP range`} right={refinePicker('price')} save={priceRanges.length ? savePrice : undefined}
+      <Section title={`${focusName}: MSRP range`} right={refinePicker('price')} save={priceRanges.length ? savePrice : undefined}
         takeaway={entry ? <>Feature starts at <b>{money(entry.fMin!)}</b> MSRP ({entry.model}). Gray line = the model's full MSRP range; teal bar = trims that have the feature.</> : 'No trim offers this feature yet.'}>
         {priceRanges.length ? (() => {
           const lo = Math.floor(Math.min(...priceRanges.map(p => p.min)) / 5000) * 5000
@@ -603,7 +654,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('eval') && <>
-      <Section n={num('eval')} title={`${target || 'Target'} vs. competitors: Win / Lose`} save={evalData?.items.length ? saveEval : undefined}
+      <Section title={`${target || 'Target'} vs. competitors: Win / Lose`} save={evalData?.items.length ? saveEval : undefined}
         takeaway="Eval point per seat function. Each marker is a competitor's best trim compared with the target (0). Right of 0 = competitor is better, so the target loses; left of 0 = the target wins."
         right={<div className="flex flex-wrap gap-3">
           <Select label="Target" value={target} onChange={setTarget} options={models.map(m => ({ value: m, label: m }))} />
@@ -655,15 +706,17 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('walk') && question === 'compare' && <>
-      <Section n={num('walk')} title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway="Seat content per trim, ordered by MSRP, like the competitor spec sheets."
+      <Section title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway={`Seat content per trim, ordered ${walkOrder}, like the competitor spec sheets.`}
         right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
         <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
-        <div className="overflow-x-auto mt-3">
-          <table className="text-xs border-separate" style={{ borderSpacing: 0 }}>
+        <div className="walk-scroll overflow-x-auto mt-3">
+          <table className="walk-table text-xs border-separate" style={{ borderSpacing: 0, width: WALK_LABEL_W + matrixTrims.length * WALK_COL_W }}>
+            {/* Every trim column is the same width; long names and materials wrap instead of widening theirs */}
+            <colgroup><col style={{ width: WALK_LABEL_W }} />{matrixTrims.map(t => <col key={String(t.id)} style={{ width: WALK_COL_W }} />)}</colgroup>
             <thead>
               <tr>
-                <th className="sticky left-0 bg-white text-left py-2 pr-4 font-medium" style={{ color: T.ink2, minWidth: 150 }}>Trim</th>
-                {matrixTrims.map(t => <th key={String(t.id)} className="px-2 py-2 font-semibold text-center whitespace-nowrap" style={{ color: T.ink }}>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+                <th className="sticky left-0 z-[3] bg-white text-left py-2 pr-4 font-medium align-bottom" style={{ color: T.ink2, width: WALK_LABEL_W, minWidth: WALK_LABEL_W }}><WalkSortButton value={walkSort} onChange={setWalkSort} /></th>
+                {matrixTrims.map(t => <th key={String(t.id)} className="walk-trim-head px-2 py-2 font-semibold text-center align-bottom" style={{ color: T.ink }}><div className="text-[10px] font-normal leading-tight" style={{ color: WALK_YEAR_INK }}>{t.my ? String(t.my) : ' '}</div>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
               </tr>
             </thead>
             <tbody>
@@ -671,14 +724,14 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
                 const keys = featureKeys.filter(k => groupOf(k) === g.title && hasData(matrixTrims, k))
                 if (!keys.length) return null
                 return [
-                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}>{g.title}</td></tr>,
+                  <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}><span className="sticky left-0 inline-block">{g.title}</span></td></tr>,
                   ...keys.map(k => <tr key={k}>
-                    <td className="sticky left-0 bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
+                    <td className="sticky left-0 z-[1] bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
                     {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
                   </tr>),
                 ]
               })}
-              <tr><td className="sticky left-0 bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="px-2 pt-4 text-center whitespace-nowrap" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–')}</td>)}</tr>
+              <tr><td className="sticky left-0 z-[1] bg-white pt-4 pr-4" style={{ color: T.ink }}>Seat material</td>{matrixTrims.map(t => <td key={String(t.id)} className="walk-wrap px-2 pt-4 text-center align-top" style={{ color: T.ink2 }}>{String(t.trim_matl ?? '–').replace(/\//g, '/\u200b')}</td>)}</tr>
             </tbody>
           </table>
         </div>

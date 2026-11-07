@@ -2,7 +2,7 @@
 // and as an option. Values are read with catOf, so "O" is standard and MAN counts as having the function.
 // Only MSRPs in USD (or with no currency recorded) are compared.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DollarSign, Printer } from 'lucide-react'
+import { Printer } from 'lucide-react'
 import { GROUPS, catOf, featureLabel, groupOf, isSeatInsightKey, modelName, type Row } from './features'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
@@ -86,17 +86,14 @@ export default function PriceTierAnalysis({
   const select = 'bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium'
   return (
     <div ref={sectionRef} className={embedded
-      ? 'rounded-xl mb-6 p-5 sm:p-6 space-y-4 bg-white border border-slate-200 text-slate-800'
+      ? 'insights-section-card rounded-xl mb-6 space-y-4 bg-white border border-slate-200 text-slate-800'
       : 'h-full overflow-y-auto bg-slate-50 text-slate-800 p-4 sm:p-6 space-y-4'}>
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <div className={`flex flex-wrap justify-between gap-4 pb-4 border-b border-slate-200 ${embedded ? 'items-start' : 'items-center'}`}>
         <div>
-          <div className="flex items-center gap-2">
-            <DollarSign className="w-5 h-5 text-emerald-600" />
-            {embedded
-              ? <h2 className="text-lg font-semibold text-slate-900">Feature entry prices</h2>
-              : <h1 className="text-xl font-bold text-slate-900 tracking-tight">Feature Entry Prices</h1>}
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          {embedded
+            ? <h2 className="insights-section-title">Feature entry prices</h2>
+            : <h1 className="text-xl font-bold text-slate-900 tracking-tight">Feature Entry Prices</h1>}
+          <p className="insights-section-subtitle">
             The cheapest trim with each seat feature, from {priced.length} priced trims ({scopeText}). Standard includes manual; power and option are shown on their own.
           </p>
         </div>

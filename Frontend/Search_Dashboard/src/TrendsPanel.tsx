@@ -274,8 +274,8 @@ export default function TrendsPanel({ data, trendRows, scopeLabel = 'All trims' 
   return <section ref={sectionRef} className="trends-panel" style={{ height: fillHeight }}>
     <header className="trends-head">
       <div className="min-w-0">
-        <h2 className="trends-title">Market Trends</h2>
-        <p className="trends-graph-title">{title}</p>
+        <h2 className="insights-section-title">Market Trends</h2>
+        <p className="insights-section-subtitle">{title}</p>
       </div>
 
       {/* Change graph: opens into a search box; typing narrows the graphs, or describes a new one */}

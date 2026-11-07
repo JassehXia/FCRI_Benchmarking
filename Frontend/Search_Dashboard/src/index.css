@@ -1417,7 +1417,6 @@ input, select, textarea {
 .trends-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px) minmax(0, 1fr); align-items: start; gap: 16px; padding: 18px 22px 8px; }
 @media (max-width: 900px) { .trends-head { grid-template-columns: 1fr; } }
 .trends-title { color: #0f172a; font: 700 22px/1.2 var(--font-sans); }
-.trends-graph-title { margin-top: 4px; color: #c0392b; font: 600 12px var(--font-sans); }
 .trends-body { display: flex; min-height: 0; flex: 1; flex-direction: column; padding: 4px 22px 18px; }
 .trends-chart { min-height: 280px; flex: 1; }
 .trends-split { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; }
@@ -1590,3 +1589,39 @@ input, select, textarea {
    the measured row height flipped back and forth while scrolling, and the app crashed to a blank screen.
    A fixed line height keeps every row the same whatever font a cell needs. */
 .database-table tbody td, .database-table tbody th { line-height: 14px; }
+/* Reset filters: just the circular arrow, a square button the height of the filters */
+.database-filter-reset.is-icon { width: 26px; padding: 0; justify-content: center; }
+/* With Segment and Powertrain added, a little less space between filters keeps the whole row on one line */
+.database-filter-row { column-gap: 4px; }
+.multi-filter-button { padding: 0 7px; }
+.database-filter-heading { margin-right: 2px; }
+/* Custom range boxes at the bottom of the MSRP and Year dropdowns */
+.multi-filter-range { padding: 8px 10px; border-top: 1px solid #e2e8f0; }
+.multi-filter-range-title { display: block; margin-bottom: 6px; color: #64748b; font: 600 10px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+.multi-filter-range-row { display: flex; align-items: center; gap: 6px; color: #94a3b8; }
+.multi-filter-range-row input { width: 0; flex: 1; height: 26px; padding: 0 7px; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a; font: 12px var(--font-sans); outline: 0; }
+.multi-filter-range-row input:focus { border-color: #2563eb; }
+.multi-filter-range-row button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font: 600 11px var(--font-sans); cursor: pointer; }
+.multi-filter-range-row button:hover { background: #1d4ed8; }
+.multi-filter-range-problem { margin: 6px 0 0; color: #be123c; font: 11px var(--font-sans); }
+/* Executive Overview: every section's title is the same size, weight and color, in the same spot in its card
+   (24px in from the left, 20px down from the top), whichever section draws it */
+.insights-section-title { margin: 0; color: #1d211e; font: 600 1.125rem/1.75rem var(--font-sans); }
+.trends-head { padding: 1.25rem 1.5rem .75rem; }
+.insights-section-card { padding: 1.25rem 1.5rem 1.5rem; }
+/* ...and every section's subheading (the line under its title) is the same font, size and color, the same gap below */
+.insights-section-subtitle { margin: .25rem 0 0; color: #5b625c; font: 400 .875rem/1.25rem var(--font-sans); }
+/* Trim walk: the "Trim" header is the button that reorders the trims (MSRP / Year / A–Z) */
+.walk-sort-button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; margin-left: -7px; border-radius: 6px; color: #5b625c; font: 500 12px var(--font-sans); cursor: pointer; }
+.walk-sort-button:hover, .walk-sort-button[aria-expanded="true"] { background: #f1f3f0; color: #1d211e; }
+.walk-sort-current { color: #8b918b; font-weight: 400; }
+.walk-sort-menu { position: absolute; top: calc(100% + 4px); left: -7px; z-index: 30; display: flex; flex-direction: column; min-width: 120px; padding: 4px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; box-shadow: 0 10px 25px -8px rgba(15, 23, 42, .25); }
+.walk-sort-menu button { padding: 6px 10px; border-radius: 5px; text-align: left; color: #1d211e; font: 12px var(--font-sans); cursor: pointer; }
+.walk-sort-menu button:hover { background: #f1f5f9; }
+.walk-sort-menu button.is-current { color: #c0392b; font-weight: 600; }
+/* Trim walk: fixed, even columns (long trim names and seat materials wrap onto a second line), and a scroll area that
+   doesn't bounce at its edges or pass the swipe on to the page: on a Mac trackpad that bounce moved the pinned column */
+.walk-scroll { overscroll-behavior-x: none; }
+.walk-table { table-layout: fixed; }
+.walk-trim-head, .walk-wrap { white-space: normal; overflow-wrap: break-word; }
+.walk-trim-head { line-height: 1.25; }
