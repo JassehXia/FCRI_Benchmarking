@@ -35,7 +35,9 @@ CAPTURE_JS = r'''() => {
   };
   // Row labels: the visible words only (not "... More" links or footnote markers).
   const labelOf = c => clean((c.innerText || c.textContent || '').split('\n')[0]).replace(/\s*(\.\.\.\s*more|\*)+$/i, '');
-  const root = document.querySelector('main,[role="main"]') || document.body;
+  // The main landmark, unless it is empty or hidden (ford.com's was: every page captured with no text, run 285).
+  const main = document.querySelector('main,[role="main"]');
+  const root = main && main.innerText.trim().length >= 200 ? main : document.body;
   const text = root.innerText;
   const grids = [];
   const seen = new Set();

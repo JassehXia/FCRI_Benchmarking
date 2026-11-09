@@ -43,7 +43,7 @@ avoid both. Sandbox keys come from the SSO portal ("Access keys"), are temporary
 .venv-agent/bin/python -c "from dotenv import load_dotenv; load_dotenv(); from services.llm import converse; from services.llm.client import EXTRACTION_MODEL, text_of; print(text_of(converse(EXTRACTION_MODEL, [{'text': 'Say ok'}])))"
 ```
 
-Web search uses no API: official and review-site pages are found from the sites' own sitemaps
+Specification search uses no API: official and review-site pages are found from the sites' own sitemaps
 (`services/agent/web_search.py`). Many US review sites refuse scripted reads (403), so most data comes from the
 manufacturer's site.
 
@@ -66,6 +66,88 @@ as of November 2026); a run for a year the site no longer shows reports that and
 screenshot is saved to `output/agent_screens/<time>-<kind>/` for checking what the agent saw.
 
 ## Database dashboard
+
+### Seating feedback (Voice of Customer)
+
+Apply `migrations/vehicle_verbatims.sql` in the Supabase SQL editor before using
+the feature. It creates an independent, RLS-protected table; the backend needs
+the existing secret/service-role key. No frontend database keys are needed.
+Missing migration or permissions are reported as a verbatim-phase error and do
+not change saved specifications or their success/partial status.
+
+Normal scrapes default to `collect_verbatims: true`. After specifications, they
+attempt US English owner/expert seating feedback using at most **three leftover
+model calls**, six candidate pages, and ten stored quotes per vehicle/year/market.
+The original call ceiling and deadline still apply. Audits, non-US markets,
+disabled collection, and exhausted budgets are skipped. This is a small sample
+of accessible feedback, not an estimate of customer sentiment across all owners.
+
+The Start Scrape form and chat confirmation offer a feedback toggle and optional
+review/forum URLs. API callers can send `verbatim_urls` (up to six public HTTP(S)
+URLs). The equivalent CLI options work on both collection entrypoints:
+
+```sh
+.venv-agent/bin/python -m scripts.collect --brand Honda --model Odyssey --year 2026 --url https://automobiles.honda.com/odyssey --verbatim-url https://example.com/owner-review
+.venv-agent/bin/python -m scripts.collect_batch --class MPV --run --total-calls 100 --no-verbatims
+```
+
+Batch collection attempts feedback once, after its specification passes, using
+the final pass's remaining budget and time. No extra calls are allocated.
+Verbatim research discovers its own sites independently of specification scraping.
+It searches public web results for the vehicle/year and seating feedback across
+Reddit, X/Twitter, owner forums, and independent automotive reviews. No search API
+key or extra model call is needed: DuckDuckGo HTML and Bing RSS provide discovery
+links only. Search snippets are never accepted as quote evidence; the linked page
+must be fetched and validated. Public search may block requests or return irrelevant
+results, in which case the run reports that no eligible sources were found.
+
+Eligible saved captures are reused, with half the page allowance left for new
+sources on normal runs. Manufacturer/dealer pages do not fill that allowance.
+Reddit comments, X posts and forum posts are classified as owner feedback;
+expert reviews must come from the independent review sites already configured
+for the US market. Social posts cannot be relabeled as expert reviews.
+`--no-web-search` and `--reuse-run` disable automatic discovery for feedback,
+while supplied URLs may still be read. Login-required or blocked Reddit/X/forum
+pages are skipped without signing in or bypassing access controls.
+
+Amazon Nova web grounding is wired in behind `VERBATIM_SEARCH_PROVIDER=bedrock`;
+the default remains `public` until the AWS account is ready. It uses one of the
+existing three feedback model calls, retaining at least one for extraction, and
+falls back to public search on failure or no eligible citations. No database or
+frontend migration is required for this switch. See
+[AWS search activation](docs/aws-web-grounding.md) for permissions, configuration,
+cost limitations, and rollback. `WEB_GROUNDING` separately controls specification
+search; switching feedback discovery does not enable it.
+
+After retrieval, the extraction model returns a small JSON quote list rather than
+browser-agent actions. Both each quote and its requested-model-year excerpt must
+match captured text exactly, but they can be separate passages. Owner evidence
+and the quote must still come from the same individual review/post; a thread
+title does not establish every reply's year. Invalid JSON/evidence can be corrected
+within the existing three-call allowance; the overall call ceiling is unchanged.
+Unknown trim and publication date stay empty. Quotes are capped at 75 words
+each and 200 quoted words per source page per run, with duplicates preserved
+only once. Stored feedback never becomes specification evidence.
+
+Chat progress reports specification and seating-feedback outcomes separately,
+including no-results, skipped collection, errors, rejected quotes, and discovery
+details. A successful specification run does not imply successful verbatim collection.
+Database reads and idempotent quote/progress writes retry transport failures at
+most twice; authentication, schema and validation failures are not retried.
+
+`GET /api/verbatims` supports `make`, `model`, `year`, `market`, `topic`,
+`sentiment`, `offset`, and `limit` (maximum 500), returning `{ "rows": [...] }`.
+Voice of Customer now reads this table, links each collected source, and refreshes
+when scraping finishes. Previous browser-local manual quotes remain marked
+manual/unverified and do not enter collected-source counts. Sample quotes have
+been removed. Chat retrieval, video transcripts, embeddings, and Amazon search
+are not included.
+
+Verification: run `python -m unittest discover -s tests`. After building the
+dashboard with `npm run build`, run `python tests/check_verbatims_browser.py`
+from the repository root for real Chromium checks with fixture APIs (no paid
+calls). This checks loading/errors, source links, filters, scrape controls,
+manual entries, refresh, and desktop/mobile rendering.
 
 The dashboard reads `fcri_features` using `/api/features` on the existing FastAPI
 backend. Supabase keys stay on the server. All pages are loaded; filters run

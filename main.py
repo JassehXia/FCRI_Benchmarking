@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -7,11 +8,20 @@ from fastapi.staticfiles import StaticFiles
 
 from routers.features import router as features_router
 from routers.chat import router as chat_router
-from routers.agent import router as agent_router
+from routers.agent import fail_interrupted_runs, router as agent_router
 from routers.vision import router as vision_router
 from routers.media import router as media_router
+from routers.verbatims import router as verbatims_router
 
-app = FastAPI(title="Honda FCRI Benchmarking API")
+@asynccontextmanager
+async def lifespan(app):
+    # Scrapes run inside this process, so none survive a restart; without this they show "processing" forever.
+    # shortcut: assumes one server instance (Render starter); with several, mark only runs this instance owned.
+    fail_interrupted_runs()
+    yield
+
+
+app = FastAPI(title="Honda FCRI Benchmarking API", lifespan=lifespan)
 
 # Enable CORS for local development and dashboard ports
 app.add_middleware(
@@ -28,6 +38,7 @@ app.include_router(chat_router)
 app.include_router(agent_router)
 app.include_router(vision_router)
 app.include_router(media_router)
+app.include_router(verbatims_router)
 
 
 @app.get("/health")

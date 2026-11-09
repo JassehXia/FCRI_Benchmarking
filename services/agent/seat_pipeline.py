@@ -14,15 +14,17 @@ import logging
 import re
 import time
 from collections import Counter
+from datetime import datetime, timezone
 from functools import lru_cache
 
-from db import supabase
+from db import execute_retry, supabase
 from schemas.evidence import PageIdentity, Facts
 from services.agent.reuse import same_scope, payload, cache_key, supported, outranks, preserve, fill_gaps
 from services.agent import browsing, web_search
 from services.interpretation.interpret import extract_facts, identify_columns, identify_trims, interpret_rows, powertrain_of
 from services.scraping.page_capture import cell_status, package_name, seat_text
-from services.interpretation.seat_fields import (DEPENDS_ON, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED, NUMERIC,
+from services.interpretation.seat_fields import (DEPENDS_ON, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED,
+    ONLY_WHEN_PRESENT, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
 from services.interpretation.locales import MARKETS, extend, market_languages, words, words_by_code
 from services.validation.validator import numbers, official, valid_value
@@ -66,7 +68,7 @@ class Run:
         if self.tracker:
             self.data['token_usage'] = self.tracker.summary()
         payload = {'raw_text_payload': self.data, 'status': status}
-        await asyncio.to_thread(lambda: supabase.table('staging_scrapes').update(payload).eq('id', self.id).execute())
+        await asyncio.to_thread(lambda: execute_retry(supabase.table('staging_scrapes').update(payload).eq('id', self.id)))
 
     async def phase(self, text):
         self.data['phase'] = text
@@ -105,6 +107,13 @@ def feature_rows(request, year):
 
 # Never copied to every trim from a fact that names no trim.
 PER_TRIM = {'msrp', 'positions', 'optional_positions', 'total_weight'}
+# The manufacturer's own documents: its site, and its owner's manual (read only for how the seats move).
+OWN_DOCUMENTS = ('official', 'manual')
+# How the 2nd and 3rd rows move: rarely on spec pages, always in the owner's manual (Honda's sheet fills 95%).
+MANUAL_FIELDS = ['mid_recline', 'mid_slide', 'mid_f_d', 'mid_walk_in', 'mid_walk_in_type', 'rr_recline']
+MANUAL_TERMS = ('second row', '2nd row', 'third row', '3rd row', 'slide', 'recline', 'reclining', 'fold', 'walk-in', 'tumble')
+MANUAL_PAGES = 6
+CONDITIONAL = re.compile(r'if equipped|some models|certain models|on models with', re.I)
 # Differ between drivetrains of one trim: a fact naming only the trim can't say which drivetrain it priced.
 PER_CONFIGURATION = {'msrp', 'total_weight'}
 # Plausible new-vehicle price range in USD; anything outside it after conversion is a misread price.
@@ -115,6 +124,18 @@ POWERTRAIN_WORDS = re.compile(r'hybrid|phev|gas', re.I)
 def trim_key(trim):
     """"SX-Prestige", "sx prestige" and "SX Prestige" are one trim. Letters of any script count ("Ultra 版")."""
     return ' '.join(re.sub(r'[\W_]+', ' ', trim.casefold()).split())
+
+
+# Page titles and navigation read as trim names ("2027 Ford Explorer® SUV | Pricing, Photos, Specs & More").
+# Plural "specs" only: "A-Spec" is an Acura trim.
+PAGE_WORDS = re.compile(r'\b(pricing|photos|specs|specifications|overview|gallery|compare|build|more)\b|\b(19|20)\d{2}\b', re.I)
+
+
+def junk_trim(trim, brand, model):
+    """Not a trim: empty, only the brand and model ("MDX", "Ford Explorer"), or page-title words and years
+    ("2027 SUV", "Pricing, Photos, Specs More"), all seen published as trims (runs 285, 278)."""
+    words = set(trim_key(trim).split()) - set(trim_key(f'{brand} {model}').split())
+    return not words or bool(PAGE_WORDS.search(trim))
 
 
 def short_drive(configuration, market='US'):
@@ -165,7 +186,9 @@ class Collector:
         self.history_ids = set(allowed_ids)
         for data in reversed(matched):
             self.cache.update(data.get('extraction_cache') or {})
-            for k in (data.get('table_keys') or []):
+            self.run.data.setdefault('verbatim_sources', {}).update(data.get('verbatim_sources') or {})
+            # 'complete_tables', not the older 'table_keys', which also held trims merely mentioned in official text.
+            for k in (data.get('complete_tables') or []):
                 self.table_keys.add(tuple(k) if isinstance(k, list) else k)
             for source in (data.get('sources') or {}).values():
                 self.pages.add(copy.deepcopy(source))
@@ -229,7 +252,7 @@ class Collector:
 
     def update_coverage(self):
         self.run.data['configurations'] = list(self.configs.values())
-        self.run.data['table_keys'] = [list(k) if isinstance(k, tuple) else k for k in self.table_keys]
+        self.run.data['complete_tables'] = [list(k) if isinstance(k, tuple) else k for k in self.table_keys]
         captured = {c['trim'].casefold() for c in self.configs.values()}
         # A column without drivetrain ("EX-L") covers its trim's only recorded configuration ("EX-L FWD" on an all-FWD van).
         bare = {k[0] for k in self.configs if not k[1]}
@@ -237,13 +260,16 @@ class Collector:
         missing = [c for c in self.inventory if c['label'].casefold() not in captured and not (
             (t := trim_key(browsing.split_configuration(c['label'], self.market)[0])) in bare and per_trim[t] == 1)]
         gaps = {k: self.gap_fields(k) for k in self.configs}
-        researched = len(self.configs) * len([f for f in FIELDS if f not in NOT_RESEARCHED])
+        scored = [f for f in FIELDS if f not in NOT_RESEARCHED | ONLY_WHEN_PRESENT]
+        researched = len(self.configs) * len(scored)
         self.run.data['coverage'] = {
             'inventory_complete': self.inventory_complete,
             'expected_configurations': len(self.inventory) if self.inventory_complete else None,
             'captured_configurations': len(self.configs), 'missing_configurations': missing,
             # Share of the researched fields of the captured trims that have a supported value.
-            'field_coverage': round(100 * (1 - sum(map(len, gaps.values())) / researched), 1) if researched else 0.0,
+            # "Only when present" fields are still collected but are no gap when nothing names one.
+            'field_coverage': round(100 * (1 - sum(len([f for f in g if f in scored]) for g in gaps.values()) / researched), 1)
+            if researched else 0.0,
             'missing_fields': {c['trim']: gaps[k] + (['pt'] if c['pt'] == 'UNKNOWN' else [])
                                for k, c in self.configs.items()}}
         return self.run.data['coverage']
@@ -339,7 +365,7 @@ class Collector:
     async def read_unofficial_trims(self):
         """Last resort when the official pages named no trims (blocked site, no capture): the trims other sites name,
         each labelled unofficial on its row. Every value from them carries status third_party."""
-        source_ids = {sid for sid, s in self.sources.items() if s['kind'] != 'official'}
+        source_ids = {sid for sid, s in self.sources.items() if s['kind'] == 'web'}  # never a manual's text
         if not source_ids or not self.request.get('allow_paid_calls', True):
             return
         await self.read_third_party(source_ids, add_trims=True)
@@ -383,6 +409,9 @@ class Collector:
                 or configuration.casefold() in trim.casefold():
             configuration = ''
         trim, pt = self.strip_vehicle_words(trim, pt)
+        if junk_trim(trim, self.request['brand'], self.request['model']):
+            logger.info('Run %s: %r is not a trim name; skipped', self.run.id, trim)
+            return None
         drive = short_drive(configuration, self.market)
         key = (trim_key(trim), (drive or configuration).casefold())
         if key not in self.configs and key[1] and (key[0], '') in self.configs:
@@ -545,10 +574,9 @@ class Collector:
                 self.add_config(column.trim, column.configuration, identity.powertrain)
         if self.configs:
             await self.run.phase('LLM is reading seat facts from official page text')
+            # Text facts never make a trim's equipment list complete: one sentence about a trim says nothing about
+            # what it lacks (Explorer Platinum read as "no memory seat", run 287). Only read_tables does that.
             await self.apply_facts(text_pages, self.missing_fields())
-            for key in self.configs:
-                if any(item.get('official') for items in self.evidence.get(key, {}).values() for item in items):
-                    self.table_keys.add(key)
 
     async def apply_facts(self, pages, fields):
         if not fields:
@@ -567,7 +595,9 @@ class Collector:
             source = self.sources[fact.source_id]
             # A lineup-wide powertrain from another site is used only while nothing says otherwise for any trim.
             lineup_pt = fact.field == 'pt' and all(c['pt'] == 'UNKNOWN' for c in self.configs.values())
-            if 'all' in wanted and len(self.configs) > 1 and (source['kind'] != 'official' or fact.field in PER_TRIM) and not lineup_pt:
+            if source['kind'] == 'manual' and (fact.field not in MANUAL_FIELDS or CONDITIONAL.search(fact.quote)):
+                continue  # a manual says how seats move, not which trims have an "if equipped" feature
+            if 'all' in wanted and len(self.configs) > 1 and (source['kind'] not in OWN_DOCUMENTS or fact.field in PER_TRIM) and not lineup_pt:
                 continue  # "available" on a review site, or one price, says nothing about each trim
             for key, config in self.configs.items():
                 if 'all' not in wanted and trim_key(config['trim']) not in wanted and key[0] not in wanted:
@@ -578,9 +608,39 @@ class Collector:
                     continue
                 self.add_evidence(key, fact.field, value=fact.value, availability=fact.availability, package=fact.package,
                                   quote=fact.quote, applicability_quote=', '.join(fact.trims), source_id=fact.source_id,
-                                  official=source['kind'] == 'official',
+                                  official=source['kind'] in OWN_DOCUMENTS,
                                   trim_level=trim_key(config['trim']) not in wanted and short_drive(fact.quote, self.market).casefold() != key[1])
         return len(facts)
+
+    async def read_owners_manual(self):
+        """How the 2nd and 3rd rows recline, slide, fold and let people into the back, from the owner's manual, for
+        every trim. Finding the manual is free (sitemaps; the picture finder's search); reading costs one call."""
+        fields = [f for f in self.missing_fields() if f in MANUAL_FIELDS]
+        if not fields or not self.request.get('allow_paid_calls', True) or self.run.left() < 120:
+            return
+        from services.media import finder
+        await self.run.phase("looking for the owner's manual")
+        brand, model, year = self.request['brand'], self.request['model'], str(self.year)
+        domain = finder.BRAND_DOMAINS.get(brand.upper()) or (self.request.get('official_domains') or [None])[0]
+        url, doc = await finder.owners_manual(finder.key_of(brand, model, year), f'{year} {brand.title()} {model}', domain, {})
+        if not doc:
+            self.run.limit("No owner's manual found; second-row seat mechanics need another source.")
+            return
+        if foreign_manual(url, self.market):
+            self.run.limit(f"Owner's manual {url} is for another market; not used.")
+            return
+        ranked = sorted(((finder.page_score(page.get_text().lower(), MANUAL_TERMS), n, page.get_text()) for n, page in enumerate(doc)),
+                        reverse=True)[:MANUAL_PAGES]
+        text = '\n\n'.join(f'[page {n + 1}]\n{t}' for score, n, t in sorted(ranked, key=lambda r: r[1]) if score > 0)
+        if not text:
+            return
+        sid, _ = self.pages.add({'url': url, 'title': f"{year} {brand.title()} {model} owner's manual", 'text': text,
+                                 'grids': [], 'kind': 'manual', 'retrieved_at': datetime.now(timezone.utc).isoformat()})
+        if not sid:
+            return
+        await asyncio.to_thread(finder.remember_manual, brand, model, year, [url])
+        await self.run.phase("LLM is reading the owner's manual")
+        await self.apply_facts({sid: dict(self.sources[sid], excerpt=text[:12000])}, fields)
 
     # ---- 4. web search -------------------------------------------------------------------
     def missing_fields(self):
@@ -605,6 +665,11 @@ class Collector:
         if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1:
             return 'Web search skipped: the call budget cannot cover reading its results.'
         urls = await web_search.find_pages(self.run.vehicle, self.market)
+        if web_search.grounding_enabled():
+            try:
+                urls = list(dict.fromkeys(urls + await asyncio.to_thread(web_search.grounded_pages, self.run.vehicle, self.market)))
+            except Exception as exc:  # e.g. AccessDenied where bedrock:InvokeTool is not granted: sitemap results still count
+                self.run.limit(f'Web grounding search failed ({exc}); used sitemap search only.')
         if not urls:
             return 'Web search found no review-site pages for this model.'
         await self.run.phase(f'opening {len(urls)} web search result(s)')
@@ -642,13 +707,13 @@ class Collector:
                 values[field] = previous.get(field)
                 provenance[field] = copy.deepcopy(previous['provenance'][field])
         rows = seat_rows(values.get('positions'))
-        has_official = (key in self.table_keys
-                        or any(item.get('official') for items in self.evidence.get(key, {}).values() for item in items)
-                        or any((self.previous_row(key).get('provenance') or {}).get(f, {}).get('status') == 'official' for f in FIELDS))
         # Absence only means something on a page that lists premium equipment for some trim (a price or grade
         # table that names no heated seats anywhere says nothing about them: toyota.jp Alphard, run 278).
+        # Earlier runs' official values count too: a rerun reads table cells only for fields still missing.
         lists_equipment = any(i['official'] and i['availability'] in ('standard', 'optional') and i['value'] != NA
-                              for ev in self.evidence.values() for f in NOT_LISTED_MEANS_NA for i in ev.get(f, []))
+                              for ev in self.evidence.values() for f in NOT_LISTED_MEANS_NA for i in ev.get(f, [])) or any(
+            ((old.get('provenance') or {}).get(f) or {}).get('status') == 'official' and old.get(f) not in (None, NA, ERR)
+            for old in self.previous.values() for f in NOT_LISTED_MEANS_NA)
         for field in FIELDS:
             if field in values:
                 continue
@@ -657,9 +722,9 @@ class Collector:
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'{parent} is NA'}
             elif rows and (field in THIRD_ROW and rows < 3 or field in SECOND_ROW and rows < 2):
                 values[field], provenance[field] = NA, {'status': 'not_applicable', 'na_reason': f'vehicle has {rows} seating row(s)'}
-            elif field in NOT_LISTED_MEANS_NA and (self.inventory_complete or len(self.configs) >= 3) and has_official \
+            elif field in NOT_LISTED_MEANS_NA and complete_table and (self.inventory_complete or len(self.configs) >= 3) \
                     and lists_equipment:
-                # The official spec page for this exact trim was captured and lists equipment it has; this is not on it.
+                # An official comparison table with this trim as a column lists equipment it has; this is not in it.
                 values[field], provenance[field] = NA, {'status': 'not_listed', 'source_url': self.table_url(key),
                                                         'na_reason': 'not listed on the official spec page'}
             else:
@@ -798,6 +863,14 @@ def combine(standard, optional):
     return ' / '.join(standard) if standard else option_text
 
 
+def foreign_manual(url, market):
+    """An owner's manual for another market (toyota.ca, kia.com/.../au/en/...): its seats and trims differ."""
+    from urllib.parse import urlparse
+    own = {market.lower(), *market_languages(market)}
+    return browsing.other_market(url, market) or any(
+        len(part) == 2 and part.isalpha() and part.lower() not in own for part in urlparse(url).path.split('/'))
+
+
 def keep_supported_values(row, old):
     """A failed or incomplete search never erases a value an earlier run documented."""
     for field in FIELDS:
@@ -840,6 +913,8 @@ async def collect(run_id, request, reuse_sources=None):
                 and not coverage['missing_configurations'] and not collector.missing_fields()):
             run.data['phase'] = 'finished'
             run.data['results'] = [collector.settle(key, False) for key in collector.configs]
+            from services.agent.verbatims import research
+            await research(run)
             await run.save('success')
             return
         processed = set(collector.sources)
@@ -900,6 +975,11 @@ async def collect(run_id, request, reuse_sources=None):
             raise RuntimeError('No trims could be identified on the captured official pages.')
         collector.update_coverage()
         await run.save()
+        try:
+            await collector.read_owners_manual()
+        except Exception as exc:  # a missing or unreadable manual loses only the seat mechanics
+            logger.warning("Run %s: owner's manual step failed (%s)", run.id, exc)
+            run.limit(f"Owner's manual could not be read: {exc}")
         note = ''
         if request.get('web_search', True) and collector.missing_fields():
             if needs_discovery and not new_sources:
@@ -916,6 +996,8 @@ async def collect(run_id, request, reuse_sources=None):
         if not coverage['inventory_complete'] or coverage['missing_configurations'] or any(coverage['missing_fields'].values()):
             run.limit('Coverage incomplete; see coverage for missing configurations and fields.')
         run.data['phase'] = 'finished'
+        from services.agent.verbatims import research
+        await research(run)
         await run.save('partial' if run.data['limitations'] else 'success')
         await asyncio.to_thread(collector.prune_history)
     except Exception as exc:

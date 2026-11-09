@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { Check, AlertTriangle, Info, MessageSquareQuote, Plus, X } from 'lucide-react'
 import SheetHeader from './SheetHeader'
+import { SCRAPE_FINISHED } from './components/chat/chatStore'
 
 export type Verbatim = {
   id: string
@@ -10,142 +11,14 @@ export type Verbatim = {
   trim?: string
   topic: 'cushion' | 'lumbar' | 'thermal' | 'second_row' | 'passenger' | 'durability'
   sentiment: 'positive' | 'negative' | 'neutral'
-  sourceType: 'forum' | 'edmunds' | 'video' | 'owner' | 'internal'
+  sourceType: 'forum' | 'edmunds' | 'video' | 'owner' | 'internal' | 'expert'
   sourceName: string
   sourceUrl?: string
   quote: string
   context: string
   date: string
+  manual?: boolean
 }
-
-const DEFAULT_VERBATIMS: Verbatim[] = [
-  {
-    id: 'v1',
-    make: 'Toyota',
-    model: 'RAV4',
-    year: '2025',
-    trim: 'XLE / Limited',
-    topic: 'passenger',
-    sentiment: 'negative',
-    sourceType: 'forum',
-    sourceName: 'Reddit r/rav4club',
-    quote: 'The passenger seat sitting so low without any height adjustment on lower and mid trims is my wife’s biggest complaint. On 4+ hour road trips, her legs fall asleep.',
-    context: 'Front passenger comfort on road trips',
-    date: '2025-01-14',
-  },
-  {
-    id: 'v2',
-    make: 'Toyota',
-    model: 'RAV4',
-    year: '2025',
-    trim: 'Limited',
-    topic: 'thermal',
-    sentiment: 'positive',
-    sourceType: 'edmunds',
-    sourceName: 'Edmunds Owner Reviews',
-    quote: 'The heated and ventilated front seats work remarkably fast. Even on 95°F summer days in Phoenix, the ventilation cools down the seat surface within 90 seconds.',
-    context: 'Thermal climate responsiveness',
-    date: '2025-02-02',
-  },
-  {
-    id: 'v3',
-    make: 'Toyota',
-    model: 'RAV4',
-    year: '2025',
-    trim: 'XSE Hybrid',
-    topic: 'cushion',
-    sentiment: 'negative',
-    sourceType: 'video',
-    sourceName: 'Car Confections Road Test',
-    quote: 'The bottom cushion padding on the RAV4 feels fairly firm and slab-like compared to the plush contouring in the CR-V. Thigh support could be improved for taller drivers.',
-    context: 'Long-term seat cushion ergonomics',
-    date: '2024-11-20',
-  },
-  {
-    id: 'v4',
-    make: 'Honda',
-    model: 'CR-V',
-    year: '2025',
-    trim: 'EX-L / Sport Touring',
-    topic: 'cushion',
-    sentiment: 'positive',
-    sourceType: 'owner',
-    sourceName: 'HondaTech Forums',
-    quote: 'The body-stabilizing seat design Honda introduced is a genuine game changer. I drove 650 miles from Columbus to Atlanta without the usual lower back stiffness.',
-    context: 'Body Stabilizing Seat architecture feedback',
-    date: '2025-01-28',
-  },
-  {
-    id: 'v5',
-    make: 'Honda',
-    model: 'CR-V',
-    year: '2025',
-    trim: 'Sport-L',
-    topic: 'second_row',
-    sentiment: 'positive',
-    sourceType: 'edmunds',
-    sourceName: 'Edmunds Expert Review',
-    quote: 'Second-row passenger comfort is class-leading. The 8-stage recline mechanism allows rear occupants to find a genuinely relaxing position on long journeys.',
-    context: 'Rear seat recline and passenger legroom',
-    date: '2024-12-10',
-  },
-  {
-    id: 'v6',
-    make: 'Honda',
-    model: 'CR-V',
-    year: '2025',
-    trim: 'Sport Hybrid',
-    topic: 'thermal',
-    sentiment: 'neutral',
-    sourceType: 'forum',
-    sourceName: 'CR-V Owners Club',
-    quote: 'Seat heaters are strong, but locking ventilated seats strictly to the top Sport Touring trim puts Honda at a competitive disadvantage against Hyundai and Kia.',
-    context: 'Feature availability across trim tiers',
-    date: '2025-02-18',
-  },
-  {
-    id: 'v7',
-    make: 'Subaru',
-    model: 'Forester',
-    year: '2025',
-    trim: 'Touring',
-    topic: 'lumbar',
-    sentiment: 'positive',
-    sourceType: 'edmunds',
-    sourceName: 'MotorTrend Long-Term Test',
-    quote: 'Subaru nailed the lumbar adjustment range on the new Forester. The seat rails are attached directly to the chassis, reducing body shake over rough gravel roads.',
-    context: 'Chassis-mounted seat structure rigidity',
-    date: '2025-01-05',
-  },
-  {
-    id: 'v8',
-    make: 'Mazda',
-    model: 'CX-50',
-    year: '2025',
-    trim: 'Turbo Premium Plus',
-    topic: 'cushion',
-    sentiment: 'negative',
-    sourceType: 'forum',
-    sourceName: 'CX50 Forums',
-    quote: 'The seat bolster wings look sporty and hold you well around corners, but the narrow center strip can pinch your thighs if you have a wider athletic build.',
-    context: 'Side bolster tightness and lateral support',
-    date: '2025-02-11',
-  },
-  {
-    id: 'v9',
-    make: 'Hyundai',
-    model: 'Tucson',
-    year: '2025',
-    trim: 'Limited',
-    topic: 'second_row',
-    sentiment: 'positive',
-    sourceType: 'video',
-    sourceName: 'TheStraightPipes Review',
-    quote: 'Rear seat space is huge and having heated outboard 2nd row seats as standard on Limited gives it near-luxury executive vibes at a mainstream price tag.',
-    context: '2nd row seat heating feature penetration',
-    date: '2025-01-30',
-  },
-]
 
 const TOPIC_LABELS: Record<Verbatim['topic'], string> = {
   cushion: 'Cushion Firmness & Thigh Support',
@@ -159,19 +32,66 @@ const TOPIC_LABELS: Record<Verbatim['topic'], string> = {
 export default function VerbatimsPage({
   initialTopic,
   initialSentiment,
+  initialMake,
+  initialModel,
+  initialYear,
 }: {
   initialTopic?: string
   initialSentiment?: string
+  initialMake?: string
+  initialModel?: string
+  initialYear?: string
 } = {}) {
   const [verbatims, setVerbatims] = useState<Verbatim[]>(() => {
     try {
       const stored = localStorage.getItem('fcri_user_verbatims')
-      if (stored) return [...DEFAULT_VERBATIMS, ...JSON.parse(stored)]
-    } catch { /* use defaults */ }
-    return DEFAULT_VERBATIMS
+      const entries = JSON.parse(stored ?? '[]')
+      if (Array.isArray(entries)) return entries.map(v => ({ ...v, manual: true }))
+    } catch { /* local entries are unavailable */ }
+    return []
   })
 
-  const [selectedMake, setSelectedMake] = useState('')
+  const [selectedMake, setSelectedMake] = useState(initialMake ?? '')
+  const [selectedModel, setSelectedModel] = useState(initialModel ?? '')
+  const [selectedYear, setSelectedYear] = useState(initialYear ?? '')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => { setSelectedMake(initialMake ?? '') }, [initialMake])
+  useEffect(() => { setSelectedModel(initialModel ?? '') }, [initialModel])
+  useEffect(() => { setSelectedYear(initialYear ?? '') }, [initialYear])
+  useEffect(() => {
+    const reload = () => setRefresh(n => n + 1)
+    window.addEventListener(SCRAPE_FINISHED, reload)
+    return () => window.removeEventListener(SCRAPE_FINISHED, reload)
+  }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    ;(async () => {
+      setLoading(true)
+      setError('')
+      try {
+        const collected: Verbatim[] = []
+        for (;;) {
+          const response = await fetch(`/api/verbatims?offset=${collected.length}&limit=500&market=US`, { signal: controller.signal })
+          if (!response.ok) throw new Error('Could not load saved feedback. Check the connection and verbatim database setup.')
+          const { rows } = await response.json()
+          if (!Array.isArray(rows)) throw new Error('Invalid feedback response')
+          collected.push(...rows.map(r => ({ id: r.id, make: r.maker, model: r.model, year: r.my,
+            trim: r.trim, topic: r.topic, sentiment: r.sentiment, sourceType: r.source_category,
+            sourceName: r.source_name, sourceUrl: r.source_url, quote: r.quote,
+            context: r.identity_excerpt, date: r.publication_date ?? '', manual: false })))
+          if (rows.length < 500) break
+        }
+        if (!controller.signal.aborted) setVerbatims(previous => [...collected, ...previous.filter(v => v.manual)])
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err))
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    })()
+    return () => controller.abort()
+  }, [refresh])
   const [selectedTopic, setSelectedTopic] = useState(initialTopic ?? '')
   const [selectedSentiment, setSelectedSentiment] = useState(initialSentiment ?? '')
 
@@ -200,10 +120,14 @@ export default function VerbatimsPage({
   })
 
   const makes = useMemo(() => [...new Set(verbatims.map(v => v.make))].sort(), [verbatims])
+  const models = useMemo(() => [...new Set(verbatims.filter(v => !selectedMake || v.make.toUpperCase() === selectedMake.toUpperCase()).map(v => v.model))].sort(), [verbatims, selectedMake])
+  const years = useMemo(() => [...new Set(verbatims.map(v => v.year).filter((y): y is string => !!y))].sort().reverse(), [verbatims])
 
   const filtered = useMemo(() => {
     return verbatims.filter(v => {
-      if (selectedMake && v.make !== selectedMake) return false
+      if (selectedMake && v.make.toUpperCase() !== selectedMake.toUpperCase()) return false
+      if (selectedModel && v.model.toUpperCase() !== selectedModel.toUpperCase()) return false
+      if (selectedYear && v.year !== selectedYear) return false
       if (selectedTopic && v.topic !== selectedTopic) return false
       if (selectedSentiment && v.sentiment !== selectedSentiment) return false
       if (searchTerm) {
@@ -213,13 +137,14 @@ export default function VerbatimsPage({
       }
       return true
     })
-  }, [verbatims, selectedMake, selectedTopic, selectedSentiment, searchTerm])
+  }, [verbatims, selectedMake, selectedModel, selectedYear, selectedTopic, selectedSentiment, searchTerm])
 
   const stats = useMemo(() => {
-    const total = filtered.length
-    const pos = filtered.filter(v => v.sentiment === 'positive').length
-    const neg = filtered.filter(v => v.sentiment === 'negative').length
-    const neu = filtered.filter(v => v.sentiment === 'neutral').length
+    const saved = filtered.filter(v => !v.manual)
+    const total = saved.length
+    const pos = saved.filter(v => v.sentiment === 'positive').length
+    const neg = saved.filter(v => v.sentiment === 'negative').length
+    const neu = saved.filter(v => v.sentiment === 'neutral').length
     return { total, pos, neg, neu, posPct: total ? Math.round((pos / total) * 100) : 0 }
   }, [filtered])
 
@@ -228,6 +153,7 @@ export default function VerbatimsPage({
     if (!draft.quote?.trim() || !draft.make?.trim() || !draft.model?.trim()) return
     const newEntry: Verbatim = {
       id: `custom_${Date.now()}`,
+      manual: true,
       make: draft.make!,
       model: draft.model!,
       year: draft.year || '2025',
@@ -258,7 +184,7 @@ export default function VerbatimsPage({
       <SheetHeader
         leading={{ icon: <MessageSquareQuote className="h-4 w-4" aria-hidden="true" />, label: 'Voice of Customer', tone: 'brand' }}
         title="Voice of Customer"
-        subtitle={`${stats.total} verbatims · owner feedback and press reviews on seat comfort`}
+        subtitle={`${stats.total} collected verbatims · owner feedback and press reviews on seat comfort`}
         actions={<button type="button" className="sheet-action is-primary" onClick={() => setShowAddModal(true)}>
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Add Verbatim Quote</span>
@@ -288,25 +214,42 @@ export default function VerbatimsPage({
 
         {/* Filter Bar */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-3">
+            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
               <span>Make:</span>
               <select
                 value={selectedMake}
                 onChange={e => setSelectedMake(e.target.value)}
-                className="border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
+                className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
               >
                 <option value="">All Makes</option>
+                {selectedMake && !makes.includes(selectedMake) && <option value={selectedMake}>{selectedMake}</option>}
                 {makes.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
             </label>
 
-            <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
+              <span>Model:</span>
+              <select aria-label="Model" value={selectedModel} onChange={e => setSelectedModel(e.target.value)} className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50">
+                <option value="">All Models</option>
+                {selectedModel && !models.includes(selectedModel) && <option value={selectedModel}>{selectedModel}</option>}
+                {models.map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
+              <span>Year:</span>
+              <select aria-label="Year" value={selectedYear} onChange={e => setSelectedYear(e.target.value)} className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50">
+                <option value="">All Years</option>
+                {selectedYear && !years.includes(selectedYear) && <option value={selectedYear}>{selectedYear}</option>}
+                {years.map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
               <span>Topic:</span>
               <select
                 value={selectedTopic}
                 onChange={e => setSelectedTopic(e.target.value)}
-                className="border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
+                className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
               >
                 <option value="">All Topics</option>
                 {Object.entries(TOPIC_LABELS).map(([k, label]) => (
@@ -315,12 +258,12 @@ export default function VerbatimsPage({
               </select>
             </label>
 
-            <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
               <span>Sentiment:</span>
               <select
                 value={selectedSentiment}
                 onChange={e => setSelectedSentiment(e.target.value)}
-                className="border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
+                className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
               >
                 <option value="">All Sentiments</option>
                 <option value="positive">Positive</option>
@@ -330,17 +273,18 @@ export default function VerbatimsPage({
             </label>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex min-w-0 items-center gap-2 w-full sm:w-auto">
             <input
-              type="text"
+                type="text"
+                aria-label="Search feedback"
               placeholder="Search quotes, trims, topics…"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="w-full sm:w-64 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full min-w-0 sm:w-64 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            {(selectedMake || selectedTopic || selectedSentiment || searchTerm) && (
+            {(selectedMake || selectedModel || selectedYear || selectedTopic || selectedSentiment || searchTerm) && (
               <button
-                onClick={() => { setSelectedMake(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
+                onClick={() => { setSelectedMake(''); setSelectedModel(''); setSelectedYear(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
                 className="text-xs text-slate-500 hover:text-slate-800 underline whitespace-nowrap cursor-pointer"
               >
                 Reset
@@ -349,6 +293,9 @@ export default function VerbatimsPage({
           </div>
         </div>
 
+        {loading && <p role="status" className="text-sm text-slate-600 mb-4">Loading saved feedback…</p>}
+        {error && <div role="alert" className="text-sm text-rose-700 mb-4">{error} <button type="button" className="underline" onClick={() => setRefresh(n => n + 1)}>Retry</button></div>}
+        <p className="text-xs text-slate-500 mb-4">Counts include collected sources only. Manually added quotes remain in this browser and are unverified.</p>
         {/* Verbatim Cards Grid */}
         <div className="grid gap-4 md:grid-cols-2">
           {filtered.map(v => (
@@ -400,18 +347,23 @@ export default function VerbatimsPage({
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span className="font-medium text-slate-600">{v.sourceName}</span>
-                <span>{v.date}</span>
+                <div>
+                  {v.sourceUrl && /^https?:\/\//i.test(v.sourceUrl)
+                    ? <a className="font-medium text-blue-700 underline" href={v.sourceUrl} target="_blank" rel="noopener noreferrer">{v.sourceName}</a>
+                    : <span className="font-medium text-slate-600">{v.sourceName}</span>}
+                  <span className="block mt-1">{v.manual ? 'Manual · unverified' : v.sourceType === 'owner' ? 'Owner feedback' : 'Expert review'}</span>
+                </div>
+                <span>{v.date || 'Publication date unknown'}</span>
               </div>
             </div>
           ))}
         </div>
 
-        {filtered.length === 0 && (
+        {!loading && !error && filtered.length === 0 && (
           <div className="bg-white rounded-xl p-12 text-center border border-slate-200 mt-4">
             <p className="text-slate-500 text-sm">No verbatim feedback matches your filter criteria.</p>
             <button
-              onClick={() => { setSelectedMake(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
+              onClick={() => { setSelectedMake(''); setSelectedModel(''); setSelectedYear(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
               className="mt-3 text-xs text-blue-600 hover:underline font-medium cursor-pointer"
             >
               Clear filters

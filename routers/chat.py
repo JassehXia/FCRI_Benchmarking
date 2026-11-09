@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from db import supabase
 from services.interpretation.locales import market_of_url
+from services.interpretation.seat_fields import ERR, FIELDS
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ class WorkspaceContext(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(..., max_length=4000)
     session_id: str = Field(..., description="Unique persistent session ID")
     workspace_context: Optional[WorkspaceContext] = None
     recent_history: Optional[List[Dict[str, str]]] = Field(
@@ -83,6 +84,17 @@ def resolve_vehicle_url(brand: str, model: str) -> str:
     return f"https://www.{brand.strip().lower()}.com/{model_slug}"
 
 
+def spaced(text: str) -> str:
+    return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split()) + " "
+
+
+def model_named(text: str, pairs: List[Dict[str, Any]]):
+    """(maker, model) of the longest model name in the text ("Grand Highlander" over "Highlander"; "cx-90" is CX-90),
+    or None."""
+    found = [(p["maker"], p["model"]) for p in pairs if p.get("model") and spaced(p["model"]) in spaced(text)]
+    return max(found, key=lambda mm: len(mm[1]), default=None)
+
+
 def fetch_fcri_data(
     query_text: str,
     context: Optional[WorkspaceContext],
@@ -90,6 +102,14 @@ def fetch_fcri_data(
 ) -> List[Dict[str, Any]]:
     """Query fcri_features exclusively. Never read 2025_data."""
     try:
+        # A model named in this message, else in the last few turns ("and its trims?"), narrows to that vehicle.
+        pairs = supabase.table("fcri_features").select("maker,model").execute().data or []
+        for text in [query_text] + [m.get("content", "") for m in reversed((history or [])[-4:])]:
+            named = model_named(text, pairs)
+            if named:
+                maker, model = named
+                return (supabase.table("fcri_features").select("*").ilike("maker", maker)
+                        .ilike("model", model).limit(60).execute().data or [])
         words = re.findall(r"[A-Za-z0-9]+", query_text)
         maker_candidates = [
             b for b in BRAND_DOMAINS.keys() if any(w.upper() == b for w in words)
@@ -232,6 +252,20 @@ If no highlights or actions are relevant, provide an empty array `[]` or null.
 """
 
 
+PAYLOAD_MARKER = "```json_payload"
+
+
+def visible_length(text):
+    """How much of the reply so far the user may see: the prose before the hidden payload block, holding back a
+    trailing piece that may be the start of the marker (it can arrive split across stream chunks)."""
+    if PAYLOAD_MARKER in text:
+        return text.index(PAYLOAD_MARKER)
+    for k in range(len(PAYLOAD_MARKER) - 1, 0, -1):
+        if text.endswith(PAYLOAD_MARKER[:k]):
+            return len(text) - k
+    return len(text)
+
+
 def converse_turns(turns):
     """Bedrock Converse needs alternating turns that start with the user: repeats are merged, a leading
     assistant turn and empty turns are dropped."""
@@ -247,7 +281,7 @@ def converse_turns(turns):
 
 
 @router.post("")
-async def chat_stream(request: ChatRequest):
+def chat_stream(request: ChatRequest):
     """SSE streaming endpoint for FCRI Copilot."""
     from services.llm.client import EXTRACTION_MODEL, bedrock
 
@@ -264,29 +298,15 @@ async def chat_stream(request: ChatRequest):
     if request.recent_history and len(request.recent_history) > 0:
         for m in request.recent_history[-8:]:
             role = "user" if m.get("role") == "user" else "assistant"
-            history.append({"role": role, "content": m.get("content", "")})
+            history.append({"role": role, "content": str(m.get("content", ""))[:4000]})
     else:
         history = load_session_history(request.session_id, limit=8)
 
     # 2. First-Check Policy: Query `fcri_features` (incorporating recent context)
     fcri_rows = fetch_fcri_data(request.message, request.workspace_context, history=history)
-    compact_rows = []
-    for r in fcri_rows[:25]:
-        compact_rows.append({
-            "maker": r.get("maker"),
-            "model": r.get("model"),
-            "my": r.get("my"),
-            "trim": r.get("trim"),
-            "pt": r.get("pt"),
-            "msrp": r.get("msrp"),
-            "dr_recline": r.get("dr_recline"),
-            "dr_lumbar": r.get("dr_lumbar"),
-            "dr_memory": r.get("dr_memory"),
-            "fr_heat": r.get("fr_heat"),
-            "fr_avs": r.get("fr_avs"),
-            "mid_arrangement": r.get("mid_arrangement"),
-            "mid_recline": r.get("mid_recline"),
-        })
+    # Every recorded seat field, not a fixed few: empty and ERR cells are left out to save tokens.
+    compact_rows = [{k: r[k] for k in ("maker", "model", "my", "trim", "pt", *FIELDS) if r.get(k) not in (None, "", ERR)}
+                    for r in fcri_rows[:25]]
 
     # 3. Context Construction
     context_str = json.dumps({
@@ -298,7 +318,9 @@ async def chat_stream(request: ChatRequest):
     system = [{"text": SYSTEM_PROMPT}, {"text": f"ACTIVE WORKSPACE AND DATABASE CONTEXT:\n{context_str}"}]
     messages = converse_turns(history + [{"role": "user", "content": request.message}])
 
-    async def event_generator():
+    # Plain functions: FastAPI and StreamingResponse run them in worker threads, so the blocking Bedrock stream
+    # and Supabase calls never hold up the event loop.
+    def event_generator():
         stream = None
         model = os.getenv("LLM_CHAT_MODEL") or os.getenv("LLM_EXTRACTION_MODEL") or EXTRACTION_MODEL
 
@@ -315,31 +337,22 @@ async def chat_stream(request: ChatRequest):
             return
 
         full_content = ""
-        in_payload_block = False
-        payload_buffer = ""
+        sent = 0
 
         try:
             for event in stream:
                 delta = event.get("contentBlockDelta", {}).get("delta", {}).get("text", "")
                 if not delta:
                     continue
-
                 full_content += delta
-
-                # Detect transition to payload block
-                if "```json_payload" in full_content and not in_payload_block:
-                    in_payload_block = True
-                    # Split out any text that came before the marker
-                    before, _, after = full_content.partition("```json_payload")
-                    payload_buffer = after
-                    continue
-
-                if in_payload_block:
-                    payload_buffer += delta
-                    continue
-
-                # Stream standard text delta to frontend
-                yield f"event: delta\ndata: {json.dumps({'text': delta})}\n\n"
+                show = visible_length(full_content)
+                if show > sent:
+                    yield f"event: delta\ndata: {json.dumps({'text': full_content[sent:show]})}\n\n"
+                    sent = show
+            in_payload_block = PAYLOAD_MARKER in full_content
+            payload_buffer = full_content.partition(PAYLOAD_MARKER)[2]
+            if not in_payload_block and len(full_content) > sent:  # a held-back "`" that was not the marker after all
+                yield f"event: delta\ndata: {json.dumps({'text': full_content[sent:]})}\n\n"
 
             # Parse payload block if present
             clean_prose = full_content.split("```json_payload")[0].strip()

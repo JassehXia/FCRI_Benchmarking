@@ -40,11 +40,38 @@ class NotListedTests(unittest.TestCase):
         self.assertEqual(row['fr_heat'], ERR)
         self.assertEqual(row['mid_ottoman'], ERR)
 
+    def test_official_text_alone_proves_no_absence(self):
+        # Explorer run 287: a sentence about the Platinum's heated seats said nothing about its memory seat.
+        c = collector()
+        c.inventory_complete = True
+        key = c.add_config('Platinum', 'AWD', 'ICE')
+        heated_seats_on(c, key)  # official evidence, but from text: the trim is not a column of an official table
+        row = c.settle(key, False)
+        self.assertEqual(row['fr_heat'], 'O')
+        self.assertEqual(row['dr_memory'], ERR)
+
+    def test_a_rerun_infers_from_a_table_documented_earlier(self):
+        # A rerun reads table cells only for missing fields: the premium equipment documented by the earlier run
+        # still shows the table lists such equipment.
+        c = collector()
+        c.inventory_complete = True
+        key = c.add_config('LE', 'FWD', 'ICE')
+        c.table_keys.add(key)
+        c.previous[('XLE FWD', 'ICE')] = {'fr_heat': 'O', 'provenance': {'fr_heat': {'status': 'official', 'quote': 'Heated'}}}
+        self.assertEqual(c.settle(key, False)['dr_massage'], NA)
+
+    def test_an_inferred_na_is_not_inherited(self):
+        c = collector()
+        key = c.add_config('Platinum', 'AWD', 'ICE')
+        c.previous[(c.configs[key]['trim'], 'ICE')] = {
+            'dr_memory': NA, 'provenance': {'dr_memory': {'status': 'not_listed'}}}
+        self.assertEqual(c.settle(key, False)['dr_memory'], ERR)
+
     def test_not_listed_counts_as_settled_but_yields_to_real_evidence(self):
         old = {'dr_massage': NA, 'provenance': {'dr_massage': {'status': 'not_listed'}}}
         self.assertTrue(supported(old, 'dr_massage'))
         self.assertFalse(outranks(old, 'dr_massage', {'status': 'third_party'}))
-        self.assertTrue(outranks(old, 'dr_massage', {'status': 'not_found'}))
+        self.assertFalse(outranks(old, 'dr_massage', {'status': 'not_found'}))  # re-inferred each run, never inherited
 
     def test_inferred_na_never_overwrites_a_documented_value(self):
         row = {f: ERR for f in FIELDS} | {'dr_massage': NA, 'provenance': {'dr_massage': {'status': 'not_listed'}},

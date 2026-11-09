@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import VerbatimOptions from './VerbatimOptions'
 import {
   Bot,
   User,
@@ -53,6 +54,12 @@ export default function ChatMessageItem({
   onStartScrape: (msgId: string, confirmData: ScrapeConfirmData) => void
   onCancelScrape: (msgId: string) => void
 }) {
+  const [collectVerbatims, setCollectVerbatims] = useState(msg.scrapeConfirm?.collect_verbatims !== false)
+  const [verbatimUrls, setVerbatimUrls] = useState(msg.scrapeConfirm?.verbatim_urls?.join('\n') ?? '')
+  useEffect(() => {
+    setCollectVerbatims(msg.scrapeConfirm?.collect_verbatims !== false)
+    setVerbatimUrls(msg.scrapeConfirm?.verbatim_urls?.join('\n') ?? '')
+  }, [msg.scrapeConfirm])
   return (
     <div className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
       {/* Sender Header */}
@@ -150,9 +157,12 @@ export default function ChatMessageItem({
                 <li>Tell Adam the correction to get a new confirmation.</li>
               </ul>
             )}
+            <VerbatimOptions enabled={collectVerbatims} urls={verbatimUrls}
+              onChange={(enabled, urls) => { setCollectVerbatims(enabled); setVerbatimUrls(urls) }} />
             <div className="flex items-center gap-2 pt-1">
               <button
-                onClick={() => onStartScrape(msg.id, msg.scrapeConfirm!)}
+                onClick={() => onStartScrape(msg.id, { ...msg.scrapeConfirm!, collect_verbatims: collectVerbatims,
+                  verbatim_urls: verbatimUrls.split('\n').map(u => u.trim()).filter(Boolean) })}
                 disabled={problems.length > 0}
                 className="px-3 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer transition-colors shadow-xs flex items-center gap-1.5"
               >
@@ -195,11 +205,28 @@ export default function ChatMessageItem({
                     : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                {msg.scrapeJob.status}
+                Specs: {msg.scrapeJob.status}
               </span>
             </div>
 
             <p className="text-[11px] text-slate-300">{msg.scrapeJob.phase}</p>
+
+            {msg.scrapeJob.error && <p className="text-[11px] text-rose-300">{msg.scrapeJob.error}</p>}
+            {msg.scrapeJob.verbatims && (() => {
+              const feedback = msg.scrapeJob.verbatims
+              const warning = feedback.status === 'error' || feedback.status === 'empty'
+              return <div className={`rounded-lg border p-2 text-[11px] ${warning ? 'border-amber-800 text-amber-200' : 'border-slate-700 text-slate-300'}`}>
+                <p className="font-semibold">Seating feedback: {feedback.status === 'success'
+                  ? `${feedback.accepted} quote(s) saved` : feedback.status === 'empty' ? 'No verified quotes saved'
+                  : feedback.status === 'error' ? 'Collection failed' : feedback.status === 'processing' ? 'Collecting…' : 'Skipped'}</p>
+                {feedback.reason && <p className="mt-1">{feedback.reason}</p>}
+                {(feedback.rejected > 0 || feedback.duplicates > 0) && <p className="mt-1">{feedback.rejected} rejected · {feedback.duplicates} duplicates</p>}
+                {!!feedback.notes?.length && <details className="mt-1">
+                  <summary className="cursor-pointer">Collection details</summary>
+                  <ul className="mt-1 list-disc pl-4">{feedback.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+                </details>}
+              </div>
+            })()}
 
             {msg.scrapeJob.complete && (
               <div className="pt-2 flex flex-col gap-1.5 border-t border-slate-800/80">
@@ -214,6 +241,12 @@ export default function ChatMessageItem({
                   <Table2 className="w-3.5 h-3.5" />
                   <span>View in Database</span>
                 </button>
+                {msg.scrapeJob.verbatims && <button
+                  onClick={() => onOpenWindow('verbatims', false, { maker: msg.scrapeConfirm?.brand,
+                    model: msg.scrapeConfirm?.model, year: String(msg.scrapeConfirm?.year ?? '') })}
+                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded-lg flex items-center gap-1.5 cursor-pointer">
+                  <MessageSquareQuote className="w-3.5 h-3.5" />View seating feedback
+                </button>}
               </div>
             )}
           </div>

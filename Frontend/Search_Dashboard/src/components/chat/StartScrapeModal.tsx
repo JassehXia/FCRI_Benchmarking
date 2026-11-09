@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Globe, X } from 'lucide-react'
 import { MARKETS, MAX_YEAR, MIN_YEAR, SCRAPE_LIMITS, scrapeProblems } from './scrapeRules'
+import VerbatimOptions from './VerbatimOptions'
 
 /** What the Start Scrape form collects; ChatbotSidebar turns it into a /api/agent/collect request. */
 export type ScrapeForm = {
@@ -13,9 +14,11 @@ export type ScrapeForm = {
   callBudget: number
   webSearch: boolean
   fillMissingOnly: boolean
+  collectVerbatims?: boolean
+  verbatimUrls?: string
 }
 
-const EMPTY: ScrapeForm = { brand: '', model: '', year: 2026, market: '', segment: '', callBudget: SCRAPE_LIMITS.max_model_calls, webSearch: true, fillMissingOnly: true }
+const EMPTY: ScrapeForm = { brand: '', model: '', year: 2026, market: '', segment: '', callBudget: SCRAPE_LIMITS.max_model_calls, webSearch: true, fillMissingOnly: true, collectVerbatims: true, verbatimUrls: '' }
 
 const inputClass = 'w-full bg-slate-900 border border-slate-800 text-white rounded-lg p-2 text-xs focus:border-blue-500 focus:outline-none'
 const labelClass = 'block text-[11px] font-semibold text-slate-300 mb-1'
@@ -151,6 +154,8 @@ export default function StartScrapeModal({
 
           {error && <p role="alert" className="text-rose-300 bg-rose-950/60 border border-rose-800 rounded-lg px-3 py-2">{error}</p>}
 
+          <VerbatimOptions enabled={form.collectVerbatims !== false} urls={form.verbatimUrls ?? ''}
+            onChange={(enabled, urls) => setForm(f => ({ ...f, collectVerbatims: enabled, verbatimUrls: urls }))} />
           <div className="flex justify-end gap-2 pt-3.5 border-t border-slate-800">
             <button type="button" onClick={onClose} disabled={submitting} className="px-3.5 py-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-900 cursor-pointer transition-colors disabled:opacity-40">
               Cancel

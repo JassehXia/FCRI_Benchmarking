@@ -67,7 +67,7 @@ def match(excel_rows, scraped_rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--class', dest='segment', required=True)
+    parser.add_argument('--class', dest='segment', help='vehicle class, e.g. MPV (default: every class)')
     parser.add_argument('--year', required=True)
     args = parser.parse_args()
 
@@ -75,7 +75,7 @@ def main():
         found = defaultdict(list)
         for r in read_table(table):
             # The Excel covers the US market only.
-            wanted = r.get('market', 'US') == 'US' if table == 'fcri_features' else r.get('class') == args.segment
+            wanted = r.get('market', 'US') == 'US' if table == 'fcri_features' else (not args.segment or r.get('class') == args.segment)
             if str(r.get('my')) == args.year and wanted:
                 found[(str(r['maker']).upper(), str(r['model']).upper())].append(r)
         return found
@@ -85,12 +85,12 @@ def main():
         return next((i for i in issues if all(str(r.get(k, '')).upper() == str(i[k]).upper() for k in ('maker', 'model', 'my', 'pt'))), None)
     excluded = [r for v in excel.values() for r in v if known_issue(r)]
     excel = {k: [r for r in v if not known_issue(r)] for k, v in excel.items()}
-    scraped = {k: v for k, v in scraped.items() if k in excel or any(r.get('class') == args.segment for r in v)}
+    scraped = {k: v for k, v in scraped.items() if k in excel or (args.segment and any(r.get('class') == args.segment for r in v))}
 
     totals = defaultdict(int)
     per_field = defaultdict(lambda: defaultdict(int))
     disagreements = []
-    print(f'{args.segment} MY{args.year}: Excel vs scraped\n')
+    print(f'{args.segment or "All classes"} MY{args.year}: Excel vs scraped\n')
     for vehicle in sorted(set(excel) | set(scraped)):
         pairs, missing, extra = match(excel.get(vehicle, []), scraped.get(vehicle, []))
         print(f"{' '.join(vehicle):28} Excel {len(excel.get(vehicle, [])):2} trims, scraped {len(scraped.get(vehicle, [])):2}, "
@@ -142,7 +142,7 @@ def main():
     for field, s in worst:
         if s['found'] - s['category']:
             print(f"  {field:26} {s['found'] - s['category']:3} of {s['found']} differ   (found {s['found']}/{s['excel']})")
-    out = ROOT / 'output' / f'compare_{args.segment}_{args.year}.csv'
+    out = ROOT / 'output' / f'compare_{args.segment or "all"}_{args.year}.csv'
     out.parent.mkdir(exist_ok=True)
     with out.open('w', newline='') as handle:
         writer = csv.DictWriter(handle, fieldnames=['vehicle', 'excel_trim', 'scraped_trim', 'field', 'excel', 'scraped',

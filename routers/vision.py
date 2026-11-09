@@ -1,3 +1,4 @@
+import asyncio
 import io
 import uuid
 from typing import Optional
@@ -44,7 +45,7 @@ async def detect_bounding_boxes(
     pil_img = _load_image_from_bytes(image_bytes)
     w, h = pil_img.size
 
-    boxes = detect_interior_components(pil_img, conf_threshold=conf_threshold)
+    boxes = await asyncio.to_thread(detect_interior_components, pil_img, conf_threshold=conf_threshold)
 
     box_items = [
         BoundingBoxItem(
@@ -77,7 +78,7 @@ async def detect_and_crop(
     image_bytes = await file.read()
     pil_img = _load_image_from_bytes(image_bytes)
 
-    boxes = detect_interior_components(pil_img)
+    boxes = await asyncio.to_thread(detect_interior_components, pil_img)
     if not boxes:
         raise HTTPException(
             status_code=404,
@@ -91,13 +92,13 @@ async def detect_and_crop(
     # Upload raw image to Supabase
     file_id = uuid.uuid4().hex[:8]
     raw_dest = f"{storage_folder}/raw_{file_id}.jpg"
-    raw_url = upload_image(image_bytes, raw_dest, bucket_name="vehicle-media")
+    raw_url = await asyncio.to_thread(upload_image, image_bytes, raw_dest, bucket_name="vehicle-media")
 
     # Upload crop to Supabase
     crop_buf = io.BytesIO()
     cropped_img.save(crop_buf, format="JPEG", quality=95)
     crop_dest = f"{storage_folder}/crop_{file_id}.jpg"
-    crop_url = upload_image(crop_buf.getvalue(), crop_dest, bucket_name="vehicle-media")
+    crop_url = await asyncio.to_thread(upload_image, crop_buf.getvalue(), crop_dest, bucket_name="vehicle-media")
 
     return CropAndUploadResponse(
         raw_image_url=raw_url,
@@ -126,7 +127,7 @@ async def inspect_feature_visually(
     image_bytes = await file.read()
     pil_img = _load_image_from_bytes(image_bytes)
 
-    boxes = detect_interior_components(pil_img)
+    boxes = await asyncio.to_thread(detect_interior_components, pil_img)
     if not boxes:
         raise HTTPException(
             status_code=404,
@@ -141,14 +142,14 @@ async def inspect_feature_visually(
     crop_dest = f"inspections/crop_{file_id}.jpg"
     crop_buf = io.BytesIO()
     cropped_img.save(crop_buf, format="JPEG", quality=95)
-    crop_url = upload_image(crop_buf.getvalue(), crop_dest, bucket_name="vehicle-media")
+    crop_url = await asyncio.to_thread(upload_image, crop_buf.getvalue(), crop_dest, bucket_name="vehicle-media")
 
     # Upload raw image
     raw_dest = f"inspections/raw_{file_id}.jpg"
-    raw_url = upload_image(image_bytes, raw_dest, bucket_name="vehicle-media")
+    raw_url = await asyncio.to_thread(upload_image, image_bytes, raw_dest, bucket_name="vehicle-media")
 
     # Stage 2: Multimodal inspection on the crop
-    inspection = inspect_crop_with_gemini(cropped_img, feature_key=feature_key)
+    inspection = await asyncio.to_thread(inspect_crop_with_gemini, cropped_img, feature_key=feature_key)
 
     return VisualInspectionResponse(
         feature_key=feature_key,

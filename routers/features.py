@@ -11,7 +11,7 @@ from typing import Dict, List, Tuple
 from postgrest.exceptions import APIError
 
 from fastapi import APIRouter, HTTPException, Query
-from db import supabase
+from db import execute_retry, supabase
 
 router = APIRouter(prefix="/api/features", tags=["features"])
 logger = logging.getLogger(__name__)
@@ -36,8 +36,8 @@ def invalidate_features_cache():
 def read_page(table_name, start):
     for attempt in range(3):
         try:
-            return (supabase.table(table_name).select("*")
-                    .order("id").range(start, start + PAGE - 1).execute()).data
+            return execute_retry(supabase.table(table_name).select("*")
+                    .order("id").range(start, start + PAGE - 1)).data
         except APIError as exc:
             if (exc.code != "PGRST303" or "JWT issued at future" not in exc.message
                     or attempt == 2):
@@ -178,7 +178,9 @@ def update_row(row_id: str, body: RowChanges):
 @router.post("", status_code=201)
 def create_row(body: NewRow):
     sample = supabase.table(NEW_ROW_TABLE).select("*").limit(1).execute().data
-    columns = set(sample[0]) - PROTECTED if sample else set(body.row)
+    if not sample:  # the columns are read from an existing row; without one any column name would pass
+        raise HTTPException(status_code=503, detail=f"{NEW_ROW_TABLE} has no rows to take its columns from.")
+    columns = set(sample[0]) - PROTECTED
     unknown = [c for c in body.row if c not in columns]
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown columns: {', '.join(unknown)}")

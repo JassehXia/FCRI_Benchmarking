@@ -90,6 +90,7 @@ def build_request(vehicle, year, args, reuse_run_id=None, gap_fill=False):
         site_url=vehicle['url'], years=[year],
         official_domains=list(dict.fromkeys(['.'.join(host.split('.')[-2:]), *vehicle.get('official_domains', [])])),
         web_search=gap_fill,
+        collect_verbatims=False, verbatim_urls=getattr(args, 'verbatim_url', []),
         max_model_calls=args.gap_fill_calls if gap_fill else args.max_model_calls,
         retry_discovery=args.retry_discovery, keep_history=args.keep_history,
         reconnaissance=not getattr(args, 'no_recon', False)).model_dump()
@@ -156,6 +157,40 @@ async def gap_fill(vehicle, result, args):
     return result
 
 
+async def collect_feedback(result, args):
+    """One attempt after both spec passes, using only the final pass's unspent calls and time."""
+    from services.agent.seat_pipeline import Run
+    from services.agent.verbatims import research
+    from services.llm.tracker import TokenUsageTracker, set_tracker, _current_tracker
+    run_id = result.get('gap_fill_run_id', result['run_id'])
+    status = collection_status(run_id)
+    request = dict(status['request'], collect_verbatims=not getattr(args, 'no_verbatims', False),
+                   web_search=not args.no_web_search, reuse_run_id=None)
+    tracker = TokenUsageTracker(request['max_model_calls'])
+    usage = status.get('token_usage') or {}
+    for field in ('model_calls', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'by_model'):
+        if field in usage:
+            setattr(tracker, field, usage[field])
+    tracker.total_cost_usd = usage.get('estimated_cost_usd', 0)
+    before = tracker.summary()
+    run = Run(run_id, request, tracker)
+    run.data = {k: v for k, v in status.items() if k not in ('run_id', 'status')}
+    run.deadline -= status.get('elapsed_seconds', 0)
+    token = set_tracker(tracker)
+    try:
+        await research(run)
+        # Keep the original elapsed time as well as this final research pass.
+        run.started -= status.get('elapsed_seconds', 0)
+        await run.save(status['status'])
+    finally:
+        _current_tracker.reset(token)
+    result['verbatims'] = run.data['verbatims']
+    for field in ('calls', 'prompt_tokens', 'completion_tokens'):
+        tracked = 'model_calls' if field == 'calls' else field
+        result[field] = result.get(field, 0) + getattr(tracker, tracked) - before[tracked]
+    return result
+
+
 def print_plan(vehicles, args):
     year = f'MY{args.year} only' if args.year else 'years from vehicles.json'
     passes = 'official site only' if args.no_web_search else f'official site, then gap fill (<={args.gap_fill_calls} calls)'
@@ -197,6 +232,8 @@ async def main_async(args):
         if not args.no_web_search and not result['blocked'] and result['trims'] and result['missing_fields']:
             print(f"Pass 1 left {result['missing_fields']} missing field(s); gap fill with web search.")
             result = await gap_fill(vehicle, result, args)
+        if not result['blocked']:
+            result = await collect_feedback(result, args)
         result.pop('sources', None)
         spent += result['calls']
         results.append(result)
@@ -228,6 +265,8 @@ def main():
     parser.add_argument('--browser-step-limit', type=int, default=6)
     parser.add_argument('--pause', type=int, default=10, help='Seconds between vehicles')
     parser.add_argument('--no-web-search', action='store_true', help='Skip pass 2 (gap fill)')
+    parser.add_argument('--no-verbatims', action='store_true', help='Skip seating feedback research after the spec passes')
+    parser.add_argument('--verbatim-url', action='append', default=[], help='Public review/forum URL (repeatable, at most 6)')
     parser.add_argument('--no-recon', action='store_true', help='Skip Phase 0 multi-pillar source reconnaissance')
     parser.add_argument('--retry-discovery', action='store_true', help='Browse again even where the last attempt found no new trims')
     parser.add_argument('--keep-history', action='store_true', help='Keep older staging rows instead of replacing them')

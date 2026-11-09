@@ -47,11 +47,12 @@ def supported(row, field):
 
 
 def outranks(previous, field, proof):
-    """An earlier supported value stands, unless it came from a third party and official evidence now exists,
-    or it was only inferred from absence (not_listed) and any source now documents the field."""
+    """An earlier supported value stands, unless it came from a third party and official evidence now exists.
+    An NA inferred from absence (not_listed) never stands on its own: each run infers it again from its own tables,
+    so a wrong inference (a trim merely mentioned in official text, run 287) does not outlive its cause."""
     earlier = ((previous.get('provenance') or {}).get(field) or {}).get('status')
     new = (proof or {}).get('status')
-    if earlier == 'not_listed' and new in ('official', 'third_party'):
+    if earlier == 'not_listed':
         return False
     return supported(previous, field) and not (earlier == 'third_party' and new == 'official')
 
@@ -71,7 +72,7 @@ def fill_gaps(row, other):
     """Copies values `row` lacks from `other` (the same trim saved earlier, e.g. before its powertrain was known).
     An official value in `other` also replaces a third-party one in `row`."""
     for field, proof in (other.get('provenance') or {}).items():
-        if supported(other, field) and not outranks(row, field, proof):
+        if supported(other, field) and proof.get('status') != 'not_listed' and not outranks(row, field, proof):
             row[field] = other.get(field)
             row.setdefault('provenance', {})[field] = copy.deepcopy(proof)
             quote = (other.get('verbatim_citations') or {}).get(field)

@@ -66,6 +66,10 @@ class SelectorBrowserTests(unittest.IsolatedAsyncioTestCase):
                 await page.set_content('''<main><a onclick="document.getElementById('h').hidden=false">EXPAND ALL</a>
                 <table id="h" hidden><tr><td>Heated Front Seats</td><td><i class="mi-circle-check"></i></td><td><i class="mi-dash"></i></td></tr></table></main>''')
                 self.assertEqual((await capture(page))['grids'][0]['rows'][0]['cells'], ['standard', 'not available'])
+                # ford.com: an empty main landmark; the page text lives outside it.
+                body = 'The 2026 Explorer Active has heated front seats and a power driver seat. ' * 5
+                await page.set_content(f'<main hidden></main><section><p>{body}</p></section>')
+                self.assertIn('heated front seats', (await capture(page))['text'])
             finally:
                 await browser.close()
 

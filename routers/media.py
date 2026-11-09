@@ -83,6 +83,8 @@ async def picture_gallery():
 @router.post("/find")
 async def find_media(body: FindRequest):
     check_field(body.field)
+    from services.validation.validator import resolves_public
+    body.source_urls = [u for u in body.source_urls if await asyncio.to_thread(resolves_public, u)]
     try:
         record = await finder.find(body.maker, body.model, body.my, body.field, body.value, body.trim, body.source_urls,
                                    body.retry, body.pt)

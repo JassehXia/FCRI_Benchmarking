@@ -8,7 +8,8 @@ from services.agent.seat_pipeline import Collector, Run, combine, keep_supported
 
 REQUEST = {'brand': 'Toyota', 'model': 'Camry', 'market': 'US', 'site_url': 'https://www.toyota.com/camry/features/',
            'official_domains': ['toyota.com'], 'years': [2026], 'max_configurations': 20, 'max_steps': 30,
-           'total_timeout': 600, 'web_search': True, 'use_saved_route': True, 'reuse_run_id': None}
+           'total_timeout': 600, 'web_search': True, 'use_saved_route': True, 'reuse_run_id': None,
+           'collect_verbatims': False}
 
 # Rows as the capture script returns them from toyota.com (LE FWD, SE FWD columns).
 GRID = {'section': '', 'header': [], 'columns': 2, 'context': '2026 CAMRY\nLE\nFront-Wheel Drive\nSE\nFront-Wheel Drive\n', 'rows': [
@@ -141,6 +142,16 @@ class TableTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('pt', missing)
         self.assertIn('dr_massage', missing)
         self.assertNotIn('dr_wt', missing)
+
+
+class JunkTrimTests(unittest.TestCase):
+    def test_page_titles_and_the_model_name_are_not_trims(self):
+        c = collector()  # 2026 Toyota Camry
+        for name in ('Pricing, Photos, Specs More', '2027 SUV', 'Camry', 'Toyota Camry', ''):
+            self.assertIsNone(c.add_config(name, '', 'UNKNOWN'), name)
+        self.assertIsNotNone(c.add_config('XLE', 'AWD', 'ICE'))
+        self.assertIsNotNone(c.add_config('XSE', 'FWD', 'ICE'))
+        self.assertIsNotNone(c.add_config('A-Spec Advance', '', 'ICE'))  # a real Acura trim, not page text
 
 
 class MergeTests(unittest.TestCase):

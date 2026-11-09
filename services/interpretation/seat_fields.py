@@ -22,6 +22,9 @@ NUMERIC = {'msrp', 'dr_wt', 'as_wt', 'mid_row_wt', 'rr_row_wt', 'total_weight'}
 # Individual seat/row weights are practically never published; searching for them only burns time.
 NOT_RESEARCHED = {'dr_wt', 'as_wt', 'mid_row_wt', 'rr_row_wt'}
 OTHER = {'dr_other', 'as_other', 'mid_other', 'rr_other'}
+# Filled only when a car has one (an optional seat, an unusual feature); blank is normal, so not a coverage gap.
+# Honda's own spreadsheet fills them for only 16-37% of trims.
+ONLY_WHEN_PRESENT = OTHER | {'optional_positions', 'mid_option_arrangement'}
 # Equipment a manufacturer's full feature comparison lists whenever the car has it.
 # Absent from that list means the car does not have it (NA). Every other field needs a source, else ERR.
 EQUIPMENT = {

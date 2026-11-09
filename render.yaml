@@ -31,3 +31,9 @@ services:
         value: us.amazon.nova-pro-v1:0
       - key: LLM_EXTRACTION_MODEL
         value: deepseek.v3.2
+      - key: VERBATIM_SEARCH_PROVIDER
+        value: public
+      - key: WEB_GROUNDING
+        value: "0"
+      - key: LLM_SEARCH_MODEL
+        value: us.amazon.nova-2-lite-v1:0

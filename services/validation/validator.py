@@ -1,6 +1,7 @@
 """Deterministic URL and quote checks used before any LLM answer is accepted."""
 import ipaddress
 import re
+import socket
 from functools import lru_cache
 from urllib.parse import urlparse
 
@@ -19,6 +20,19 @@ def public_url(url):
         return ipaddress.ip_address(host).is_global
     except ValueError:
         return True
+
+
+def resolves_public(url):
+    """public_url, and the host resolves only to public addresses: for addresses a user supplies, which the server's
+    browser then opens (a name like 127.0.0.1.nip.io passes public_url but points inside).
+    shortcut: a public page that redirects to an internal address is still followed; block in the browser if needed."""
+    if not public_url(url):
+        return False
+    try:
+        infos = socket.getaddrinfo(urlparse(url).hostname, None)
+    except (socket.gaierror, UnicodeError):
+        return False
+    return all(ipaddress.ip_address(info[4][0].split('%')[0]).is_global for info in infos)
 
 
 def official(url, domains):

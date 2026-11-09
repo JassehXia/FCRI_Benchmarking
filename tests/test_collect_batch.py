@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from scripts import collect_batch
+from types import SimpleNamespace
 
 
 def page(url, title):
@@ -53,3 +54,37 @@ class VehicleFileTests(unittest.TestCase):
         self.assertEqual(saved[0]['url'], 'https://www.mazdausa.com/vehicles/cx-90')
         self.assertEqual(saved[0]['url_source'], 'search')
         self.assertIsNone(saved[1]['url'])
+
+
+class FeedbackSequenceTests(unittest.IsolatedAsyncioTestCase):
+    def args(self):
+        return SimpleNamespace(gap_fill_calls=12, max_model_calls=26, retry_discovery=False, keep_history=False,
+                               no_verbatims=False, no_web_search=False, verbatim_url=['https://example.com/review'])
+
+    def test_spec_passes_defer_feedback_and_keep_supplied_urls(self):
+        vehicle = {'brand': 'HONDA', 'model': 'ODYSSEY', 'class': 'MPV', 'url': 'https://automobiles.honda.com/odyssey'}
+        for gap in (False, True):
+            request = collect_batch.build_request(vehicle, 2026, self.args(), reuse_run_id=4 if gap else None, gap_fill=gap)
+            self.assertFalse(request['collect_verbatims'])
+            self.assertEqual(request['verbatim_urls'], ['https://example.com/review'])
+
+    async def test_final_research_uses_only_final_pass_leftovers(self):
+        request = {'brand': 'HONDA', 'model': 'ODYSSEY', 'market': 'US', 'years': [2026],
+                   'max_model_calls': 12, 'total_timeout': 1200, 'reuse_run_id': 3}
+        status = {'run_id': 4, 'status': 'partial', 'request': request, 'sources': {},
+                  'elapsed_seconds': 400, 'token_usage': {'model_calls': 11, 'prompt_tokens': 100, 'completion_tokens': 20}}
+        result = {'run_id': 3, 'gap_fill_run_id': 4, 'calls': 30, 'prompt_tokens': 200, 'completion_tokens': 40}
+        async def research(run):
+            self.assertTrue(run.request['collect_verbatims'])
+            self.assertIsNone(run.request['reuse_run_id'])
+            self.assertEqual(run.tracker.max_calls - run.tracker.model_calls, 1)
+            self.assertLessEqual(run.left(), 800)
+            run.tracker.reserve_call()
+            run.data['verbatims'] = {'status': 'empty'}
+        with patch.object(collect_batch, 'collection_status', return_value=status) as lookup, \
+             patch('services.agent.verbatims.research', research), \
+             patch('services.agent.seat_pipeline.Run.save', AsyncMock()) as save:
+            result = await collect_batch.collect_feedback(result, self.args())
+        lookup.assert_called_once_with(4)
+        save.assert_awaited_once_with('partial')
+        self.assertEqual(result['calls'], 31)

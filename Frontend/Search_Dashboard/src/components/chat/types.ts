@@ -17,6 +17,8 @@ export type ScrapeConfirmData = {
   /** Market code (US, JP, ...); the backend sets it from the site's country domain. */
   market?: string
   call_budget?: number
+  collect_verbatims?: boolean
+  verbatim_urls?: string[]
   message?: string
 }
 
@@ -27,6 +29,14 @@ export type ScrapeJobState = {
   steps?: number
   complete?: boolean
   error?: string
+  verbatims?: {
+    status: 'skipped' | 'processing' | 'success' | 'empty' | 'error'
+    accepted: number
+    rejected: number
+    duplicates: number
+    reason?: string
+    notes?: string[]
+  }
 }
 
 export type ChatMessage = {

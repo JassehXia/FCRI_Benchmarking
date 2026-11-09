@@ -110,17 +110,17 @@ function poll(runId: number) {
   polling.add(runId)
   const interval = setInterval(async () => {
     try {
-      const res = await fetch(`/api/agent/collections/${runId}`)
+      const res = await fetch(`/api/agent/collections/${runId}?summary=1`)
       if (!res.ok) return
       const data = await res.json()
       const status = data.status || 'processing'
       const complete = DONE.includes(status)
       setJob(runId, {
-        status, steps: data.steps || 0, complete, error: data.error,
+        status, steps: data.steps || 0, complete, error: data.error, verbatims: data.verbatims,
         ...estimateProgress(jobs[runId]?.progress ?? 0, data, complete),
         ...(complete ? { endedAt: Date.now() } : {}),
         phase: complete
-          ? status === 'success' ? 'Scrape complete! Trim data written to fcri_features.' : `Finished with status: ${status}`
+          ? status === 'success' ? 'Specification collection complete. See seating feedback results below.' : `Specifications finished with status: ${status}`
           : data.phase || 'Navigating official portal...',
       })
       if (complete) {

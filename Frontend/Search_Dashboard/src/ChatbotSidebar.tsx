@@ -15,7 +15,7 @@ import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
 import { SCRAPE_LIMITS, scrapeProblems } from './components/chat/scrapeRules'
-import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs, vehicleOf } from './components/chat/chatStore'
+import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs } from './components/chat/chatStore'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
 
@@ -430,6 +430,8 @@ export default function ChatbotSidebar({
         market: confirmData.market,
         site_url: confirmData.url,
         years: [confirmData.year],
+        collect_verbatims: confirmData.collect_verbatims !== false,
+        verbatim_urls: confirmData.verbatim_urls ?? [],
         allow_paid_calls: true,
         ...SCRAPE_LIMITS,
       })
@@ -450,7 +452,7 @@ export default function ChatbotSidebar({
         )
       )
 
-      trackScrape(run_id, msgId, vehicleOf(confirmData))
+      trackScrape(run_id, msgId, { brand: confirmData.brand, model: confirmData.model, year: confirmData.year })
     } catch (err: unknown) {
       const errStr = err instanceof Error ? err.message : String(err)
       setMessages(prev =>
@@ -495,6 +497,8 @@ export default function ChatbotSidebar({
       max_model_calls: form.callBudget,
       web_search: form.webSearch,
       fill_missing_only: form.fillMissingOnly,
+      collect_verbatims: form.collectVerbatims !== false,
+      verbatim_urls: (form.verbatimUrls ?? '').split('\n').map(u => u.trim()).filter(Boolean),
     })
 
     const msgId = `s_${Date.now()}`

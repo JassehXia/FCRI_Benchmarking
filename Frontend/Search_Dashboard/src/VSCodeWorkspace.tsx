@@ -576,9 +576,12 @@ export default function VSCodeWorkspace() {
       case 'verbatims':
         return (
           <VerbatimsPage
-            key={compKey}
+            key={`${tab.key}_v${tab.version}`}
             initialTopic={cfg.topic ?? 'cushion'}
             initialSentiment={cfg.sentiment ?? 'negative'}
+            initialMake={cfg.maker ?? globalMaker}
+            initialModel={cfg.model}
+            initialYear={cfg.year ?? globalYear}
           />
         )
       case 'pictures':

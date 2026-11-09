@@ -16,6 +16,8 @@ class CollectionRequest(BaseModel):
     max_steps: int = Field(6, ge=4, le=80, description='Browser agent step budget for finding the official pages')
     total_timeout: int = Field(1200, ge=120, le=1200, description='Seconds for the whole run')
     web_search: bool = Field(True, description='Search the web for fields the official pages do not answer')
+    collect_verbatims: bool = Field(True, description='After specs, collect US English seating feedback using at most three leftover model calls')
+    verbatim_urls: list[str] = Field(default_factory=list, max_length=6, description='Optional public review/forum URLs')
     use_saved_route: bool = Field(True, description='Re-open pages an earlier run found instead of navigating again')
     fill_missing_only: bool = Field(True, description='Reuse matching saved captures and preserve supported existing fields')
     allow_paid_calls: bool = Field(True, description='False audits stored results and cached extractions without model or browser calls')
@@ -32,6 +34,14 @@ class CollectionRequest(BaseModel):
     def uppercase(cls, value):
         # One spelling per vehicle, so "Camry" and "CAMRY" share saved history and feature rows.
         return value.strip().upper()
+
+    @field_validator('verbatim_urls')
+    @classmethod
+    def public_verbatim_urls(cls, values):
+        from services.validation.validator import public_url
+        if any(len(url) > 2048 or not public_url(url) for url in values):
+            raise ValueError('verbatim_urls must contain public HTTP(S) URLs without credentials')
+        return list(dict.fromkeys(values))
 
     @field_validator('market')
     @classmethod

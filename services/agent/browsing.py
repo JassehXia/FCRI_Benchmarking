@@ -166,7 +166,7 @@ async def open_pages(urls, pages, kind='official', require_tables=True, tries=No
     return kept
 
 
-async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None, on_step=None):
+async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None, on_step=None, verbatim_collector=None):
     """Run one browser-use agent that captures pages via capture_page. Returns (summary, finished_successfully)."""
     from browser_use import Agent, Tools
     from browser_use.agent.views import ActionResult, MessageCompactionSettings
@@ -181,6 +181,18 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
     # Native dropdown actions fail on styled selects (a DIV over a hidden SELECT); interact_selector handles both kinds.
     tools = Tools(exclude_actions=['write_file', 'replace_file', 'read_file', 'extract', 'read_long_content',
                                    'select_dropdown', 'dropdown_options'])
+
+    if verbatim_collector is not None:
+        # Research uses only pre-fetched, public pages; it cannot navigate outside that bounded evidence set.
+        for name in list(tools.registry.registry.actions):
+            if name != 'done':
+                del tools.registry.registry.actions[name]
+        from services.agent.verbatims import Quote
+
+        @tools.action('Record exact seating feedback from the supplied captured sources. Returns accepted, duplicate and rejected counts.')
+        async def collect_verbatims(quotes: list[Quote]) -> ActionResult:
+            result = await verbatim_collector.collect(quotes)
+            return ActionResult(extracted_content=json.dumps(result))
 
     async def capture_current():
         page = await session.get_current_page()
@@ -272,6 +284,10 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
         pages.remember_options(result.get('options') or [])
         return ActionResult(extracted_content=selector_reply(label, result), include_extracted_content_only_once=True)
 
+    if verbatim_collector is not None:
+        for name in ('capture_page', 'record_inventory', 'inspect_selectors', 'interact_selector'):
+            tools.registry.registry.actions.pop(name, None)
+
     # What the agent saw at each step, for debugging (output/ is not committed).
     screens = Path(__file__).resolve().parents[2] / 'output' / 'agent_screens' / f'{time.strftime("%Y%m%d-%H%M%S")}-{kind}'
     logger.info('Browser agent screenshots: %s', screens)
@@ -305,7 +321,7 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
                   # often clearer in the picture than in the element list. 'low' keeps the image small.
                   llm=browser_llm(), browser_session=session, tools=tools, use_vision=True, vision_detail_level='low',
                   use_judge=False,
-                  extend_system_message=AGENT_RULES,
+                  extend_system_message=AGENT_RULES if verbatim_collector is None else 'Use collect_verbatims only for supported quotes from the supplied sources. Then call done.',
                   max_actions_per_step=3, max_failures=3, llm_timeout=120, step_timeout=150,
                   max_history_items=6, max_clickable_elements_length=15000,
                   message_compaction=MessageCompactionSettings(

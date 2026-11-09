@@ -3,11 +3,14 @@ import unittest
 from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from postgrest.exceptions import APIError
-from routers.features import list_features
+from routers.features import invalidate_features_cache, list_features
 
 
 @patch.dict(os.environ, {'FEATURES_TABLES': '2025_data'})
 class FeatureRetryTests(unittest.TestCase):
+    def setUp(self):
+        invalidate_features_cache()  # the 45 s read cache would otherwise serve another test's rows
+
     @patch('routers.features.time.sleep')
     @patch('routers.features.supabase')
     def test_transient_timestamp_retries_read(self, db, sleep):
@@ -38,6 +41,9 @@ class FeatureRetryTests(unittest.TestCase):
 
 
 class CombinedTablesTests(unittest.TestCase):
+    def setUp(self):
+        invalidate_features_cache()
+
     @patch.dict(os.environ, {'FEATURES_TABLES': '2025_data,fcri_features'})
     @patch('routers.features.supabase')
     def test_tables_are_tagged_and_paged_together(self, db):
