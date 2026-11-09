@@ -1417,7 +1417,6 @@ input, select, textarea {
 .trends-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 420px) minmax(0, 1fr); align-items: start; gap: 16px; padding: 18px 22px 8px; }
 @media (max-width: 900px) { .trends-head { grid-template-columns: 1fr; } }
 .trends-title { color: #0f172a; font: 700 22px/1.2 var(--font-sans); }
-.trends-graph-title { margin-top: 4px; color: #c0392b; font: 600 12px var(--font-sans); }
 .trends-body { display: flex; min-height: 0; flex: 1; flex-direction: column; padding: 4px 22px 18px; }
 .trends-chart { min-height: 280px; flex: 1; }
 .trends-split { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; }
@@ -1539,3 +1538,90 @@ input, select, textarea {
 @keyframes scrape-shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 .scrape-notice{animation:scrape-notice-in .22s ease-out backwards}
 @keyframes scrape-notice-in{from{opacity:0;transform:translateY(6px)}}
+/* A tab that took the Home tab's place keeps its size: only its name and icon change */
+.tab-strip-tabs > .workspace-tab.is-replacing { animation: none; }
+.tab-strip-tabs.is-instant > .workspace-tab { transition: background-color .15s ease, color .15s ease; }
+
+/* Print Report (printReport.ts): only the page being printed, broken up by section, no app chrome */
+@media print {
+  /* Standard paper (the printer's default size, portrait) */
+  @page { margin: 10mm; }
+  html.is-printing-report, html.is-printing-report body, html.is-printing-report #root {
+    height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important;
+  }
+  html.is-printing-report * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Everything that neither holds the report nor is part of it: title bar, tabs, side panels, status bar, Adam */
+  html.is-printing-report body :not(:has(.print-root)):not(.print-root):not(.print-root *) { display: none !important; }
+  /* The containers around the report stop being fixed-height scroll boxes, so it flows onto as many pages as it needs */
+  html.is-printing-report body :has(.print-root) {
+    display: block !important; position: static !important; width: auto !important; height: auto !important;
+    min-height: 0 !important; max-height: none !important; overflow: visible !important; flex: none !important;
+    margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important;
+    background: transparent !important; transform: none !important;
+  }
+  .print-root { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
+  /* The page's heading bar (title, view switch, Print / Save buttons) and other on-screen-only controls */
+  .print-root .sheet-header, .print-root [data-print-hide] { display: none !important; }
+  .print-root .print-sections { padding: 0 !important; }
+  /* Each section stays whole on a page; one taller than a page starts on a new one and continues from there */
+  .print-root .print-sections > * { break-inside: avoid; }
+  .print-root tr { break-inside: avoid; }
+  .print-root thead { display: table-header-group; }
+  /* Portrait paper is narrower than the screen: side-by-side layouts stay side by side instead of stacking */
+  .print-root .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .print-root .lg\:flex-row { flex-direction: row !important; }
+  /* Rows that scroll sideways on screen (the category buttons) wrap instead of being cut off */
+  .print-root .overflow-x-auto { overflow: visible !important; flex-wrap: wrap; }
+  /* Report heading: the Honda wordmark over a red line, as in the app's title bar */
+  .print-root .print-brand { display: block !important; padding: 0 0 8px; margin: 0 0 14px; border-bottom: 2px solid #c0392b; }
+  .print-root .print-brand .honda-wordmark { display: inline-block !important; color: #c0392b; font-size: 20px; }
+  .print-root .print-brand img { display: block !important; height: 18px; width: auto; }
+  .print-root .shadow-xs, .print-root .shadow-sm { box-shadow: none !important; }
+}
+/* The tab row (behind the tabs only): a very light gray in the light theme */
+:root[data-theme="light"] .tab-row { background-color: #f8f9fb; }
+/* Split screen: the focused pane's tab row (behind the tabs only, not the work area) is tinted with the accent,
+   along with its accent line. Only ever on a split screen, since only then is a pane marked focused. */
+.theme-focused-pane > :first-child { background-color: color-mix(in srgb, #3b82f6 10%, var(--color-slate-950)); }
+:root[data-theme="light"] .theme-focused-pane > :first-child { background-color: #f1e4e2; }
+/* Database rows must all be one height: the table draws only the rows in view and places them by that height.
+   With "normal" line spacing, text in a fallback font (Japanese trim names) made its row taller (34px vs 31px),
+   the measured row height flipped back and forth while scrolling, and the app crashed to a blank screen.
+   A fixed line height keeps every row the same whatever font a cell needs. */
+.database-table tbody td, .database-table tbody th { line-height: 14px; }
+/* Reset filters: just the circular arrow, a square button the height of the filters */
+.database-filter-reset.is-icon { width: 26px; padding: 0; justify-content: center; }
+/* With Segment and Powertrain added, a little less space between filters keeps the whole row on one line */
+.database-filter-row { column-gap: 4px; }
+.multi-filter-button { padding: 0 7px; }
+.database-filter-heading { margin-right: 2px; }
+/* Custom range boxes at the bottom of the MSRP and Year dropdowns */
+.multi-filter-range { padding: 8px 10px; border-top: 1px solid #e2e8f0; }
+.multi-filter-range-title { display: block; margin-bottom: 6px; color: #64748b; font: 600 10px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+.multi-filter-range-row { display: flex; align-items: center; gap: 6px; color: #94a3b8; }
+.multi-filter-range-row input { width: 0; flex: 1; height: 26px; padding: 0 7px; border: 1px solid #cbd5e1; border-radius: 6px; color: #0f172a; font: 12px var(--font-sans); outline: 0; }
+.multi-filter-range-row input:focus { border-color: #2563eb; }
+.multi-filter-range-row button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; font: 600 11px var(--font-sans); cursor: pointer; }
+.multi-filter-range-row button:hover { background: #1d4ed8; }
+.multi-filter-range-problem { margin: 6px 0 0; color: #be123c; font: 11px var(--font-sans); }
+/* Executive Overview: every section's title is the same size, weight and color, in the same spot in its card
+   (24px in from the left, 20px down from the top), whichever section draws it */
+.insights-section-title { margin: 0; color: #1d211e; font: 600 1.125rem/1.75rem var(--font-sans); }
+.trends-head { padding: 1.25rem 1.5rem .75rem; }
+.insights-section-card { padding: 1.25rem 1.5rem 1.5rem; }
+/* ...and every section's subheading (the line under its title) is the same font, size and color, the same gap below */
+.insights-section-subtitle { margin: .25rem 0 0; color: #5b625c; font: 400 .875rem/1.25rem var(--font-sans); }
+/* Trim walk: the "Trim" header is the button that reorders the trims (MSRP / Year / A–Z) */
+.walk-sort-button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; margin-left: -7px; border-radius: 6px; color: #5b625c; font: 500 12px var(--font-sans); cursor: pointer; }
+.walk-sort-button:hover, .walk-sort-button[aria-expanded="true"] { background: #f1f3f0; color: #1d211e; }
+.walk-sort-current { color: #8b918b; font-weight: 400; }
+.walk-sort-menu { position: absolute; top: calc(100% + 4px); left: -7px; z-index: 30; display: flex; flex-direction: column; min-width: 120px; padding: 4px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; box-shadow: 0 10px 25px -8px rgba(15, 23, 42, .25); }
+.walk-sort-menu button { padding: 6px 10px; border-radius: 5px; text-align: left; color: #1d211e; font: 12px var(--font-sans); cursor: pointer; }
+.walk-sort-menu button:hover { background: #f1f5f9; }
+.walk-sort-menu button.is-current { color: #c0392b; font-weight: 600; }
+/* Trim walk: fixed, even columns (long trim names and seat materials wrap onto a second line), and a scroll area that
+   doesn't bounce at its edges or pass the swipe on to the page: on a Mac trackpad that bounce moved the pinned column */
+.walk-scroll { overscroll-behavior-x: none; }
+.walk-table { table-layout: fixed; }
+.walk-trim-head, .walk-wrap { white-space: normal; overflow-wrap: break-word; }
+.walk-trim-head { line-height: 1.25; }

@@ -1,6 +1,7 @@
 import {
-  BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell
+  BarChart, Bar, LineChart, Line, PieChart, Pie, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell
 } from 'recharts'
+import { CHART_PALETTE, pieSliceColors } from './pieColors'
 
 export type ChartKind = 'bar' | 'line' | 'pie'
 export type ChartPoint = {
@@ -8,7 +9,7 @@ export type ChartPoint = {
   [metric: string]: any
 }
 
-const colors = ['#bd382a', '#3f6f91', '#b07e27', '#805c79', '#59834d', '#7f2436', '#2b7873', '#a25537']
+const colors = CHART_PALETTE
 
 function trendValues(data: ChartPoint[], metric: string) {
   const points = data.map((point, index) => ({ x: index, y: Number(point[metric]) })).filter(item => Number.isFinite(item.y))
@@ -48,6 +49,25 @@ export default function ChartView({ kind, data, metrics, colors: metricColors, c
       return [`${value.toLocaleString()} lbs`, yAxisLabel]
     }
     return [value.toLocaleString(), yAxisLabel]
+  }
+
+  // Pie: one slice per category for the one chosen data point (a slice of 0 or no value is left out). With no axes,
+  // each slice is labeled with its name and share when there are few enough to read; the tooltip always has them.
+  if (kind === 'pie') {
+    const metric = metrics[0]
+    const pieData = data.map(point => ({ name: String(point.category), value: Number(point[metric] ?? 0) })).filter(point => Number.isFinite(point.value) && point.value > 0)
+    const labeled = pieData.length <= 12
+    const sliceColors = pieSliceColors(pieData.map(point => point.name), categoryColors)
+    return <ResponsiveContainer width="100%" height="100%">
+      <PieChart margin={{ top: 24, right: 24, bottom: 24, left: 24 }}>
+        <Tooltip formatter={(value: any, name: any) => [formatValue(value)[0], name]} />
+        <Pie data={pieData} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="72%" paddingAngle={2} isAnimationActive={false}
+          label={labeled ? ({ name, percent }: { name?: string, percent?: number }) => `${name} ${(percent ?? 0) < 0.005 ? '<1' : Math.round((percent ?? 0) * 100)}%` : false}
+          labelLine={labeled} style={{ fontSize: 11 }}>
+          {pieData.map((point, index) => <Cell key={point.name} fill={sliceColors[index]} stroke="#fff" strokeWidth={1.5} />)}
+        </Pie>
+      </PieChart>
+    </ResponsiveContainer>
   }
 
   const Chart = kind === 'line' ? LineChart : BarChart

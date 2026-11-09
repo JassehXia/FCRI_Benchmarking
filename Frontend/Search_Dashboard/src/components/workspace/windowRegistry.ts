@@ -1,4 +1,4 @@
-import { BarChart3, Binary, Columns2, Database, DollarSign, Image, LineChart, MessageSquareQuote, Rows2, Trophy } from 'lucide-react'
+import { BarChart3, Binary, Columns2, Database, Image, LineChart, MessageSquareQuote, Rows2, Trophy } from 'lucide-react'
 import type { TabItem, WindowId } from '../../types/workspace'
 
 export const ALL_WINDOWS: TabItem[] = [
@@ -19,15 +19,6 @@ export const ALL_WINDOWS: TabItem[] = [
     description: 'CR-V Sport Touring vs RAV4 Limited head-to-head scorecard',
     badge: 'CR-V vs RAV4',
     presetConfig: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' },
-  },
-  {
-    id: 'pricetier',
-    title: 'Feature Entry Prices',
-    Icon: DollarSign,
-    shortcut: 'Ctrl+3',
-    description: 'Cheapest trim with each seat feature: standard, power, or option',
-    badge: 'All Segments',
-    presetConfig: { maker: '' },
   },
   {
     id: 'raw',
@@ -83,15 +74,6 @@ export const PRESET_LAUNCH_CARDS: PresetLaunchCard[] = [
     tagColor: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
     Icon: Trophy,
     preset: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' },
-  },
-  {
-    id: 'pricetier',
-    title: 'Feature Entry Prices',
-    subtitle: 'The cheapest trim that has each seat feature standard, as power, or as an option.',
-    badge: 'Pricing Intelligence',
-    tagColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
-    Icon: DollarSign,
-    preset: { maker: '' },
   },
   {
     id: 'verbatims',

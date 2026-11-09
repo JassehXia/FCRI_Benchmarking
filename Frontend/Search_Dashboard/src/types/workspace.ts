@@ -3,7 +3,6 @@ import type { ComponentType } from 'react'
 export type WindowId =
   | 'insights'
   | 'winloss'
-  | 'pricetier'
   | 'raw'
   | 'builder'
   | 'graphdashboard'

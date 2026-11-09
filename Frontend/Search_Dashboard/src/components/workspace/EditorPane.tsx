@@ -8,7 +8,7 @@ type HomeCard = { id: WindowId; title: string; label: string; Icon: ComponentTyp
 /** The home page: six large buttons in three groups. */
 const HOME_GROUPS: { title: string; cards: HomeCard[] }[] = [
   { title: 'Analysis', cards: [
-    { id: 'insights', title: 'Insights', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
+    { id: 'insights', title: 'Executive Overview', label: 'Macro View', Icon: BarChart3, tone: 'home-card-insights', config: { maker: '', year: '2025' } },
     { id: 'winloss', title: 'Wins and Losses', label: 'Comparisons', Icon: Trophy, tone: 'home-card-wins', config: { targetModelPattern: 'cr-v', compModelPattern: 'rav4' } },
   ] },
   { title: 'Data', cards: [
@@ -26,6 +26,8 @@ export interface PaneTab {
   key: string
   title: string
   Icon?: ComponentType<{ className?: string }>
+  /** Took another tab's place: shown at full size at once instead of growing in. */
+  replaced?: boolean
 }
 
 interface EditorPaneProps {
@@ -119,6 +121,14 @@ export default function EditorPane({
       el.style.transition = ''
       el.style.transform = ''
     })
+    // While a tab is dragged, the gap shows where it will land: remember the tab as being there (not at its
+    // folded old spot), so on drop it is already in place and does not slide across from where it started
+    const gap = tabEls.current.get('drag-gap')
+    // Its resting place (offsetLeft), not where it is drawn: the gap itself may be mid-glide
+    const gapParent = gap?.offsetParent as HTMLElement | null
+    if (gap && gapParent && sourceIndex !== null && tabs[sourceIndex]) {
+      next.set(tabs[sourceIndex].key, gapParent.getBoundingClientRect().left + gap.offsetLeft - (gap.parentElement?.scrollLeft ?? 0))
+    }
     lastLeft.current = next
   })
 
@@ -137,6 +147,17 @@ export default function EditorPane({
   // together from there and titles end in "…". Capped so one very long name doesn't make every tab huge.
   // Measured across every pane, so split panes share one tab size; measured again once the app font has loaded.
   const [tabBasis, setTabBasis] = useState<number>()
+  // Home turning into the picked window: tabs take their new size in the same frame as the new name, no glide
+  const seenReplaced = useRef(new Set<string>())
+  const [instant, setInstant] = useState(false)
+  useLayoutEffect(() => {
+    const fresh = tabs.filter(tab => tab.replaced && !seenReplaced.current.has(tab.key))
+    if (!fresh.length) return
+    fresh.forEach(tab => seenReplaced.current.add(tab.key))
+    setInstant(true)
+    const timer = setTimeout(() => setInstant(false), 350)
+    return () => clearTimeout(timer)
+  }, [tabs])
   const [, setFontsLoaded] = useState(false)
   // Re-measure once a tab finishes growing in or resizing (until then its width is not final)
   const [, setSettled] = useState(0)
@@ -149,10 +170,18 @@ export default function EditorPane({
     document.querySelectorAll<HTMLElement>('.tab-strip-tabs > .workspace-tab').forEach(el => {
       const label = el.querySelector<HTMLElement>('.tab-title')
       if (!label || !el.offsetWidth) return
-      // The text's own width (the label box stretches with the tab, so measuring the box would keep growing)
+      // What the tab needs, added up from its parts: padding, borders, icon, close button, the gaps between them,
+      // and the text's own width. Nothing here depends on the tab's current width, so a tab measured while
+      // squeezed (growing in, or just after the others closed) still gets its full size.
       const range = document.createRange()
       range.selectNodeContents(label)
-      widest = Math.max(widest, el.offsetWidth - label.clientWidth + range.getBoundingClientRect().width)
+      const style = getComputedStyle(el)
+      const parts = [...el.children].filter(child => getComputedStyle(child).position !== 'absolute')
+      // getBoundingClientRect, not offsetWidth: the icon is an SVG, which has no offsetWidth
+      const others = parts.filter(child => child !== label).reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+      const gaps = Math.max(0, parts.length - 1) * (parseFloat(style.columnGap) || 0)
+      const frame = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + (parseFloat(style[key as 'paddingLeft']) || 0), 0)
+      widest = Math.max(widest, frame + others + gaps + range.getBoundingClientRect().width)
     })
     // No wider than the most crowded pane can fit, so tabs are the same size in every pane
     let fits = Infinity
@@ -200,7 +229,7 @@ export default function EditorPane({
           strip with a divider line between panes. Hidden on the chat landing (its own screen, not a tab)
           and on an unsplit screen with no tabs. */}
       {!renderLanding && <div
-        className="h-9 bg-slate-950 flex items-stretch justify-between border-b border-slate-800 shrink-0 select-none"
+        className="tab-row h-9 bg-slate-950 flex items-stretch justify-between border-b border-slate-800 shrink-0 select-none"
         onDragOver={e => {
           if (!isDragging) return
           e.preventDefault()
@@ -214,7 +243,7 @@ export default function EditorPane({
           setDropAt(null)
         }}
       >
-        <div className="tab-strip-tabs flex items-stretch min-w-0 overflow-x-auto" style={tabBasis ? { ['--tab-basis' as string]: `${tabBasis}px` } : undefined}>
+        <div className={`tab-strip-tabs flex items-stretch min-w-0 overflow-x-auto${instant ? ' is-instant' : ''}`} style={tabBasis ? { ['--tab-basis' as string]: `${tabBasis}px` } : undefined}>
           {/* One flat list (gap included) so the gap moves between tabs instead of being rebuilt each time */}
           {tabs.flatMap((tab, index) => {
             const active = activeKey === tab.key
@@ -245,7 +274,7 @@ export default function EditorPane({
                 title={`${tab.title} (drag to reorder or move to another pane)`}
                 className={`workspace-tab shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 cursor-pointer text-xs relative group transition-colors ${
                   active ? 'is-active' : 'text-slate-400 hover:text-slate-200'
-                }${closing.includes(tab.key) ? ' is-closing' : ''}${folded ? ' is-drag-folded' : ''}${index === sourceIndex && gapAt === null ? ' is-drag-source' : ''}`}
+                }${closing.includes(tab.key) ? ' is-closing' : ''}${tab.replaced ? ' is-replacing' : ''}${folded ? ' is-drag-folded' : ''}${index === sourceIndex && gapAt === null ? ' is-drag-source' : ''}`}
               >
                 <Icon className={`w-3.5 h-3.5 shrink-0${active ? '' : ' text-slate-500'}`} />
                 <span className="tab-title whitespace-nowrap">{tab.title}</span>
@@ -267,7 +296,9 @@ export default function EditorPane({
 
           {/* Home tab: stands for the home screen while it shows; opening a window from it takes its place.
               With other tabs open, its X goes back to the last one. */}
-          {!showContent && <div className="workspace-tab is-active font-medium shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 text-xs relative group cursor-default" title="Home">
+          {!showContent && <div className="workspace-tab is-active font-medium shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 text-xs relative group cursor-default" title="Home"
+            // Measured again once it has grown in: measured mid-animation it would keep a squeezed size
+            onAnimationEnd={settle} onTransitionEnd={e => { if (e.propertyName === 'flex-basis') settle() }}>
             <Home className="w-3.5 h-3.5 shrink-0" />
             <span className="tab-title whitespace-nowrap">Home</span>
             {tabs.length > 0 && <button
@@ -277,6 +308,8 @@ export default function EditorPane({
             >
               <X className="w-3 h-3" />
             </button>}
+            {/* With nothing to close, an empty space where the close button goes keeps Home the same size as ever */}
+            {tabs.length === 0 && <span className="w-4 h-4 shrink-0" aria-hidden="true" />}
           </div>}
 
           {/* '+' Button: open the home screen in this pane to pick another window (always shown; from Home it moves the Home tab to the end) */}
@@ -390,10 +423,11 @@ export function HomeScreen({ paneNumber, onOpenWindow }: { paneNumber: number; o
                       onClick={() => onOpenWindow(id, paneNumber, false, config)}
                       className={`home-card ${tone} group relative overflow-hidden rounded-2xl p-5 text-left flex flex-col justify-between cursor-pointer transition-all duration-200 hover:-translate-y-1`}
                     >
-                      {/* Oversized faint icon for texture */}
+                      {/* Oversized faint icon for texture. Faded as a whole (opacity on the icon), not per line: a see-through
+                          line color would double up wherever two lines cross and draw darker spots */}
                       <Icon
                         aria-hidden="true"
-                        className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white/10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
+                        className="pointer-events-none absolute -right-6 -bottom-6 w-36 h-36 text-white opacity-10 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6"
                       />
                       <div className="relative flex items-center justify-between">
                         <span className="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center">

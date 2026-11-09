@@ -24,7 +24,7 @@ const STEPS: Step[] = [
   {
     target: 'activity-explorer',
     title: 'Open analysis windows',
-    body: 'Executive Overview, Win / Loss, Feature Entry Prices, Database, Graphs and more. Windows open as tabs; drag a tab or split a pane to compare side by side.',
+    body: 'Executive Overview, Win / Loss, Database, Graphs and more. Windows open as tabs; drag a tab or split a pane to compare side by side.',
   },
   {
     target: 'activity-filters',

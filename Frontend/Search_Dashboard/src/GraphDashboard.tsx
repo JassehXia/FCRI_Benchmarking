@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Database, Search } from 'lucide-react'
+import { Database, LineChart, Search } from 'lucide-react'
 
 export type GraphSession = {
   id: number
@@ -149,7 +149,7 @@ export default function GraphDashboard({
     {/* Title placed and sized like the Database's (icon, name, count), with the search centered; no header bar */}
     <div className="graph-dashboard-top">
       <div className="graph-dashboard-title">
-        <span className="sheet-lead is-brand" aria-hidden="true"><BarChart3 className="h-4 w-4" /></span>
+        <span className="sheet-lead is-brand" aria-hidden="true"><LineChart className="h-4 w-4" /></span>
         <div className="sheet-heading">
           <h1 className="sheet-title">Graphs</h1>
           <div className="sheet-subtitle">{sessions.length === 1 ? '1 graph' : `${sessions.length} graphs`}</div>
