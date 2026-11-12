@@ -1625,3 +1625,22 @@ input, select, textarea {
 .walk-table { table-layout: fixed; }
 .walk-trim-head, .walk-wrap { white-space: normal; overflow-wrap: break-word; }
 .walk-trim-head { line-height: 1.25; }
+/* Trim walk "Combine duplicates" preview switch, and the dot on cells filled in from the other record */
+.walk-combine { display: inline-flex; align-items: center; gap: 6px; color: #5b625c; font: 12px var(--font-sans); cursor: pointer; white-space: nowrap; }
+.walk-combine input { accent-color: #c0392b; }
+.walk-combine-tag { padding: 1px 6px; border-radius: 999px; background: #fdecea; color: #c0392b; font: 600 10px var(--font-sans); text-transform: uppercase; letter-spacing: .04em; }
+.walk-filled { position: relative; display: inline-block; }
+.walk-filled::after { content: ''; position: absolute; top: -2px; right: -5px; width: 5px; height: 5px; border-radius: 50%; background: #b07e27; }
+/* Date Added's custom range uses date pickers, which need a little more room */
+.multi-filter-menu:has(input[type="date"]) { width: 300px; }
+.multi-filter-range-row input[type="date"] { padding: 0 4px; font-size: 11px; }
+/* The Database's filter bar: its own full-width row under the title and actions (pinned with them), all on one line */
+.sheet-header:has(> .sheet-header-below) { flex-wrap: wrap !important; row-gap: 0; padding-bottom: 0 !important; }
+.sheet-header-below { flex: 0 0 calc(100% + 32px); margin: 12px -16px 0; padding: 8px 16px; border-top: 1px solid #eef1f4; background: #fafbfc; }
+.sheet-header-below .database-filter-row { justify-content: flex-start !important; flex-wrap: wrap; margin: 0 !important; }
+/* "More filters" (layout preview): the less-used filters in a small panel, one per line */
+.more-filters { position: relative; }
+.more-filters-count { display: inline-grid; min-width: 16px; height: 16px; margin-left: 4px; place-items: center; border-radius: 999px; background: #2563eb; color: #fff; font: 600 10px var(--font-sans); padding: 0 4px; }
+.more-filters-panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: 220px; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; box-shadow: 0 10px 25px -8px rgba(15, 23, 42, .25); }
+.more-filters-panel .multi-filter-button { width: 100%; justify-content: space-between; }
+.more-filters-panel .multi-filter-menu { left: calc(100% + 8px); top: -10px; }

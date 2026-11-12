@@ -9,8 +9,6 @@ interface ExplorerSidebarProps {
   onOpenWindow: (windowId: WindowId, pane?: 1 | 2, split?: boolean) => void
   onOpenAllWindows: (pane?: 1 | 2) => void
   onClose: () => void
-  totalRows?: number
-  totalMakes?: number
 }
 
 export default function ExplorerSidebar({
@@ -20,8 +18,6 @@ export default function ExplorerSidebar({
   onOpenWindow,
   onOpenAllWindows,
   onClose,
-  totalRows,
-  totalMakes,
 }: ExplorerSidebarProps) {
   return (
     <div className="h-full flex flex-col text-xs select-none bg-slate-950 text-slate-300">
@@ -102,16 +98,6 @@ export default function ExplorerSidebar({
             </div>
           )
         })}
-      </div>
-
-      <div className="mt-auto p-3 border-t border-slate-800 bg-slate-900/60">
-        <p className="text-[10px] text-slate-500 uppercase tracking-wider font-mono mb-1">
-          Active Database Matrix
-        </p>
-        <p className="text-xs text-slate-200 font-semibold font-mono">
-          Supabase: <span className="text-emerald-400">2025_data</span>
-        </p>
-        <p className="text-[11px] text-slate-400 mt-0.5">{totalRows ?? 710} vehicle trims across {totalMakes ?? 22} OEM makes</p>
       </div>
     </div>
   )

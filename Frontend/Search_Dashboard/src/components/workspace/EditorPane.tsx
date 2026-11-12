@@ -140,7 +140,7 @@ export default function EditorPane({
     window.setTimeout(() => {
       onCloseTab(key)
       setClosing(current => current.filter(item => item !== key))
-    }, 200)
+    }, 240) // just after its 0.22s shrink ends, so it is gone the moment it reaches zero width
   }
 
   // Every tab is as wide as the longest title needs (so titles show in full); with many tabs they all shrink
@@ -167,22 +167,29 @@ export default function EditorPane({
     // Sizes stay put while a tab is dragged, so the other tabs only slide, never resize
     if (isDragging) return
     let widest = 0
-    document.querySelectorAll<HTMLElement>('.tab-strip-tabs > .workspace-tab').forEach(el => {
+    // A closing tab doesn't count: the others take their new size while it shrinks away, in one motion, not after it
+    const measured = [...document.querySelectorAll<HTMLElement>('.tab-strip-tabs > .workspace-tab:not(.is-closing)')]
+    // What a tab needs: its "chrome" (padding and borders, icon, close button and the gaps between them) plus its title's
+    // own text width. The chrome is taken from the most settled tab: one still growing in has its padding and close
+    // button squeezed mid-animation, and measuring that would size every tab a little small and make them resize twice.
+    // Nothing here depends on a tab's current width, so tabs measured while squeezed still get their full size.
+    let chrome = 0
+    let text = 0
+    measured.forEach(el => {
       const label = el.querySelector<HTMLElement>('.tab-title')
-      if (!label || !el.offsetWidth) return
-      // What the tab needs, added up from its parts: padding, borders, icon, close button, the gaps between them,
-      // and the text's own width. Nothing here depends on the tab's current width, so a tab measured while
-      // squeezed (growing in, or just after the others closed) still gets its full size.
-      const range = document.createRange()
-      range.selectNodeContents(label)
+      if (!label) return
       const style = getComputedStyle(el)
+      const frame = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + (parseFloat(style[key as 'paddingLeft']) || 0), 0)
       const parts = [...el.children].filter(child => getComputedStyle(child).position !== 'absolute')
       // getBoundingClientRect, not offsetWidth: the icon is an SVG, which has no offsetWidth
       const others = parts.filter(child => child !== label).reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
       const gaps = Math.max(0, parts.length - 1) * (parseFloat(style.columnGap) || 0)
-      const frame = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, key) => sum + (parseFloat(style[key as 'paddingLeft']) || 0), 0)
-      widest = Math.max(widest, frame + others + gaps + range.getBoundingClientRect().width)
+      chrome = Math.max(chrome, frame + others + gaps)
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      text = Math.max(text, range.getBoundingClientRect().width)
     })
+    if (text) widest = chrome + text
     // No wider than the most crowded pane can fit, so tabs are the same size in every pane
     let fits = Infinity
     document.querySelectorAll<HTMLElement>('.tab-strip-tabs').forEach(strip => {
