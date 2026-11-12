@@ -13,6 +13,7 @@ export default function SheetHeader({
   onViewChange,
   actions,
   children,
+  below,
 }: {
   /** Icon in the leading box; with onClick the box is a button (e.g. back). */
   leading: { icon: ReactNode; label: string; onClick?: () => void; tone?: 'brand' }
@@ -24,6 +25,8 @@ export default function SheetHeader({
   onViewChange?: (view: SheetView) => void
   actions?: ReactNode
   children?: ReactNode
+  /** Optional full-width row under the title and actions (e.g. the Database filters); it stays pinned with the header. */
+  below?: ReactNode
 }) {
   return (
     <header className="sheet-header">
@@ -53,6 +56,7 @@ export default function SheetHeader({
       {/* Optional middle content, between the title and the actions (e.g. the Database filters) */}
       {children && <div className="sheet-header-middle">{children}</div>}
       {actions && <div className="sheet-header-actions">{actions}</div>}
+      {below && <div className="sheet-header-below">{below}</div>}
     </header>
   )
 }

@@ -689,8 +689,6 @@ export default function VSCodeWorkspace() {
                 onOpenWindow={openWindow}
                 onOpenAllWindows={openAllWindows}
                 onClose={() => setSidebarOpen(false)}
-                totalRows={rows.length}
-                totalMakes={makes.length}
               />
             )}
 
