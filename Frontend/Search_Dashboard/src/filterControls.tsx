@@ -13,11 +13,22 @@ export const MSRP_BANDS = [
 ]
 export const MSRP_OPTIONS = MSRP_BANDS.map(band => ({ value: band.id, label: band.label }))
 
+// Date Added: ready-made "last N days" choices; a typed range is kept as days written YYYYMMDD, so it compares as a number
+export const DATE_PRESETS = [
+  { id: 'last-7', label: 'Last 7 days', days: 7 },
+  { id: 'last-30', label: 'Last 30 days', days: 30 },
+  { id: 'last-90', label: 'Last 90 days', days: 90 },
+]
+export const DATE_OPTIONS = DATE_PRESETS.map(preset => ({ value: preset.id, label: preset.label }))
+const dayNumber = (date: Date) => date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate()
+const dayLabel = (n: number) => new Date(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100)
+  .toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
 // ---- custom ranges -------------------------------------------------------------------------------------------
 // The MSRP and Year dropdowns also take ranges the user types in. A range is kept among the picked values as
 // "range:<min>:<max>" (either end may be empty: "and up" / "up to"), so it is saved and reset like any other pick.
 
-export type RangeKind = 'msrp' | 'year'
+export type RangeKind = 'msrp' | 'year' | 'date'
 const RANGE_PREFIX = 'range:'
 
 export const isRange = (value: string) => value.startsWith(RANGE_PREFIX)
@@ -39,15 +50,18 @@ const money = (n: number) => (n % 1000 === 0 ? `$${n / 1000}k` : `$${n.toLocaleS
 export function pickLabel(kind: RangeKind | undefined, value: string) {
   const range = parseRange(value)
   if (range) {
-    const show = (n: number) => (kind === 'msrp' ? money(n) : String(n))
+    const show = (n: number) => (kind === 'msrp' ? money(n) : kind === 'date' ? dayLabel(n) : String(n))
     if (range.min != null && range.max != null) return range.min === range.max ? show(range.min) : `${show(range.min)} – ${show(range.max)}`
+    if (kind === 'date') return range.min != null ? `Since ${show(range.min)}` : `Until ${show(range.max!)}`
     return range.min != null ? `${show(range.min)} and up` : `Up to ${show(range.max!)}`
   }
+  if (kind === 'date') return DATE_PRESETS.find(preset => preset.id === value)?.label ?? value
   return kind === 'msrp' ? MSRP_BANDS.find(band => band.id === value)?.label ?? value : value
 }
 
 /** Reads what was typed into a range box: "30000", "30,000", "$30k" and "30k" are all 30,000 for MSRP. */
 function readBound(kind: RangeKind, text: string) {
+  if (kind === 'date') return text ? Number(text.replace(/-/g, '')) : null
   const clean = text.trim().toLowerCase().replace(/[$,\s]/g, '')
   if (!clean) return null
   const thousands = kind === 'msrp' && clean.endsWith('k')
@@ -59,6 +73,15 @@ function readBound(kind: RangeKind, text: string) {
 export function inMsrpBands(picks: string[], msrp: number) {
   if (!picks.length) return true
   return msrp > 0 && picks.some(pick => inRange(pick, msrp) || MSRP_BANDS.some(band => band.id === pick && band.test(msrp)))
+}
+
+/** True when nothing is picked, or the record was added within a picked "last N days" or a picked date range. */
+export function inDatePicks(picks: string[], addedAt: unknown) {
+  if (!picks.length) return true
+  const added = new Date(String(addedAt ?? ''))
+  if (!addedAt || Number.isNaN(added.getTime())) return false
+  const ageDays = (Date.now() - added.getTime()) / 86400000
+  return picks.some(pick => inRange(pick, dayNumber(added)) || DATE_PRESETS.some(preset => preset.id === pick && ageDays <= preset.days))
 }
 
 /** True when nothing is picked, or the model year is one of the picked years or in a picked range. */
@@ -116,7 +139,7 @@ function RangeEntry({ kind, onAdd }: { kind: RangeKind, onAdd: (value: string) =
   const add = () => {
     let low = readBound(kind, min)
     let high = readBound(kind, max)
-    if (Number.isNaN(low) || Number.isNaN(high)) return setProblem(kind === 'msrp' ? 'Use numbers, like 30000 or 30k.' : 'Use years, like 2024.')
+    if (Number.isNaN(low) || Number.isNaN(high)) return setProblem(kind === 'msrp' ? 'Use numbers, like 30000 or 30k.' : kind === 'date' ? 'Pick dates from the calendars.' : 'Use years, like 2024.')
     if (low == null && high == null) return setProblem('Type a minimum, a maximum, or both.')
     if (low != null && high != null && low > high) [low, high] = [high, low]
     onAdd(makeRange(low, high))
@@ -124,12 +147,14 @@ function RangeEntry({ kind, onAdd }: { kind: RangeKind, onAdd: (value: string) =
   }
   const onKey = (event: React.KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); add() } }
   const placeholder = kind === 'msrp' ? ['Min $', 'Max $'] : ['From', 'To']
+  const inputType = kind === 'date' ? 'date' : 'text'
+  const names = kind === 'msrp' ? ['Minimum price', 'Maximum price'] : kind === 'date' ? ['From date', 'To date'] : ['First year', 'Last year']
   return <div className="multi-filter-range">
     <span className="multi-filter-range-title">Custom range</span>
     <div className="multi-filter-range-row">
-      <input value={min} onChange={event => { setMin(event.target.value); setProblem('') }} onKeyDown={onKey} placeholder={placeholder[0]} inputMode="numeric" aria-label={`${kind === 'msrp' ? 'Minimum price' : 'First year'}`} />
+      <input type={inputType} value={min} onChange={event => { setMin(event.target.value); setProblem('') }} onKeyDown={onKey} placeholder={placeholder[0]} inputMode={kind === 'date' ? undefined : 'numeric'} aria-label={names[0]} />
       <span aria-hidden="true">–</span>
-      <input value={max} onChange={event => { setMax(event.target.value); setProblem('') }} onKeyDown={onKey} placeholder={placeholder[1]} inputMode="numeric" aria-label={`${kind === 'msrp' ? 'Maximum price' : 'Last year'}`} />
+      <input type={inputType} value={max} onChange={event => { setMax(event.target.value); setProblem('') }} onKeyDown={onKey} placeholder={placeholder[1]} inputMode={kind === 'date' ? undefined : 'numeric'} aria-label={names[1]} />
       <button type="button" onClick={add}>Add</button>
     </div>
     {problem && <p className="multi-filter-range-problem" role="alert">{problem}</p>}
@@ -141,4 +166,25 @@ export function ResetFilters({ onClick, disabled, title }: { onClick: () => void
   return <button type="button" className="database-filter-reset is-icon" onClick={onClick} disabled={disabled} title={title} aria-label="Reset filters">
     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
   </button>
+}
+
+/** "More filters": a button holding the less-used filters in a small panel, with how many of them are active. */
+export function MoreFilters({ active, children }: { active: number, children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    // Clicks inside the panel (including a filter's own dropdown, which opens within it) keep it open
+    const close = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !ref.current?.querySelector('.multi-filter-menu')) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape) }
+  }, [open])
+  return <div className="more-filters" ref={ref}>
+    <button type="button" className={`multi-filter-button${active ? ' is-active' : ''}`} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      More filters{active ? <span className="more-filters-count">{active}</span> : null} <span aria-hidden="true">▾</span>
+    </button>
+    {open && <div className="more-filters-panel" role="group" aria-label="More filters">{children}</div>}
+  </div>
 }

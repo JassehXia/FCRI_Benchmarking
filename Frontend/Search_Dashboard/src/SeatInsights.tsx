@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { GROUPS, catOf, featureLabel, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, modelName, rowKey, type Cat, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
+import { GROUPS, catOf, featureLabel, kindOf, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, modelName, rowKey, type Cat, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
 
 import { ArrowUpDown, BarChart3, MessageSquare, Presentation } from 'lucide-react'
 import TrendsPanel from './TrendsPanel'
@@ -53,6 +53,35 @@ function unofficialNote(list: Row[], keys: string[]) {
 
 // ---- Small building blocks ----
 type SlideDraft = Omit<Slide, 'id' | 'savedAt' | 'origin'>
+// ---- Trim walk preview: combine duplicate trims -----------------------------------------------------------------
+// The same trim often has two records for a year: one from the Excel file and one from a scrape. Combined, they make one
+// column: the scraped record's values (newer), with any it didn't find (not found / ERR / UNKNOWN / empty) filled from the other.
+// A preview only: the records themselves are not changed.
+const isMissing = (row: Row, key: string) => {
+  const v = row[key]
+  if (v == null || String(v).trim() === '' || /^(err|unknown|null|n\/a|not found)$/i.test(String(v).trim())) return true
+  return isFeatureKey(key) && kindOf(row, key) === 'err'
+}
+type MergedRow = Row & { __records?: number, __filled?: string[] }
+function combineDuplicateTrims(rows: Row[]): MergedRow[] {
+  const groups = new Map<string, Row[]>()
+  for (const r of rows) {
+    const key = `${String(r.trim ?? '').trim().toLowerCase()}|${String(r.my ?? '')}`
+    groups.set(key, [...(groups.get(key) ?? []), r])
+  }
+  return [...groups.values()].map(group => {
+    if (group.length === 1) return group[0]
+    const ordered = [...group].sort((a, b) => Number(b.data_source === 'scraped') - Number(a.data_source === 'scraped'))
+    const merged: MergedRow = { ...ordered[0], __records: group.length, __filled: [] }
+    for (const key of new Set(group.flatMap(r => Object.keys(r)))) {
+      if (!isMissing(merged, key)) continue
+      const other = ordered.slice(1).find(r => !isMissing(r, key))
+      if (other) { merged[key] = other[key]; merged.__filled!.push(key) }
+    }
+    return merged
+  })
+}
+
 // Trim walk: its sort orders, the "Trim" button that picks one, and the light gray of the year above each trim name
 type WalkSort = 'msrp' | 'year' | 'name'
 const WALK_SORTS: { id: WalkSort, label: string, phrase: string }[] = [
@@ -346,14 +375,16 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   // The trim walk's columns, in the order picked with its "Trim" button: by MSRP (cheapest first, the default),
   // by model year (newest first, then by MSRP), or A–Z by trim name (then newest year first)
   const [walkSort, setWalkSort] = useState<WalkSort>('msrp')
-  const matrixTrims = useMemo(() => {
+  const [walkCombine, setWalkCombine] = useState(false)
+  const matrixTrims = useMemo((): MergedRow[] => {
     const year = (r: Row) => Number(r.my ?? 0)
     const name = (r: Row) => String(r.trim ?? '')
-    return data.filter(r => modelName(r) === matrixModel).sort((a, b) =>
+    const trims = data.filter(r => modelName(r) === matrixModel)
+    return (walkCombine ? combineDuplicateTrims(trims) : trims).sort((a, b) =>
       walkSort === 'year' ? year(b) - year(a) || msrpOf(a) - msrpOf(b)
         : walkSort === 'name' ? name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }) || year(b) - year(a) || msrpOf(a) - msrpOf(b)
           : msrpOf(a) - msrpOf(b) || year(b) - year(a))
-  }, [data, matrixModel, walkSort])
+  }, [data, matrixModel, walkSort, walkCombine])
   const walkOrder = WALK_SORTS.find(s => s.id === walkSort)!.phrase
 
   // 6. Win / Lose eval vs competitors (deck slides 13–36)
@@ -519,7 +550,13 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
 
       {show('walk') && question !== 'compare' && <>
       <Section title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway={`Seat content per trim, ordered ${walkOrder}, like the competitor spec sheets.`}
-        right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
+        right={<>
+          <label className="walk-combine" title="Preview: one column per trim and year, combining the Excel and scraped records (the data itself is not changed)">
+            <input type="checkbox" checked={walkCombine} onChange={e => setWalkCombine(e.target.checked)} />
+            Combine duplicates <span className="walk-combine-tag">preview</span>
+          </label>
+          <Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />
+        </>}>
         <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
         <div className="walk-scroll overflow-x-auto mt-3">
           <table className="walk-table text-xs border-separate" style={{ borderSpacing: 0, width: WALK_LABEL_W + matrixTrims.length * WALK_COL_W }}>
@@ -528,7 +565,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
             <thead>
               <tr>
                 <th className="sticky left-0 z-[3] bg-white text-left py-2 pr-4 font-medium align-bottom" style={{ color: T.ink2, width: WALK_LABEL_W, minWidth: WALK_LABEL_W }}><WalkSortButton value={walkSort} onChange={setWalkSort} /></th>
-                {matrixTrims.map(t => <th key={String(t.id)} className="walk-trim-head px-2 py-2 font-semibold text-center align-bottom" style={{ color: T.ink }}><div className="text-[10px] font-normal leading-tight" style={{ color: WALK_YEAR_INK }}>{t.my ? String(t.my) : ' '}</div>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+                {matrixTrims.map(t => <th key={String(t.id)} className="walk-trim-head px-2 py-2 font-semibold text-center align-bottom" style={{ color: T.ink }}><div className="text-[10px] font-normal leading-tight" style={{ color: WALK_YEAR_INK }}>{t.my ? String(t.my) : ' '}{t.__records ? ' · combined' : ''}</div>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
               </tr>
             </thead>
             <tbody>
@@ -539,7 +576,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
                   <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}><span className="sticky left-0 inline-block">{g.title}</span></td></tr>,
                   ...keys.map(k => <tr key={k}>
                     <td className="sticky left-0 z-[1] bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
-                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
+                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={t.__filled?.includes(k) ? `${String(t[k] ?? '')} (filled in from the Excel record)` : String(t[k] ?? '')}><span className={t.__filled?.includes(k) ? 'walk-filled' : undefined}><Chip cat={catOf(t, k)} /></span></td>)}
                   </tr>),
                 ]
               })}
@@ -707,7 +744,13 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </>}
       {show('walk') && question === 'compare' && <>
       <Section title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway={`Seat content per trim, ordered ${walkOrder}, like the competitor spec sheets.`}
-        right={<Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />}>
+        right={<>
+          <label className="walk-combine" title="Preview: one column per trim and year, combining the Excel and scraped records (the data itself is not changed)">
+            <input type="checkbox" checked={walkCombine} onChange={e => setWalkCombine(e.target.checked)} />
+            Combine duplicates <span className="walk-combine-tag">preview</span>
+          </label>
+          <Select label="Model" value={matrixModel} onChange={setMatrixModel} options={models.map(m => ({ value: m, label: m }))} />
+        </>}>
         <Legend cats={['PWR', 'Standard', 'PWR option', 'Option', 'MAN', 'NA']} />
         <div className="walk-scroll overflow-x-auto mt-3">
           <table className="walk-table text-xs border-separate" style={{ borderSpacing: 0, width: WALK_LABEL_W + matrixTrims.length * WALK_COL_W }}>
@@ -716,7 +759,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
             <thead>
               <tr>
                 <th className="sticky left-0 z-[3] bg-white text-left py-2 pr-4 font-medium align-bottom" style={{ color: T.ink2, width: WALK_LABEL_W, minWidth: WALK_LABEL_W }}><WalkSortButton value={walkSort} onChange={setWalkSort} /></th>
-                {matrixTrims.map(t => <th key={String(t.id)} className="walk-trim-head px-2 py-2 font-semibold text-center align-bottom" style={{ color: T.ink }}><div className="text-[10px] font-normal leading-tight" style={{ color: WALK_YEAR_INK }}>{t.my ? String(t.my) : ' '}</div>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
+                {matrixTrims.map(t => <th key={String(t.id)} className="walk-trim-head px-2 py-2 font-semibold text-center align-bottom" style={{ color: T.ink }}><div className="text-[10px] font-normal leading-tight" style={{ color: WALK_YEAR_INK }}>{t.my ? String(t.my) : ' '}{t.__records ? ' · combined' : ''}</div>{String(t.trim ?? '')}<div className="font-normal" style={{ color: T.ink2 }}>{msrpOf(t) ? `$${msrpOf(t).toLocaleString()}` : ''}</div></th>)}
               </tr>
             </thead>
             <tbody>
@@ -727,7 +770,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
                   <tr key={g.title}><td colSpan={matrixTrims.length + 1} className="pt-4 pb-1 text-[11px] uppercase tracking-wider" style={{ color: T.red, fontFamily: 'var(--font-mono)' }}><span className="sticky left-0 inline-block">{g.title}</span></td></tr>,
                   ...keys.map(k => <tr key={k}>
                     <td className="sticky left-0 z-[1] bg-white py-1 pr-4" style={{ color: T.ink, borderTop: `1px solid ${T.line}` }}>{featureLabel(k)}</td>
-                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={String(t[k] ?? '')}><Chip cat={catOf(t, k)} /></td>)}
+                    {matrixTrims.map(t => <td key={String(t.id)} className="px-2 py-1 text-center" style={{ borderTop: `1px solid ${T.line}` }} title={t.__filled?.includes(k) ? `${String(t[k] ?? '')} (filled in from the Excel record)` : String(t[k] ?? '')}><span className={t.__filled?.includes(k) ? 'walk-filled' : undefined}><Chip cat={catOf(t, k)} /></span></td>)}
                   </tr>),
                 ]
               })}

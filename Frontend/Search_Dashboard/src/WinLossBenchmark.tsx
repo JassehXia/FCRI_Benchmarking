@@ -352,29 +352,6 @@ export default function WinLossBenchmark({
           </div>
         </div>
 
-        {/* Quick Comparison Presets */}
-        <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold text-slate-400 font-mono">Quick Pairs:</span>
-          {[
-            { label: 'Accord Touring vs Camry XLE', target: /accord/i, targetSub: /touring/i, comp: /camry/i, compSub: /xle/i },
-            { label: 'Accord Sport-L vs Camry SE', target: /accord/i, targetSub: /sport-l/i, comp: /camry/i, compSub: /se/i },
-            { label: 'Odyssey Elite vs Sienna Platinum', target: /odyssey/i, targetSub: /elite|sport-l/i, comp: /sienna/i, compSub: /platinum|xle/i },
-            { label: 'Pilot Elite vs Highlander Limited', target: /pilot/i, targetSub: /elite|touring/i, comp: /highlander|grand|sienna/i, compSub: /limited|platinum/i },
-          ].map((preset, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                const t = candidateTrims.find(c => preset.target.test(c.model) && preset.targetSub.test(c.label))
-                const cp = candidateTrims.find(c => preset.comp.test(c.model) && preset.compSub.test(c.label))
-                if (t) setTargetIdx(t.index)
-                if (cp) setCompIdx(cp.index)
-              }}
-              className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors"
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* KPI Cards */}
@@ -608,7 +585,7 @@ export default function WinLossBenchmark({
           No comparable feature data found for {ROWS_BY_SEAT.find(r => r.id === evalRow)?.title ?? 'this row'}.
         </div>
       ) : (() => {
-        const RH = 32, W = 360, cx = (s: number) => 24 + ((s + 2) / 4) * (W - 48)
+        const RH = 32, W = 440, cx = (s: number) => 24 + ((s + 2) / 4) * (W - 48)
         const H = evalData.items.length * RH
         const evalWins = evalData.items.filter(i => i.wl === 'W')
         const evalLosses = evalData.items.filter(i => i.wl === 'L')
@@ -637,24 +614,22 @@ export default function WinLossBenchmark({
               </div>
             </div>
 
-            <div className="mt-4 flex flex-col lg:flex-row gap-8 items-start">
-              {/* SVG Matrix */}
-              <div className="overflow-x-auto">
-                <div className="grid" style={{ gridTemplateColumns: `180px ${W}px 48px` }}>
-                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1">Feature</div>
-                  <div className="flex justify-between text-[11px] font-mono font-bold text-slate-400 px-6 pb-1">
+            {/* Three columns with the plot (its original size) exactly centered in the card: the feature list stretches to the
+                left, and the W/L column plus the Target Wins / Deficits boxes stretch to the right (equal widths, so the plot
+                sits in the middle). On narrow screens the table scrolls sideways. */}
+            <div className="mt-4 overflow-x-auto">
+                <div className="grid items-start" style={{ gridTemplateColumns: `minmax(180px, 1fr) ${W}px minmax(380px, 1fr)`, minWidth: 180 + W + 380 }}>
+                  <div className="col-start-1 row-start-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider pb-1">Feature</div>
+                  <div className="col-start-2 row-start-1 flex justify-between text-[11px] font-mono font-bold text-slate-400 px-6 pb-1">
                     {[-2, -1, 0, 1, 2].map(v => (
                       <span key={v} className={v < 0 ? 'text-emerald-600' : v > 0 ? 'text-rose-600' : 'text-slate-700'}>
                         {v > 0 ? `+${v}` : v}
                       </span>
                     ))}
                   </div>
-                  <div className="text-[11px] font-bold text-center pb-1">
-                    <span className="text-emerald-600">W</span>/<span className="text-rose-600">L</span>
-                  </div>
 
                   {/* Feature Names Column */}
-                  <div>
+                  <div className="col-start-1 row-start-2">
                     {evalData.items.map(i => (
                       <div
                         key={i.key}
@@ -668,7 +643,7 @@ export default function WinLossBenchmark({
                   </div>
 
                   {/* SVG Canvas */}
-                  <svg width={W} height={H} className="block">
+                  <svg width={W} height={H} className="block col-start-2 row-start-2">
                     {/* Win Zone (Left of 0, green) */}
                     <rect x={cx(-2)} y={0} width={cx(0) - cx(-2)} height={H} fill="#ecfdf5" />
                     {/* Loss Zone (Right of 0, rose) */}
@@ -721,6 +696,12 @@ export default function WinLossBenchmark({
                     })}
                   </svg>
 
+                  {/* Right column: the W/L column (header and one mark per feature), then the Target Wins / Deficits boxes */}
+                  <div className="col-start-3 row-start-1 row-span-2 flex items-start gap-6">
+                  <div className="w-12 shrink-0">
+                  <div className="text-[11px] font-bold text-center pb-1">
+                    <span className="text-emerald-600">W</span>/<span className="text-rose-600">L</span>
+                  </div>
                   {/* Outcome Status Column */}
                   <div>
                     {evalData.items.map(i => (
@@ -736,18 +717,17 @@ export default function WinLossBenchmark({
                       </div>
                     ))}
                   </div>
-                </div>
-              </div>
+                  </div>
 
-              {/* Side Summaries */}
-              <div className="flex-1 space-y-4 max-w-sm">
+              {/* Right of the W/L column: Target Wins, Target Deficits and the scoring key */}
+              <div className="flex-1 min-w-0 space-y-4">
                 <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
                   <div className="flex items-center gap-1.5 mb-2">
                     <span className="inline-block px-2.5 py-0.5 text-xs font-bold rounded bg-emerald-600 text-white">
                       Target Wins ({evalWins.length})
                     </span>
                   </div>
-                  <ul className="text-xs space-y-1.5 text-emerald-900 max-h-48 overflow-y-auto">
+                  <ul className="text-xs text-emerald-900 columns-[13rem] gap-4 [&>li]:mb-1.5 [&>li]:break-inside-avoid">
                     {evalWins.length ? (
                       evalWins.map(i => (
                         <li key={i.key} className="flex items-center gap-1.5">
@@ -760,14 +740,13 @@ export default function WinLossBenchmark({
                     )}
                   </ul>
                 </div>
-
                 <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5">
                   <div className="flex items-center gap-1.5 mb-2">
                     <span className="inline-block px-2.5 py-0.5 text-xs font-bold rounded bg-rose-600 text-white">
                       Target Deficits ({evalLosses.length})
                     </span>
                   </div>
-                  <ul className="text-xs space-y-1.5 text-rose-900 max-h-48 overflow-y-auto">
+                  <ul className="text-xs text-rose-900 columns-[13rem] gap-4 [&>li]:mb-1.5 [&>li]:break-inside-avoid">
                     {evalLosses.length ? (
                       evalLosses.map(i => (
                         <li key={i.key} className="flex items-center gap-1.5">
@@ -787,6 +766,8 @@ export default function WinLossBenchmark({
                   <p className="text-slate-400">Features with no data collected are automatically excluded.</p>
                 </div>
               </div>
+                  </div>
+                </div>
             </div>
           </div>
         )

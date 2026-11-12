@@ -8,7 +8,7 @@ import { columnWidths, useVirtualRows } from './useVirtualRows'
 import { getGraphSession, renameOldTitle, saveGraphPreview, upsertGraphSession } from './GraphDashboard'
 import { SaveSlideButton } from './SlidesPanel'
 import { saveSlide } from './slides'
-import { MultiFilter, MSRP_OPTIONS, ResetFilters, inMsrpBands, inYearPicks, pickLabel } from './filterControls'
+import { DATE_OPTIONS, MoreFilters, MultiFilter, MSRP_OPTIONS, ResetFilters, inDatePicks, inMsrpBands, inYearPicks, pickLabel } from './filterControls'
 import { pieSliceColors } from './pieColors'
 
 import type { ChartPoint } from './ChartView'
@@ -139,8 +139,8 @@ const newDatabaseView = (): ComparisonWorkspace => ({ ...createComparison(0, 'da
 // Main Database filters: each is a multi-select (empty = all). Groups chooses which column groups show;
 // the vehicle identity columns always stay. Saved per browser.
 const DATABASE_FILTERS_KEY = 'fcri.database.filters'
-type DatabaseFilters = { maker: string[], model: string[], msrp: string[], my: string[], segment: string[], pt: string[], groups: string[] }
-const NO_DATABASE_FILTERS: DatabaseFilters = { maker: [], model: [], msrp: [], my: [], segment: [], pt: [], groups: [] }
+type DatabaseFilters = { maker: string[], model: string[], msrp: string[], my: string[], segment: string[], pt: string[], added: string[], groups: string[] }
+const NO_DATABASE_FILTERS: DatabaseFilters = { maker: [], model: [], msrp: [], my: [], segment: [], pt: [], added: [], groups: [] }
 const COLUMN_GROUPS = GROUPS.map(group => group.title)
 const inColumnGroup = (field: string, title: string) => GROUPS.find(group => group.title === title)?.match(field) ?? false
 
@@ -391,7 +391,8 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     inYearPicks(activeFilters.my, row.my) &&
     (!activeFilters.segment.length || activeFilters.segment.includes(String(row.class ?? ''))) &&
     (!activeFilters.pt.length || activeFilters.pt.includes(String(row.pt ?? ''))) &&
-    inMsrpBands(activeFilters.msrp, Number(row.msrp))
+    inMsrpBands(activeFilters.msrp, Number(row.msrp)) &&
+    inDatePicks(activeFilters.added, row.created_at)
   ), [rows, globalMaker, globalYear, JSON.stringify(activeFilters)])
 
   function toggleUnitValue(sectionId: string, field: string, value: string) {
@@ -477,9 +478,13 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
   const sectionFields = [...new Set(selectedDataPoints)].filter(key => dataKeys.includes(key))
   // All columns, identity first: shown in the Database (narrowed by its Groups filter) and in a SubSet with no sections
   const allColumns = [...new Set([...DATABASE_COLUMNS, ...dataKeys])].filter(key => dataKeys.includes(key))
-  const tableFields = isDatabase
+  const baseTableFields = isDatabase
     ? (dbFilters.groups.length ? allColumns.filter(key => DATABASE_COLUMNS.includes(key) || dbFilters.groups.some(group => inColumnGroup(key, group))) : allColumns)
     : selectedDataPoints.length ? [...new Set(selectedDataPoints)].filter(key => dataKeys.includes(key)) : allColumns
+  // The Database also shows when each record was added, right after its Data Source
+  const tableFields = isDatabase && baseTableFields.includes('data_source')
+    ? baseTableFields.flatMap(key => (key === 'data_source' ? [key, 'created_at'] : [key]))
+    : baseTableFields
 
   const graphAxisSections = [
     { title: 'Identity', keys: ['maker', 'model', 'my', 'trim', 'pt', 'class'].filter(key => dataKeys.includes(key)) },
@@ -676,6 +681,15 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     setVariableValueColors(Object.fromEntries(effectiveColorBy.map(key => [key, Object.fromEntries((selectedColorValues[key] ?? []).map(value => [value, chartColors[0]]))])))
   }
 
+  /** The Variable Color dropdown's Reset: untick every variable in it and drop their colors and hidden values, so the
+   *  graph goes back to having no color variable. */
+  function resetColorMenu() {
+    setColorBy([])
+    setVariableColors({})
+    setVariableValueColors({})
+    setVariableValueExcluded({})
+  }
+
   function reorderCategory(target: string) {
     if (!draggedCategory || draggedCategory === target) return
     const current = chartSort === 'manual' && categoryOrder.length
@@ -698,6 +712,22 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
   const dbSegmentOptions = asOptions(distinct(rows, 'class').filter(value => value !== 'null').sort())
   const dbPtOptions = asOptions(distinct(rows, 'pt').filter(value => value !== 'null').sort())
   // Make, Model, MSRP, Year, Segment, Powertrain and Groups with Reset: the Database's filters, also used by every graph
+  // Preview of a second layout, opened with ?filters=more: Make, Model, MSRP and Year in the heading, the rest under "More filters"
+  const moreFiltersLayout = isDatabase && new URLSearchParams(window.location.search).get('filters') === 'more'
+  const compactFilterRow = <div className="database-filter-row" aria-label="Database filters">
+    <span className="database-filter-heading">Filters</span>
+    <MultiFilter label="Make" options={dbMakeOptions} selected={activeFilters.maker} onChange={values => setDbFilter('maker', values)} />
+    <MultiFilter label="Model" options={dbModelOptions} selected={activeFilters.model} onChange={values => setDbFilter('model', values)} />
+    <MultiFilter label="MSRP" options={MSRP_OPTIONS} selected={activeFilters.msrp} onChange={values => setDbFilter('msrp', values)} range="msrp" />
+    <MultiFilter label="Year" options={dbYearOptions} selected={activeFilters.my} onChange={values => setDbFilter('my', values)} range="year" />
+    <MoreFilters active={[activeFilters.segment, activeFilters.pt, activeFilters.added, activeFilters.groups].filter(list => list.length).length}>
+      <MultiFilter label="Segment" options={dbSegmentOptions} selected={activeFilters.segment} onChange={values => setDbFilter('segment', values)} />
+      <MultiFilter label="Powertrain" options={dbPtOptions} selected={activeFilters.pt} onChange={values => setDbFilter('pt', values)} />
+      <MultiFilter label="Date Added" options={DATE_OPTIONS} selected={activeFilters.added} onChange={values => setDbFilter('added', values)} range="date" />
+      <MultiFilter label="Groups" options={COLUMN_GROUPS.map(title => ({ value: title, label: title }))} selected={activeFilters.groups} onChange={values => setDbFilter('groups', values)} />
+    </MoreFilters>
+    <ResetFilters onClick={() => setActiveFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Reset filters: show every make, model, price, year, segment, powertrain, date added and column" />
+  </div>
   const filterRow = <div className="database-filter-row" aria-label={isDatabase ? 'Database filters' : 'Graph filters'}>
     <span className="database-filter-heading">Filters</span>
     <MultiFilter label="Make" options={dbMakeOptions} selected={activeFilters.maker} onChange={values => setDbFilter('maker', values)} />
@@ -706,8 +736,9 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
     <MultiFilter label="Year" options={dbYearOptions} selected={activeFilters.my} onChange={values => setDbFilter('my', values)} range="year" />
     <MultiFilter label="Segment" options={dbSegmentOptions} selected={activeFilters.segment} onChange={values => setDbFilter('segment', values)} />
     <MultiFilter label="Powertrain" options={dbPtOptions} selected={activeFilters.pt} onChange={values => setDbFilter('pt', values)} />
+    <MultiFilter label="Date Added" options={DATE_OPTIONS} selected={activeFilters.added} onChange={values => setDbFilter('added', values)} range="date" />
     <MultiFilter label="Groups" options={COLUMN_GROUPS.map(title => ({ value: title, label: title }))} selected={activeFilters.groups} onChange={values => setDbFilter('groups', values)} />
-    <ResetFilters onClick={() => setActiveFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Reset filters: show every make, model, price, year, segment, powertrain and column" />
+    <ResetFilters onClick={() => setActiveFilters(NO_DATABASE_FILTERS)} disabled={!dbFiltersOn} title="Reset filters: show every make, model, price, year, segment, powertrain, date added and column" />
   </div>
 
   return (
@@ -740,10 +771,10 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
               </button>
             )}
           </>}
-        >
-          {/* Filters, in the header between the title and the actions (always shown, so a filter that matches nothing can be undone) */}
-          {filterRow}
-        </SheetHeader>
+          // Filters on their own full-width bar under the title and actions, so they always fit on one line (always
+          // shown, so a filter that matches nothing can be undone)
+          below={moreFiltersLayout ? undefined : filterRow}
+        >{moreFiltersLayout ? compactFilterRow : null}</SheetHeader>
       ) : (
       /* Toolbar shared with the main Database page: back button in place of its icon, then the SubSet name */
       <SheetHeader
@@ -854,7 +885,7 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
                       setVariableValueColors={setVariableValueColors}
                       variableValueExcluded={variableValueExcluded}
                       setVariableValueExcluded={setVariableValueExcluded}
-                      resetVariableColors={resetVariableColorScheme}
+                      resetVariableColors={resetColorMenu}
                       axisRanges={axisRanges}
                       setAxisRanges={setAxisRanges}
                       axisExcluded={axisExcluded}
@@ -934,9 +965,27 @@ function chartValue(row: FeatureRow, key: string): number | null {
 }
 
 const columnLabel = (field: string) => identityLabels[field] ?? featureLabel(field)
+// Database column headings as words: "dr_cush_ext" reads "DR Cushion Extension". Seat-row prefixes and acronyms stay
+// in capitals (DR driver, AS passenger, FR front row, MID 2nd row, RR 3rd row); shortened words are spelled out.
+const HEADING_NAMES: Record<string, string> = {
+  maker: 'Make', my: 'Model Year', pt: 'Powertrain', trim_matl: 'Trim Material', created_at: 'Date Added',
+}
+const HEADING_WORDS: Record<string, string> = {
+  dr: 'DR', as: 'AS', fr: 'FR', mid: 'MID', rr: 'RR', msrp: 'MSRP', avs: 'AVS', hr: 'HR', res: 'RES', f: 'F', d: 'D', g: 'G',
+  cush: 'Cushion', ext: 'Extension', adj: 'Adjustment', wt: 'Weight', ctr: 'Center', matl: 'Material',
+}
+export const databaseHeading = (field: string) => HEADING_NAMES[field]
+  ?? field.split('_').filter(Boolean).map(word => HEADING_WORDS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(' ')
+  .replace(/\bF D\b/, 'F/D').replace(/\bZero G\b/, 'Zero-G')
+/** "Oct 5, 2026" from a stored timestamp. */
+const dateText = (value: unknown) => {
+  const date = new Date(String(value ?? ''))
+  return value && !Number.isNaN(date.getTime()) ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+}
 /** Plain (non-badge) cell text: MSRP as dollars, everything else as stored. */
 const cellText = (row: FeatureRow, field: string) => {
   const value = row[field]
+  if (field === 'created_at') return dateText(value) || display(value)
   return field === 'msrp' && value != null && value !== '' && !Number.isNaN(Number(value)) ? `$${Number(value).toLocaleString()}` : display(value)
 }
 /** Seat features show as Standard / Option badges; vehicle specs (MSRP, seats, weight…) and identity fields as plain text. */
@@ -957,7 +1006,7 @@ function DatabaseTable({ rows, fields, sort, setSort, zoom, wheelRef, editable =
     return wheelRef(el)
   }, [virtual.scrollRef, wheelRef])
   // The main Database (editable) shows stored values and field names, as the original Database did; SubSets show badges and labels
-  const widths = useMemo(() => columnWidths(rows, columns, (row, field) => (!editable && isBadgeField(field) ? `${valueText(row, field)}xxx` : `${cellText(row, field)}${isManual(row, field) ? 'xxxxxxxx' : ''}`), { padding: 0, max: 36, headerExtra: 3, label: editable ? (field => field) : columnLabel }), [rows, columns.join('|'), editable])
+  const widths = useMemo(() => columnWidths(rows, columns, (row, field) => (!editable && isBadgeField(field) ? `${valueText(row, field)}xxx` : `${cellText(row, field)}${isManual(row, field) ? 'xxxxxxxx' : ''}`), { padding: 0, max: 36, headerExtra: 3, label: editable ? databaseHeading : columnLabel }), [rows, columns.join('|'), editable])
   // Selection: the clicked cell is outlined and its row number highlighted.
   const [selected, setSelected] = useState<{ row: number, col: number } | null>(null)
   // Main Database: clicking a cell also shows where its value came from (quote and source page)
@@ -971,7 +1020,7 @@ function DatabaseTable({ rows, fields, sort, setSort, zoom, wheelRef, editable =
             <th className="subset-corner">{editable ? '# / Edit' : '#'}</th>
             {columns.map(field => <th scope="col" key={field} aria-sort={sort?.key === field ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined}>
               <button type="button" className={`database-sort-button${sort?.key === field ? ' is-sorted' : ''}`} style={{ width: widths[field] }} onClick={() => toggleSort(field)}>
-                <span className="min-w-0 truncate">{editable ? field : columnLabel(field)}</span>
+                <span className="min-w-0 truncate" title={editable ? field : undefined}>{editable ? databaseHeading(field) : columnLabel(field)}</span>
                 <ArrowUpDown className="subset-sort-icon" aria-hidden="true" />
               </button>
             </th>)}
@@ -1065,7 +1114,7 @@ function VariableMenu({
 }) {
   const colorMenu = Boolean(colorBy)
   return <div className={`variable-menu${colorMenu ? ' variable-color-menu' : ''}`} role="dialog" aria-label={colorMenu ? 'Variable colors' : 'Add data table section'} onClick={event => event.stopPropagation()}>
-    {colorMenu && <div className="variable-menu-sticky-header"><button type="button" onClick={resetVariableColors}>Reset colors</button></div>}
+    {colorMenu && <div className="variable-menu-sticky-header"><button type="button" onClick={resetVariableColors} title="Untick every variable here and clear their colors">Reset</button></div>}
     <input className="variable-search" aria-label="Find a variable" placeholder="Find a variable" value={variableSearch} onChange={event => setVariableSearch(event.target.value)} />
     {sections.map(section => <div className="variable-menu-section" key={section.id}>
       <strong>{section.title}</strong>
