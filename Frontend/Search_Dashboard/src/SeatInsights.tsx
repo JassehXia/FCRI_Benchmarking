@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { GROUPS, catOf, featureLabel, kindOf, fullLabel, groupOf, isFeatureKey, isSeatInsightKey, isUnofficial, modelName, rowKey, type Cat, type InsightPreset, type InsightScope, type Question, type Row, type TablePreset } from './features'
 
-import { ArrowUpDown, BarChart3, MessageSquare, Presentation } from 'lucide-react'
+import { ArrowUpDown, BarChart3, FileText, MessageSquare, Presentation } from 'lucide-react'
+import BenchmarkReport from './BenchmarkReport'
 import TrendsPanel from './TrendsPanel'
 import PriceTierAnalysis from './PriceTierAnalysis'
 import { MultiFilter, MSRP_OPTIONS, ResetFilters, inMsrpBands, inYearPicks, pickLabel } from './filterControls'
@@ -280,6 +281,13 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
     inMsrpBands(msrpBands, msrpOf(r))), [rows, segmentPick, makes, modelPick, pts, msrpBands])
   const filtersOn = Boolean(yearPick.length || segmentPick.length || makes.length || modelPick.length || pts.length || msrpBands.length)
   const resetFilters = () => { setYearPick([]); setSegmentPick([]); setMakes([]); setModelPick([]); setPts([]); setMsrpBands([]) }
+  // The page filters in words, for the Benchmark Report's notes
+  const filterText = [
+    makes.length && `Make: ${makes.join(', ')}`, modelPick.length && `Model: ${modelPick.join(', ')}`,
+    msrpBands.length && `MSRP: ${msrpBands.map(v => pickLabel('msrp', v)).join(', ')}`, yearPick.length && `Year: ${yearPick.map(v => pickLabel('year', v)).join(', ')}`,
+    segmentPick.length && `Segment: ${segmentPick.join(', ')}`, pts.length && `Powertrain: ${pts.join(', ')}`,
+  ].filter(Boolean).join('; ')
+  const [reportOpen, setReportOpen] = useState(false)
   // How the page's year and segment filters read in titles and captions
   const year = yearPick.map(value => pickLabel('year', value)).join(', ')
   const segment = segmentPick.join(', ')
@@ -514,13 +522,17 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
           <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Ask</span>
         </button>}
+        <button type="button" className="sheet-action" onClick={() => setReportOpen(true)} disabled={!data.length} title="Build a PDF report for one vehicle against its competitors">
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Report</span>
+        </button>
         {/* Saves the graph that fills most of the screen */}
         <SaveSlideButton className="sheet-action" style={{}} icon={<Presentation className="h-3.5 w-3.5" aria-hidden="true" />}
           onSave={() => slideTargets.saveFocused(pageRef.current?.querySelector('.sheet-header')?.getBoundingClientRect().bottom ?? 0)} />
       </>}
-    >
-      {/* Page filters: every chart below uses them. Same controls, style and order as the Database's filters, plus Segment */}
-      <div className="database-filter-row" aria-label="Page filters">
+      // Page filters: every chart below uses them. Same controls, style, order and place as the Database's filters:
+      // their own full-width bar under the title and actions
+      below={<div className="database-filter-row" aria-label="Page filters">
         <span className="database-filter-heading">Filters</span>
         <MultiFilter label="Make" options={asOptions(makeOptions)} selected={makes} onChange={setMakes} />
         <MultiFilter label="Model" options={asOptions(modelOptions)} selected={modelPick} onChange={setModelPick} />
@@ -529,8 +541,9 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
         <MultiFilter label="Segment" options={asOptions(segments)} selected={segmentPick} onChange={setSegmentPick} />
         <MultiFilter label="Powertrain" options={asOptions(ptOptions)} selected={pts} onChange={setPts} />
         <ResetFilters onClick={resetFilters} disabled={!filtersOn} title="Reset filters: show every make, model, price, year, segment and powertrain" />
-      </div>
-    </SheetHeader>
+      </div>}
+    />
+    {reportOpen && <BenchmarkReport rows={data} defaultTarget={target} filterText={filterText} onClose={() => setReportOpen(false)} />}
     <main className="max-w-[1600px] mx-auto px-4 pt-4 pb-12">
 
       {scope && <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl px-5 py-3 text-sm" style={{ background: '#fff3f1', border: '1px solid #f0cbc4', color: T.ink }} role="status">

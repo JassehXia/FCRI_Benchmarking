@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
-import { Check, AlertTriangle, Info, MessageSquareQuote, Plus, X } from 'lucide-react'
+import { Check, AlertTriangle, Info, MessageSquareQuote, Plus, Search, X } from 'lucide-react'
 import SheetHeader from './SheetHeader'
+import { ResetFilters } from './filterControls'
 import { SCRAPE_FINISHED } from './components/chat/chatStore'
 
 export type Verbatim = {
@@ -189,6 +190,28 @@ export default function VerbatimsPage({
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Add Verbatim Quote</span>
         </button>}
+        // Filters on their own full-width bar under the title, pinned like the Database's and Executive Overview's
+        below={<div className="database-filter-row verbatim-filter-row" aria-label="Feedback filters">
+          <span className="database-filter-heading">Filters</span>
+          <SelectFilter label="Make" value={selectedMake} onChange={setSelectedMake}
+            options={[...(selectedMake && !makes.includes(selectedMake) ? [selectedMake] : []), ...makes].map(m => ({ value: m, label: m }))} />
+          <SelectFilter label="Model" value={selectedModel} onChange={setSelectedModel}
+            options={[...(selectedModel && !models.includes(selectedModel) ? [selectedModel] : []), ...models].map(m => ({ value: m, label: m }))} />
+          <SelectFilter label="Year" value={selectedYear} onChange={setSelectedYear}
+            options={[...(selectedYear && !years.includes(selectedYear) ? [selectedYear] : []), ...years].map(y => ({ value: y, label: y }))} />
+          <SelectFilter label="Topic" value={selectedTopic} onChange={setSelectedTopic}
+            options={Object.entries(TOPIC_LABELS).map(([value, label]) => ({ value, label }))} />
+          <SelectFilter label="Sentiment" value={selectedSentiment} onChange={setSelectedSentiment}
+            options={[{ value: 'positive', label: 'Positive' }, { value: 'negative', label: 'Pain Point (Negative)' }, { value: 'neutral', label: 'Neutral' }]} />
+          <ResetFilters
+            onClick={() => { setSelectedMake(''); setSelectedModel(''); setSelectedYear(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
+            disabled={!(selectedMake || selectedModel || selectedYear || selectedTopic || selectedSentiment || searchTerm)}
+            title="Reset filters: show every make, model, year, topic and sentiment, and clear the search" />
+          <label className="verbatim-search">
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            <input type="text" aria-label="Search feedback" placeholder="Search quotes, trims, topics…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+          </label>
+        </div>}
       />
       <main className="max-w-6xl mx-auto px-4 sm:px-8 py-6">
 
@@ -209,87 +232,6 @@ export default function VerbatimsPage({
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
             <p className="text-xs text-slate-500 font-medium">Neutral / Observations</p>
             <p className="text-2xl font-bold text-slate-700 mt-1">{stats.neu}</p>
-          </div>
-        </div>
-
-        {/* Filter Bar */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-3">
-            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
-              <span>Make:</span>
-              <select
-                value={selectedMake}
-                onChange={e => setSelectedMake(e.target.value)}
-                className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
-              >
-                <option value="">All Makes</option>
-                {selectedMake && !makes.includes(selectedMake) && <option value={selectedMake}>{selectedMake}</option>}
-                {makes.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </label>
-
-            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
-              <span>Model:</span>
-              <select aria-label="Model" value={selectedModel} onChange={e => setSelectedModel(e.target.value)} className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50">
-                <option value="">All Models</option>
-                {selectedModel && !models.includes(selectedModel) && <option value={selectedModel}>{selectedModel}</option>}
-                {models.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
-              <span>Year:</span>
-              <select aria-label="Year" value={selectedYear} onChange={e => setSelectedYear(e.target.value)} className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50">
-                <option value="">All Years</option>
-                {selectedYear && !years.includes(selectedYear) && <option value={selectedYear}>{selectedYear}</option>}
-                {years.map(y => <option key={y} value={y}>{y}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
-              <span>Topic:</span>
-              <select
-                value={selectedTopic}
-                onChange={e => setSelectedTopic(e.target.value)}
-                className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
-              >
-                <option value="">All Topics</option>
-                {Object.entries(TOPIC_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>{label}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="text-xs font-medium text-slate-600 flex min-w-0 max-w-full items-center gap-1.5">
-              <span>Sentiment:</span>
-              <select
-                value={selectedSentiment}
-                onChange={e => setSelectedSentiment(e.target.value)}
-                className="min-w-0 max-w-full border border-slate-300 rounded-md px-2 py-1 text-sm bg-slate-50"
-              >
-                <option value="">All Sentiments</option>
-                <option value="positive">Positive</option>
-                <option value="negative">Pain Point (Negative)</option>
-                <option value="neutral">Neutral</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="flex min-w-0 items-center gap-2 w-full sm:w-auto">
-            <input
-                type="text"
-                aria-label="Search feedback"
-              placeholder="Search quotes, trims, topics…"
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="w-full min-w-0 sm:w-64 border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            {(selectedMake || selectedModel || selectedYear || selectedTopic || selectedSentiment || searchTerm) && (
-              <button
-                onClick={() => { setSelectedMake(''); setSelectedModel(''); setSelectedYear(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
-                className="text-xs text-slate-500 hover:text-slate-800 underline whitespace-nowrap cursor-pointer"
-              >
-                Reset
-              </button>
-            )}
           </div>
         </div>
 
@@ -439,3 +381,20 @@ export default function VerbatimsPage({
   )
 }
 
+
+/**
+ * One filter in the bar: looks like the Database's filter buttons ("Make: All ▾") but is the browser's own
+ * single-choice dropdown underneath, so it works as before (one value, or All).
+ */
+function SelectFilter({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[]
+}) {
+  return <label className={`multi-filter-button select-filter${value ? ' is-active' : ''}`}>
+    <span className="multi-filter-label">{label}:</span>
+    <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
+      <option value="">All</option>
+      {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+    <span aria-hidden="true">▾</span>
+  </label>
+}
