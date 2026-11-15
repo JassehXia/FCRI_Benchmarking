@@ -5,14 +5,22 @@
  * `data-print-hide` are left out, and each direct child of a `.print-sections` container is a section kept
  * whole on a page where it fits.
  */
-export function printReport(root: HTMLElement | null) {
+export function printReport(root: HTMLElement | null, { brand: withBrand = true, title }: {
+  /** false when `root` draws its own Honda heading (the Benchmark Report) */
+  brand?: boolean
+  /** The browser offers the page title as the PDF's file name */
+  title?: string
+} = {}) {
   if (!root) return window.print()
   root.classList.add('print-root')
   document.documentElement.classList.add('is-printing-report')
-  const brand = brandHeading()
-  root.prepend(brand)
+  const brand = withBrand ? brandHeading() : null
+  if (brand) root.prepend(brand)
+  const pageTitle = document.title
+  if (title) document.title = title
   const done = () => {
-    brand.remove()
+    brand?.remove()
+    document.title = pageTitle
     root.classList.remove('print-root')
     document.documentElement.classList.remove('is-printing-report')
     window.removeEventListener('afterprint', done)
