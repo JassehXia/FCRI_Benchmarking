@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import UserName from '../../UserName'
 import VerbatimOptions from './VerbatimOptions'
 import {
   Bot,
@@ -67,7 +68,7 @@ export default function ChatMessageItem({
         {msg.sender === 'user' ? (
           <span className="flex items-center gap-1 text-slate-300">
             <User className="w-2.5 h-2.5" />
-            <span>You</span>
+            <UserName />
           </span>
         ) : (
           <span className="flex items-center gap-1 text-blue-400">

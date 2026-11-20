@@ -4,7 +4,7 @@ Provides:
 - POST /api/chat: SSE streaming endpoint for conversational queries, workspace window informatics,
   and autonomous scraping triggers against `fcri_features`.
 - GET /api/chat/history: Retrieve recent chat messages for a session.
-- GET /api/chat/sessions: Retrieve all active/saved chat sessions.
+- GET /api/chat/sessions: Retrieve saved chat sessions (everyone's, or one account's with ?owner_id=).
 - DELETE /api/chat/sessions/{session_id}: Delete a chat session and its history.
 """
 import json
@@ -53,6 +53,20 @@ class WorkspaceContext(BaseModel):
     global_filters: Optional[Dict[str, Any]] = None
 
 
+class ChatOwner(BaseModel):
+    """The dashboard account a chat belongs to (accounts live in the browser, so this is just a label)."""
+    id: str = Field(..., max_length=100)
+    name: str = Field("", max_length=200)
+    color: str = Field("", max_length=20)
+
+
+def owner_tags(owner: Optional[ChatOwner]) -> Dict[str, str]:
+    """Saved in each message's metadata so History can show one person's chats, or everyone's with their names."""
+    if not owner:
+        return {}
+    return {"owner_id": owner.id, "owner_name": owner.name, "owner_color": owner.color}
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., max_length=4000)
     session_id: str = Field(..., description="Unique persistent session ID")
@@ -61,6 +75,7 @@ class ChatRequest(BaseModel):
         default=None,
         description="Recent conversational turns sent directly from frontend for rock-solid multi-turn context"
     )
+    owner: Optional[ChatOwner] = Field(default=None, description="The signed-in account that sent the message")
 
 
 def resolve_vehicle_url(brand: str, model: str) -> str:
@@ -290,7 +305,10 @@ def chat_stream(request: ChatRequest):
         session_id=request.session_id,
         sender="user",
         content=request.message,
-        metadata={"workspace_context": request.workspace_context.model_dump() if request.workspace_context else None},
+        metadata={
+            "workspace_context": request.workspace_context.model_dump() if request.workspace_context else None,
+            **owner_tags(request.owner),
+        },
     )
 
     # 1. Establish Multi-turn History (Frontend-assisted primary, Supabase fallback)
@@ -414,6 +432,7 @@ def chat_stream(request: ChatRequest):
                 metadata={
                     "clarification": clarification,
                     "scrape_confirm": scrape_confirm,
+                    **owner_tags(request.owner),
                 },
             )
 
@@ -445,16 +464,17 @@ def get_chat_history(session_id: str):
 
 
 @router.get("/sessions")
-def list_chat_sessions():
-    """List distinct chat sessions with title and last updated timestamp."""
+def list_chat_sessions(owner_id: Optional[str] = None):
+    """List distinct chat sessions with title, last updated timestamp and who they belong to.
+
+    With owner_id, only that account's chats (History); without it, everyone's (Everyone's history).
+    Chats saved before accounts existed have no owner, so they appear only in the everyone list.
+    """
     try:
-        res = (
-            supabase.table("chat_messages")
-            .select("session_id,sender,content,created_at")
-            .order("created_at", desc=True)
-            .limit(200)
-            .execute()
-        )
+        query = supabase.table("chat_messages").select("session_id,sender,content,created_at,metadata")
+        if owner_id:
+            query = query.eq("metadata->>owner_id", owner_id)
+        res = query.order("created_at", desc=True).limit(300).execute()
         rows = res.data or []
         sessions_map: Dict[str, Dict[str, Any]] = {}
         for r in rows:
@@ -468,8 +488,16 @@ def list_chat_sessions():
                     "last_message": r.get("content", "")[:80],
                     "updated_at": r.get("created_at"),
                     "message_count": 0,
+                    "owner_id": None,
+                    "owner_name": None,
+                    "owner_color": None,
                 }
             sessions_map[sid]["message_count"] += 1
+            meta = r.get("metadata") or {}
+            if not sessions_map[sid]["owner_id"] and isinstance(meta, dict) and meta.get("owner_id"):
+                sessions_map[sid]["owner_id"] = meta.get("owner_id")
+                sessions_map[sid]["owner_name"] = meta.get("owner_name") or None
+                sessions_map[sid]["owner_color"] = meta.get("owner_color") or None
             if r.get("sender") == "user" and sessions_map[sid]["title"] in ("New Conversation", ""):
                 text = r.get("content", "").split("\n")[0].strip()
                 sessions_map[sid]["title"] = text[:45] + ("…" if len(text) > 45 else "")

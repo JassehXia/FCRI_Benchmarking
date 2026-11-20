@@ -1702,3 +1702,131 @@ input, select, textarea {
   border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #94a3b8; cursor: text; }
 .verbatim-search:focus-within { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, .15); }
 .verbatim-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #0f172a; font: 500 11px var(--font-sans); }
+
+/* Base page (SignInScreen.tsx): soft grey canvas with a moving web, the Honda logo front and center, then the
+   accounts as frosted-glass rows. Colors come from the theme variables below. */
+.sign-in-page {
+  --si-ink: #15181d; --si-muted: #5f6672; --si-faint: #7d8591;
+  --si-glass: rgba(255, 255, 255, .62); --si-glass-hover: rgba(255, 255, 255, .86); --si-edge: rgba(255, 255, 255, .9);
+  --si-line: rgba(15, 23, 42, .08); --si-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 8px 24px -12px rgba(15, 23, 42, .18);
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; overflow-y: auto; padding: 48px 20px;
+  font-family: var(--font-sans); color: var(--si-ink);
+}
+.sign-in-page.is-light { background: linear-gradient(160deg, #e4e7ec 0%, #eef0f3 45%, #e1e4e9 100%); }
+.sign-in-page.is-dark {
+  --si-ink: #eef1f6; --si-muted: #9aa4b2; --si-faint: #6b7686;
+  --si-glass: rgba(14, 18, 27, .66); --si-glass-hover: rgba(22, 27, 38, .78); --si-edge: rgba(255, 255, 255, .12);
+  --si-line: rgba(255, 255, 255, .08); --si-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px -14px rgba(0, 0, 0, .7);
+  background: linear-gradient(160deg, #0d1018 0%, #121722 50%, #0a0d14 100%);
+}
+.sign-in-main { width: min(360px, 100%); margin: auto 0; }
+.sign-in-brand { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 40px; animation: sign-in-rise .8s cubic-bezier(.2, .7, .2, 1) both; }
+.sign-in-brand img { display: block; height: 64px; width: auto; }
+.sign-in-brand .honda-wordmark { color: #c0392b; font-size: 76px; letter-spacing: .01em; }
+.sign-in-rule { display: block; width: 72px; height: 3px; margin: 20px 0 16px; border-radius: 2px; background: #c0392b; }
+.sign-in-brand h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .02em; color: var(--si-ink); }
+.sign-in-brand p { margin: 6px 0 0; font-size: 10.5px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--si-faint); }
+.sign-in-options, .sign-in-form { animation: sign-in-rise .8s .12s cubic-bezier(.2, .7, .2, 1) both; }
+.sign-in-label { margin: 0 0 12px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--si-faint); }
+/* Frosted glass: rows and the add-account form */
+.sign-in-glass { background: var(--si-glass); border: 1px solid var(--si-edge); box-shadow: var(--si-shadow); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); }
+.sign-in-form { padding: 20px; border-radius: 18px; }
+.sign-in-accounts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sign-in-accounts li { position: relative; transition: opacity .3s ease, transform .3s ease; }
+.sign-in-account { display: flex; width: 100%; align-items: center; gap: 14px; padding: 12px 40px 12px 12px; border-radius: 16px; color: var(--si-ink); cursor: pointer; transition: background-color .2s, box-shadow .25s, transform .25s cubic-bezier(.2, .7, .2, 1); }
+.sign-in-account:hover:not(:disabled) { background: var(--si-glass-hover); transform: translateY(-2px); box-shadow: var(--si-shadow), 0 14px 30px -16px rgba(15, 23, 42, .35); }
+.sign-in-account:focus-visible { outline: 2px solid #c0392b; outline-offset: 2px; }
+.sign-in-account:disabled { cursor: default; }
+.sign-in-account-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.sign-in-account-detail { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--si-muted); }
+.sign-in-avatar { display: flex; flex: none; width: 38px; height: 38px; align-items: center; justify-content: center; border-radius: 999px; font-size: 12.5px; font-weight: 700; letter-spacing: .02em;
+  box-shadow: 0 0 0 2px var(--si-edge), 0 0 0 3.5px color-mix(in srgb, var(--ring) 35%, transparent); }
+.sign-in-chevron { color: var(--si-faint); transition: transform .25s cubic-bezier(.2, .7, .2, 1), color .2s; }
+.sign-in-account:hover:not(:disabled) .sign-in-chevron { transform: translateX(3px); color: var(--si-ink); }
+.sign-in-remove { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); padding: 5px; border-radius: 8px; color: var(--si-muted); cursor: pointer; opacity: 0; transition: opacity .15s, background-color .15s; }
+.sign-in-remove:hover { background: var(--si-line); color: var(--si-ink); }
+.sign-in-accounts li:hover .sign-in-remove, .sign-in-remove:focus-visible { opacity: 1; }
+.sign-in-accounts li:hover .sign-in-chevron { visibility: hidden; }
+.sign-in-add { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 500; color: var(--si-muted); background: transparent; cursor: pointer; transition: color .2s, background-color .2s, opacity .3s ease; }
+.sign-in-add:hover:not(:disabled) { color: var(--si-ink); background: var(--si-line); }
+.sign-in-add-icon { display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 999px; border: 1px dashed var(--si-faint); transition: border-color .2s, color .2s; }
+.sign-in-add:hover:not(:disabled) .sign-in-add-icon { border-color: #c0392b; color: #c0392b; }
+.sign-in-note { margin: 36px 0 0; text-align: center; font-size: 10.5px; letter-spacing: .02em; color: var(--si-faint); transition: opacity .3s ease; animation: sign-in-rise .8s .2s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes sign-in-rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* Opening the app: the other options fade, the chosen account comes forward, then the whole screen lifts away */
+.sign-in-page.is-leaving .sign-in-accounts li:not(.is-chosen), .sign-in-page.is-leaving .sign-in-add, .sign-in-page.is-leaving .sign-in-note { opacity: 0; transform: translateY(6px); }
+.sign-in-page.is-leaving li.is-chosen .sign-in-account { border-color: #c0392b !important; box-shadow: 0 14px 34px -14px rgba(192, 57, 43, .6); transform: scale(1.04); transition: transform .45s cubic-bezier(.2, .7, .2, 1), box-shadow .45s ease, border-color .3s ease; }
+.sign-in-page.is-leaving li.is-chosen .sign-in-avatar { animation: sign-in-pulse .6s ease both; }
+.sign-in-page.is-leaving { animation: sign-in-out .45s .62s ease-in-out forwards; }
+/* The wave behind goes softly out of focus straight away, before the screen changes */
+.sign-in-page.is-leaving .dots-background { filter: blur(6px); opacity: .75; will-change: filter; transition: filter .45s ease-out, opacity .45s ease-out; }
+@keyframes sign-in-pulse { 40% { transform: scale(1.18); } 100% { transform: scale(1.06); } }
+@keyframes sign-in-out { to { opacity: 0; transform: scale(1.03); } }
+/* The app arriving just after */
+.app-enter { animation: app-enter .55s cubic-bezier(.2, .7, .2, 1) both; animation-play-state: paused; }
+.app-enter.is-ready { animation-play-state: running; }
+@keyframes app-enter { from { opacity: 0; transform: scale(.985); } }
+@media (prefers-reduced-motion: reduce) {
+  .sign-in-brand, .sign-in-options, .sign-in-form, .sign-in-note, .app-enter, .sign-in-page.is-leaving { animation: none !important; }
+}
+/* The profile circle as a color button: a small palette badge says it can be clicked */
+.profile-color-button { transition: transform .15s, box-shadow .15s; }
+.profile-color-button:hover { transform: scale(1.06); box-shadow: 0 0 0 3px rgba(192, 57, 43, .18); }
+.profile-color-badge { position: absolute; right: -3px; bottom: -3px; display: flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #444; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.color-wheel-lightness { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 999px; outline: none; cursor: pointer; }
+.color-wheel-lightness::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 999px; background: #fff; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.3), 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+.color-wheel-lightness::-moz-range-thumb { width: 14px; height: 14px; border-radius: 999px; background: #fff; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.3); cursor: pointer; }
+/* A name inside a red scrape notice: on a white chip so the person's own color stays readable */
+.notice-name { display: inline-block; padding: 0 6px; border-radius: 4px; background: #fff; line-height: 1.5; }
+/* The start screen shown over the running app (Honda logo / Switch account): above everything in the app */
+.sign-in-page.is-over-app { z-index: 2000; animation: sign-in-over .35s ease both; }
+.sign-in-page.is-over-app.is-leaving { animation: sign-in-out .45s .62s ease-in-out forwards; }
+@keyframes sign-in-over { from { opacity: 0; } }
+/* A new tab waits at zero width until the page it opened has drawn, then grows in smoothly (see holdGrowIn) */
+.tab-strip-tabs > .workspace-tab[data-enter="hold"] { animation-play-state: paused; }
+
+/* The base page's background (GlowBackground.tsx): large soft shapes of grey, silver and white light drifting and
+   blending behind the logo and accounts. Each loops in 14 to 22 seconds; each layer leans toward the mouse. */
+.sign-in-main { position: relative; z-index: 1; }
+.glow-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; --mx: 0; --my: 0; }
+.glow-layer { position: absolute; inset: 0; transition: transform 1.2s cubic-bezier(.2, .7, .2, 1); }
+.glow-layer-1 { transform: translate(calc(var(--mx) * 30px), calc(var(--my) * 22px)); }
+.glow-layer-2 { transform: translate(calc(var(--mx) * -44px), calc(var(--my) * -30px)); }
+.glow-layer-3 { transform: translate(calc(var(--mx) * 56px), calc(var(--my) * 40px)); }
+.glow-layer-4 { transform: translate(calc(var(--mx) * -24px), calc(var(--my) * 34px)); }
+.glow-layer-5 { transform: translate(calc(var(--mx) * 40px), calc(var(--my) * -26px)); }
+/* Soft edges come from each shape's own radial gradient (no blur filter, which is slow to draw at this size) */
+.glow-shape { position: absolute; display: block; border-radius: 50%; will-change: transform; }
+.glow-1 { width: 58vmax; height: 46vmax; left: -14vmax; top: -16vmax; animation: glow-drift-1 18s ease-in-out infinite alternate; }
+.glow-2 { width: 50vmax; height: 50vmax; right: -16vmax; top: -8vmax; animation: glow-drift-2 22s ease-in-out infinite alternate; }
+.glow-3 { width: 54vmax; height: 40vmax; left: 6vmax; bottom: -20vmax; animation: glow-drift-3 20s ease-in-out infinite alternate; }
+.glow-4 { width: 38vmax; height: 38vmax; right: 6vmax; bottom: -10vmax; animation: glow-drift-4 16s ease-in-out infinite alternate; }
+.glow-5 { width: 34vmax; height: 30vmax; left: 32vmax; top: 18vmax; animation: glow-drift-5 14s ease-in-out infinite alternate; }
+/* Light: a mid grey page with deep slate, silver and bright white shapes, so every shape is clearly visible */
+.glow-bg.is-light { background: #d9dde3; }
+.glow-bg.is-light .glow-1 { background: radial-gradient(closest-side, #9aa3b1, #9aa3b100 100%); }
+.glow-bg.is-light .glow-2 { background: radial-gradient(closest-side, #ffffff, #ffffff00 100%); }
+.glow-bg.is-light .glow-3 { background: radial-gradient(closest-side, #f4f6f9, #f4f6f900 100%); }
+.glow-bg.is-light .glow-4 { background: radial-gradient(closest-side, #aab3c0, #aab3c000 100%); }
+.glow-bg.is-light .glow-5 { background: radial-gradient(closest-side, #ffffff, #ffffff00 100%); opacity: .9; }
+/* Dark: a near-black page with steel, slate and soft white light */
+.glow-bg.is-dark { background: #0b0e14; }
+.glow-bg.is-dark .glow-1 { background: radial-gradient(closest-side, #3a4456, #3a445600 100%); }
+.glow-bg.is-dark .glow-2 { background: radial-gradient(closest-side, #5b6678, #5b667800 100%); opacity: .55; }
+.glow-bg.is-dark .glow-3 { background: radial-gradient(closest-side, #2a3242, #2a324200 100%); }
+.glow-bg.is-dark .glow-4 { background: radial-gradient(closest-side, #8892a3, #8892a300 100%); opacity: .32; }
+.glow-bg.is-dark .glow-5 { background: radial-gradient(closest-side, #c9d1dc, #c9d1dc00 100%); opacity: .22; }
+@keyframes glow-drift-1 { 50% { transform: translate(18vmax, 12vmax) scale(1.15) rotate(20deg); } 100% { transform: translate(30vmax, 4vmax) scale(.95) rotate(-10deg); } }
+@keyframes glow-drift-2 { 50% { transform: translate(-22vmax, 16vmax) scale(.85) rotate(-25deg); } 100% { transform: translate(-8vmax, 30vmax) scale(1.15) rotate(10deg); } }
+@keyframes glow-drift-3 { 50% { transform: translate(24vmax, -14vmax) scale(1.2) rotate(15deg); } 100% { transform: translate(40vmax, -4vmax) scale(.9); } }
+@keyframes glow-drift-4 { 50% { transform: translate(-26vmax, -18vmax) scale(1.25); } 100% { transform: translate(-40vmax, -6vmax) scale(.95) rotate(20deg); } }
+@keyframes glow-drift-5 { 50% { transform: translate(-18vmax, 14vmax) scale(1.3); } 100% { transform: translate(16vmax, -10vmax) scale(.85); } }
+@media (prefers-reduced-motion: reduce) { .glow-shape { animation: none !important; } .glow-layer { transition: none; } }
+/* The base page's dot ribbon (DotsBackground.tsx): a canvas filling a white page; the ribbon is lighter behind the
+   logo and accounts so their text stays crisp */
+.dots-background { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0;
+  -webkit-mask-image: radial-gradient(ellipse 22% 30% at 50% 50%, rgba(0, 0, 0, .6), #000 100%);
+  mask-image: radial-gradient(ellipse 22% 30% at 50% 50%, rgba(0, 0, 0, .6), #000 100%); }
+/* White page: the account rows get a fine edge so they still read as cards on white */
+.sign-in-page.is-white { background: #fff; --si-glass: rgba(255, 255, 255, .78); --si-glass-hover: #fff; --si-edge: #e5e7eb; }

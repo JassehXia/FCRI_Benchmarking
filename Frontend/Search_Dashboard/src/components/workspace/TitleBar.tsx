@@ -12,6 +12,8 @@ import type { WindowId, SplitMode, ActivityId } from '../../types/workspace'
 import { ALL_WINDOWS, MENUS, type MenuName } from './windowRegistry'
 import SlidesPanel from '../../SlidesPanel'
 import ThemeToggle from '../../ThemeToggle'
+import ProfileMenu from '../../ProfileMenu'
+import { goToHomeScreen } from '../../profile'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
@@ -68,19 +70,22 @@ export default function TitleBar({
     <header className="theme-titlebar h-9 bg-slate-950 text-slate-300 flex items-center justify-between px-3 text-xs select-none border-b border-slate-800 shrink-0 z-30">
       {/* App Branding & Menu Bar */}
       <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onHome}
-          aria-label="Go to FCRI Benchmarking Studio home"
-          className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-slate-900 cursor-pointer"
-        >
-          {/* Honda wordmark: the official logo file when it is added as public/honda-logo.svg, otherwise typed in a
-              close match (heavy, upright, extra-wide letters) */}
-          <img src="/honda-logo.svg" alt="Honda" className="honda-logo-img" onError={event => { event.currentTarget.hidden = true; (event.currentTarget.nextElementSibling as HTMLElement | null)?.removeAttribute('hidden') }} />
-          <span hidden className="honda-wordmark theme-brand">HONDA</span>
+        <div className="flex items-center gap-1">
+          {/* Honda logo: back to the start screen (the accounts), with the app and its tabs kept underneath */}
+          <button type="button" onClick={goToHomeScreen} aria-label="Go to the start screen" title="Start screen"
+            className="flex items-center px-1.5 py-1 rounded hover:bg-slate-900 cursor-pointer">
+            {/* Honda wordmark: the official logo file when it is added as public/honda-logo.svg, otherwise typed in a
+                close match (heavy, upright, extra-wide letters) */}
+            <img src="/honda-logo.svg" alt="Honda" className="honda-logo-img" onError={event => { event.currentTarget.hidden = true; (event.currentTarget.nextElementSibling as HTMLElement | null)?.removeAttribute('hidden') }} />
+            <span hidden className="honda-wordmark theme-brand">HONDA</span>
+          </button>
           <span className="h-4 w-px bg-slate-700" aria-hidden="true" />
-          <span className="font-bold text-white tracking-wide text-xs">FCRI Benchmarking Studio</span>
-        </button>
+          {/* The name: the app's Home tab, without closing any tabs */}
+          <button type="button" onClick={onHome} aria-label="Go to FCRI Benchmarking Studio home" title="Home"
+            className="px-1.5 py-0.5 rounded hover:bg-slate-900 cursor-pointer font-bold text-white tracking-wide text-xs">
+            FCRI Benchmarking Studio
+          </button>
+        </div>
       </div>
 
       {/* Search bar: opens the search panel (windows, makes and models) */}
@@ -109,6 +114,8 @@ export default function TitleBar({
         </button>
         <ThemeToggle />
         <SlidesPanel />
+        {/* Profile circle: the very top-right corner */}
+        <ProfileMenu />
       </div>
     </header>
   )

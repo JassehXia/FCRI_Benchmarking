@@ -15,6 +15,7 @@ import ChatHistoryDrawer from './components/chat/ChatHistoryDrawer'
 import ChatInputBox from './components/chat/ChatInputBox'
 import StartScrapeModal, { type ScrapeForm } from './components/chat/StartScrapeModal'
 import { SCRAPE_LIMITS, scrapeProblems } from './components/chat/scrapeRules'
+import { useProfile } from './profile'
 import { claimHistoryLoad, currentSessionId, jobFor, newSessionId, setIsTyping, setMessages, setSessionId, trackScrape, useChatState, useScrapeJobs } from './components/chat/chatStore'
 
 export type { ChatAction, ScrapeConfirmData, ChatMessage, SavedSession }
@@ -46,7 +47,7 @@ export default function ChatbotSidebar({
   /** A scrape asked for outside the chat (Database trim form → "Save & scrape the rest"); runs like the Start Scrape form. */
   scrapeRequest?: ScrapeRequest | null
 }) {
-  // Each page load starts a fresh chat session (saved sessions remain in Global History). Session, messages and
+  // Each page load starts a fresh chat session (saved sessions remain in History). Session, messages and
   // running scrapes are kept in chatStore, so they survive the panel closing.
   const { sessionId, messages: stored, isTyping } = useChatState()
   // Scrape messages show their run's latest progress, which chatStore keeps polling while the chat is closed
@@ -56,15 +57,28 @@ export default function ChatbotSidebar({
     return scrapeJob === m.scrapeJob ? m : { ...m, scrapeJob }
   }), [stored, sessionId, jobs])
 
-  // 2. Saved Sessions Index
-  const [sessions, setSessions] = useState<SavedSession[]>(() => {
+  // 2. Saved sessions: the signed-in account's own chats (History), kept per account in this browser and merged with
+  // the server's copy, plus everyone's chats combined (the Everyone view of History).
+  const me = useProfile()
+  const meId = me?.id ?? 'guest'
+  const indexKey = `fcri_chat_sessions_index_${meId}`
+  const readIndex = (key: string): SavedSession[] => {
     try {
-      const stored = localStorage.getItem('fcri_chat_sessions_index')
+      const stored = localStorage.getItem(key)
       return stored ? JSON.parse(stored) : []
     } catch {
       return []
     }
-  })
+  }
+  const [sessions, setSessions] = useState<SavedSession[]>(() => readIndex(indexKey))
+  const [everyoneSessions, setEveryoneSessions] = useState<SavedSession[]>([])
+  const [historyScope, setHistoryScope] = useState<'mine' | 'everyone'>('mine')
+  // Everyone's chats from the server, plus this account's newest ones the server has not listed yet
+  const everyoneView = useMemo(() => {
+    const listed = new Set(everyoneSessions.map(s => s.session_id))
+    return [...sessions.filter(s => !listed.has(s.session_id)), ...everyoneSessions]
+      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+  }, [sessions, everyoneSessions])
 
   const [showHistoryView, setShowHistoryView] = useState(false)
   // Docked chat blown up to the whole window; Escape shrinks it back
@@ -98,14 +112,25 @@ export default function ChatbotSidebar({
   const scrapeMakes = useMemo(() => distinct('maker'), [rows])
   const scrapeSegments = useMemo(() => distinct('class'), [rows])
 
-  // Save the history index locally so it remains available during the session.
+  // Save the history index locally (per account) so it remains available during the session.
+  const sessionsKey = useRef(indexKey)
   useEffect(() => {
     try {
-      localStorage.setItem('fcri_chat_sessions_index', JSON.stringify(sessions))
+      localStorage.setItem(sessionsKey.current, JSON.stringify(sessions))
     } catch {
       // ignore
     }
   }, [sessions])
+
+  // Switching accounts shows that account's history and starts it a fresh chat, so one person's conversation never
+  // carries on under someone else's name.
+  useEffect(() => {
+    if (sessionsKey.current === indexKey) return
+    sessionsKey.current = indexKey
+    setSessions(readIndex(indexKey))
+    handleStartNewChat()
+    refreshSessionsList()
+  }, [indexKey])
 
   // Cache messages of active session to localStorage
   useEffect(() => {
@@ -163,11 +188,24 @@ export default function ChatbotSidebar({
   }, [sessionId])
 
   async function refreshSessionsList() {
+    const byNewest = (list: SavedSession[]) =>
+      list.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
     try {
       const res = await fetch('/api/chat/sessions')
       if (res.ok) {
         const data = await res.json()
-        if (Array.isArray(data.sessions)) {
+        if (Array.isArray(data.sessions)) setEveryoneSessions(byNewest(data.sessions))
+      }
+    } catch {
+      // silent catch
+    }
+    if (!me) return
+    const asked = me.id
+    try {
+      const res = await fetch(`/api/chat/sessions?owner_id=${encodeURIComponent(asked)}`)
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data.sessions) && sessionsKey.current === `fcri_chat_sessions_index_${asked}`) {
           setSessions(prev => {
             const map = new Map<string, SavedSession>()
             for (const s of data.sessions) {
@@ -222,6 +260,7 @@ export default function ChatbotSidebar({
       // ignore
     }
     setSessions(prev => prev.filter(s => s.session_id !== sid))
+    setEveryoneSessions(prev => prev.filter(s => s.session_id !== sid))
     if (sessionId === sid) {
       handleStartNewChat()
     }
@@ -246,6 +285,9 @@ export default function ChatbotSidebar({
             last_message: firstUserPrompt,
             updated_at: now,
             message_count: 1,
+            owner_id: me?.id ?? null,
+            owner_name: me?.name ?? null,
+            owner_color: me?.color ?? null,
           },
           ...prev,
         ]
@@ -298,6 +340,7 @@ export default function ChatbotSidebar({
           session_id: sessionId,
           workspace_context: workspaceContext || null,
           recent_history: recentHistory,
+          owner: me ? { id: me.id, name: me.name, color: me.color } : null,
         }),
       })
 
@@ -573,10 +616,10 @@ export default function ChatbotSidebar({
                   ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
                   : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
               }`}
-              title="Every saved chat, from everyone using the app"
+              title="Your saved chats (switch to Everyone to see all chats combined)"
             >
               <History className="w-3.5 h-3.5" />
-              <span>Global History</span>
+              <span>History</span>
               {sessions.length > 0 && (
                 <span className="ml-1 text-[10px] px-1.5 bg-slate-800 rounded-full text-slate-300 font-mono">
                   {sessions.length}
@@ -601,7 +644,10 @@ export default function ChatbotSidebar({
         {showHistoryView ? (
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl mx-auto w-full">
             <ChatHistoryDrawer
-              sessions={sessions}
+              sessions={historyScope === 'mine' ? sessions : everyoneView}
+              scope={historyScope}
+              onScopeChange={setHistoryScope}
+              myId={me?.id ?? null}
               currentSessionId={sessionId}
               onOpenSession={handleOpenSession}
               onDeleteSession={handleDeleteSession}
@@ -682,10 +728,10 @@ export default function ChatbotSidebar({
                 ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
-            title="Every saved chat, from everyone using the app"
+            title="Your saved chats (switch to Everyone to see all chats combined)"
           >
             <History className="w-3 h-3" />
-            <span>Global History</span>
+            <span>History</span>
             {sessions.length > 0 && (
               <span className="ml-0.5 text-[9px] px-1 bg-slate-800 rounded-full text-slate-300 font-mono">
                 {sessions.length}
@@ -717,7 +763,10 @@ export default function ChatbotSidebar({
       {/* Main Content Area */}
       {showHistoryView ? (
         <ChatHistoryDrawer
-          sessions={sessions}
+          sessions={historyScope === 'mine' ? sessions : everyoneView}
+          scope={historyScope}
+          onScopeChange={setHistoryScope}
+          myId={me?.id ?? null}
           currentSessionId={sessionId}
           onOpenSession={handleOpenSession}
           onDeleteSession={handleDeleteSession}

@@ -204,6 +204,18 @@ export default function EditorPane({
     if (next !== tabBasis) setTabBasis(next)
   })
 
+  /** A new tab waits (invisible, its grow-in paused) until the page that opened with it has finished drawing, then
+   * grows in one smooth motion. Started at once, the grow-in stalled partway while that page drew (the tab showed
+   * part of its name, paused, then jumped to full width). */
+  const holdGrowIn = (el: HTMLElement | null) => {
+    if (!el || el.dataset.grown) return
+    el.dataset.grown = '1'
+    el.dataset.enter = 'hold'
+    const go = () => { delete el.dataset.enter }
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o: { timeout: number }) => number }).requestIdleCallback
+    requestAnimationFrame(() => (idle ? idle(go, { timeout: 160 }) : window.setTimeout(go, 80)))
+  }
+
   /** Hovering a tab: land before it on its left half, after it on its right half. */
   // Uses where the tab sits in the layout, not where it is drawn mid-slide, so a tab gliding under the pointer
   // cannot flip the decision back and forth
@@ -261,7 +273,7 @@ export default function EditorPane({
               gapAt === index ? gapTab : null,
               <div
                 key={tab.key}
-                ref={el => { if (el) tabEls.current.set(tab.key, el); else tabEls.current.delete(tab.key) }}
+                ref={el => { if (el) { tabEls.current.set(tab.key, el); holdGrowIn(el) } else tabEls.current.delete(tab.key) }}
                 onAnimationEnd={settle}
                 onTransitionEnd={e => { if (e.propertyName === 'flex-basis') settle() }}
                 draggable
@@ -303,7 +315,7 @@ export default function EditorPane({
 
           {/* Home tab: stands for the home screen while it shows; opening a window from it takes its place.
               With other tabs open, its X goes back to the last one. */}
-          {!showContent && <div className="workspace-tab is-active font-medium shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 text-xs relative group cursor-default" title="Home"
+          {!showContent && <div ref={holdGrowIn} className="workspace-tab is-active font-medium shrink-0 mt-1 ml-0.5 px-3 flex items-center gap-2 rounded-t-lg border border-b-0 border-slate-800 text-xs relative group cursor-default" title="Home"
             // Measured again once it has grown in: measured mid-animation it would keep a squeezed size
             onAnimationEnd={settle} onTransitionEnd={e => { if (e.propertyName === 'flex-basis') settle() }}>
             <Home className="w-3.5 h-3.5 shrink-0" />

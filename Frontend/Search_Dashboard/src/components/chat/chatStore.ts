@@ -1,6 +1,7 @@
 // The chat's session, messages and "waiting for a reply" flag live here rather than in ChatbotSidebar, so closing the
 // chat panel (or switching to the landing chat) keeps them: a running scrape keeps polling and updating its message,
 // and the panel shows the same conversation when it opens again. Kept for the page load only.
+import { currentProfile } from '../../profile'
 import { useSyncExternalStore, type SetStateAction } from 'react'
 import { DEFAULT_WELCOME_MSG, type ChatMessage, type ScrapeJobState } from './types'
 
@@ -39,6 +40,8 @@ export type TrackedScrape = ScrapeJobState & {
   progress?: number, remainingSeconds?: number | null
   /** When the run was seen to end (ms), so the bottom bar can show it full for a moment before hiding. */
   endedAt?: number
+  /** The account that started it, so notices can say who ("Emalena Brkic started scraping…") in their color */
+  startedBy?: { name: string, color: string }
 }
 
 const JOBS_KEY = 'fcri_scrape_jobs'
@@ -61,7 +64,8 @@ export const vehicleOf = (c: { year: number | string, brand: string, model: stri
 /** Starts following a run that was just queued for message `msgId` of the current session. */
 export function trackScrape(runId: number, msgId: string, car: { brand: string, model: string, year: number }) {
   setJob(runId, { run_id: runId, status: 'queued', phase: 'Starting autonomous agent...', steps: 0, complete: false,
-    vehicle: vehicleOf(car), ...car, progress: 0.02, remainingSeconds: null, sessionId: state.sessionId, msgId, startedAt: Date.now() })
+    vehicle: vehicleOf(car), ...car, progress: 0.02, remainingSeconds: null, sessionId: state.sessionId, msgId, startedAt: Date.now(),
+    startedBy: (me => me ? { name: me.name, color: me.color } : undefined)(currentProfile()) })
   notify('started', runId)
   poll(runId)
 }
