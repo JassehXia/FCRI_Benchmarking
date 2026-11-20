@@ -1,6 +1,8 @@
 import { useMemo, useState, useEffect } from 'react'
 import { Check, AlertTriangle, Info, MessageSquareQuote, Plus, Search, X } from 'lucide-react'
 import SheetHeader from './SheetHeader'
+import UserName from './UserName'
+import { useProfile } from './profile'
 import { ResetFilters } from './filterControls'
 import { SCRAPE_FINISHED } from './components/chat/chatStore'
 
@@ -19,6 +21,8 @@ export type Verbatim = {
   context: string
   date: string
   manual?: boolean
+  /** Who added a manual quote, in their color */
+  addedBy?: { name: string, color: string }
 }
 
 const TOPIC_LABELS: Record<Verbatim['topic'], string> = {
@@ -105,6 +109,7 @@ export default function VerbatimsPage({
   }, [initialSentiment])
   const [searchTerm, setSearchTerm] = useState('')
   const [showAddModal, setShowAddModal] = useState(false)
+  const me = useProfile()
 
   // New verbatim draft form state
   const [draft, setDraft] = useState<Partial<Verbatim>>({
@@ -163,6 +168,7 @@ export default function VerbatimsPage({
       sentiment: (draft.sentiment as Verbatim['sentiment']) || 'positive',
       sourceType: (draft.sourceType as Verbatim['sourceType']) || 'internal',
       sourceName: draft.sourceName?.trim() || 'Internal Engineering Review',
+      addedBy: me ? { name: me.name, color: me.color } : undefined,
       quote: draft.quote!.trim(),
       context: draft.context?.trim() || 'Seat comfort feedback',
       date: new Date().toISOString().slice(0, 10),
@@ -293,7 +299,9 @@ export default function VerbatimsPage({
                   {v.sourceUrl && /^https?:\/\//i.test(v.sourceUrl)
                     ? <a className="font-medium text-blue-700 underline" href={v.sourceUrl} target="_blank" rel="noopener noreferrer">{v.sourceName}</a>
                     : <span className="font-medium text-slate-600">{v.sourceName}</span>}
-                  <span className="block mt-1">{v.manual ? 'Manual · unverified' : v.sourceType === 'owner' ? 'Owner feedback' : 'Expert review'}</span>
+                  <span className="block mt-1">{v.manual
+                    ? (v.addedBy ? <>Added by <UserName name={v.addedBy.name} color={v.addedBy.color} /> · unverified</> : 'Manual · unverified')
+                    : v.sourceType === 'owner' ? 'Owner feedback' : 'Expert review'}</span>
                 </div>
                 <span>{v.date || 'Publication date unknown'}</span>
               </div>

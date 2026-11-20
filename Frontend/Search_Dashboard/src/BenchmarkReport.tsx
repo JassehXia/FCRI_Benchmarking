@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom'
 import { Download, FileText, RotateCcw, X } from 'lucide-react'
 import { modelName, type Row } from './features'
 import { printReport } from './printReport'
+import UserName from './UserName'
+import { useProfile } from './profile'
 import {
   CAT_FILL, CAT_INK, CODE, LEVEL, buildReport, displayName, draftSummary, money, priceRange, suggestCompetitors, yearsOf,
   type Cell, type FeatureLine, type Report, type Vehicle,
@@ -196,6 +198,7 @@ function ReportDocument({ ref, report, year, summary, show, quotes, filterText }
   ref: Ref<HTMLElement>; report: Report; year: string; summary: string; show: (id: SectionId) => boolean
   quotes: Record<string, Quote[]>; filterText: string
 }) {
+  const preparer = useProfile()
   const me = report.vehicles[0]
   const Title = ({ children }: { children: ReactNode }) =>
     <h2 style={{ fontSize: 15, fontWeight: 700, color: INK, margin: '0 0 10px', paddingBottom: 6, borderBottom: `1px solid ${LINE}` }}>{children}</h2>
@@ -214,6 +217,7 @@ function ReportDocument({ ref, report, year, summary, show, quotes, filterText }
           </h1>
           <p style={{ fontSize: 12, color: INK2, margin: 0 }}>
             {[me.segment && `${me.segment} segment`, `Generated ${today()}`, `Data last updated ${longDate(report.stats.lastUpdated)}`].filter(Boolean).join('  ·  ')}
+            {preparer && <>{'  ·  '}Prepared by <UserName /></>}
           </p>
         </section>
 

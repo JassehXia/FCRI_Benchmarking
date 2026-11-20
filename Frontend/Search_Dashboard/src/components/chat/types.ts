@@ -57,6 +57,10 @@ export type SavedSession = {
   last_message?: string
   updated_at: string
   message_count: number
+  /** The account that had this chat (none for chats saved before accounts existed) */
+  owner_id?: string | null
+  owner_name?: string | null
+  owner_color?: string | null
 }
 
 export const DEFAULT_WELCOME_MSG: ChatMessage = {

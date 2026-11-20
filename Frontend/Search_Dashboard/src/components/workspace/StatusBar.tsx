@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import UserName from '../../UserName'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import type { SplitMode } from '../../types/workspace'
 import { dismissNotice, useScrapeJobs, useScrapeNotices, type ScrapeNotice, type TrackedScrape } from '../chat/chatStore'
@@ -45,7 +46,9 @@ function Notice({ notice, job, onView }: { notice: ScrapeNotice, job?: TrackedSc
     <div role="status" className="scrape-notice relative flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-600 pl-3 pr-1.5 py-1.5 text-xs text-white shadow-lg">
       <span className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 h-3 w-3 rotate-45 bg-blue-600" aria-hidden="true" />
       <span className="relative font-medium">
-        {notice.kind === 'started' && <>Scrape started. See its progress here</>}
+        {notice.kind === 'started' && (job?.startedBy
+          ? <><span className="notice-name"><UserName name={job.startedBy.name} color={job.startedBy.color} /></span> started scraping {vehicle}. See its progress here</>
+          : <>Scrape started. See its progress here</>)}
         {notice.kind === 'finished' && <>{vehicle} is done scraping.</>}
         {notice.kind === 'failed' && <>{vehicle} stopped before finishing.</>}
       </span>

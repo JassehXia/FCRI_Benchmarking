@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useMemo, useRef } from 'react'
+import { Fragment, memo, useEffect, useState, useMemo, useRef, type ReactNode } from 'react'
 import { Database, Home } from 'lucide-react'
 import type { WindowId, SplitMode, ActivityId, BottomPanelTab, WindowConfig } from './types/workspace'
 import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistry'
@@ -527,6 +527,13 @@ export default function VSCodeWorkspace() {
     setBottomPanelTab('evidence')
   }
 
+  // Open tabs only redraw when something they show changes (see KeptTab), so the actions they hold go through
+  // these, which always call the latest version
+  const latest = useRef({ openWindow, handleOpenEvidence })
+  latest.current = { openWindow, handleOpenEvidence }
+  const openWindowNow: typeof openWindow = (...args) => latest.current.openWindow(...args)
+  const openEvidenceNow: typeof handleOpenEvidence = (...args) => latest.current.handleOpenEvidence(...args)
+
   function renderTab(tab: Tab | undefined, paneNumber: number) {
     if (!tab) return null
     const { windowId } = tab
@@ -535,7 +542,7 @@ export default function VSCodeWorkspace() {
 
     switch (windowId) {
       case 'home':
-        return <HomeScreen key={compKey} paneNumber={paneNumber} onOpenWindow={(id, pane, split, config) => openWindow(id, pane, split, config, split ? undefined : tab.key)} />
+        return <HomeScreen key={compKey} paneNumber={paneNumber} onOpenWindow={(id, pane, split, config) => openWindowNow(id, pane, split, config, split ? undefined : tab.key)} />
       case 'insights':
         return (
           <SeatInsights
@@ -545,13 +552,13 @@ export default function VSCodeWorkspace() {
           />
         )
       case 'graphdashboard':
-        return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
+        return <GraphDashboard key={compKey} onOpen={id => openWindowNow('builder', paneNumber, false, { graphSessionId: id })} />
       case 'winloss':
         return (
           <WinLossBenchmark
             key={compKey}
             rows={yearRows}
-            onOpenEvidence={handleOpenEvidence}
+            onOpenEvidence={openEvidenceNow}
             targetModelPattern={cfg.targetModelPattern ?? 'cr-v'}
             compModelPattern={cfg.compModelPattern ?? 'rav4'}
           />
@@ -566,7 +573,7 @@ export default function VSCodeWorkspace() {
             focusModel={cfg.model}
             focusYear={cfg.year}
             globalFilters={{ maker: globalMaker, year: globalYear }}
-            onOpenGraphs={() => openWindow('graphdashboard', paneNumber, false)}
+            onOpenGraphs={() => openWindowNow('graphdashboard', paneNumber, false)}
           />
         )
       case 'builder':
@@ -577,11 +584,11 @@ export default function VSCodeWorkspace() {
               key={compKey}
               sessionId={cfg.graphSessionId}
               globalFilters={{ maker: globalMaker, year: globalYear }}
-              onDashboard={() => openWindow('graphdashboard', paneNumber, false)}
+              onDashboard={() => openWindowNow('graphdashboard', paneNumber, false)}
             />
           )
         }
-        return <GraphDashboard key={compKey} onOpen={id => openWindow('builder', paneNumber, false, { graphSessionId: id })} />
+        return <GraphDashboard key={compKey} onOpen={id => openWindowNow('builder', paneNumber, false, { graphSessionId: id })} />
       case 'verbatims':
         return (
           <VerbatimsPage
@@ -767,7 +774,9 @@ export default function VSCodeWorkspace() {
                   onTabDragEnd={() => setDraggedTab(null)}
                   onOpenWindow={openWindow}
                   // Every open tab stays mounted (only the active one is shown), so switching back is instant: no reload, same scroll and settings
-                  content={pane.tabs.map(t => <div key={t.key} hidden={t.key !== pane.active} className="tab-view"><TabErrorBoundary name={tabView(t).title}>{renderTab(t, index + 1)}</TabErrorBoundary></div>)}
+                  content={pane.tabs.map(t => <KeptTab key={t.key} tab={t} active={t.key === pane.active} title={tabView(t).title}
+                    deps={[index + 1, globalMaker, globalYear, refreshCount, t.windowId === 'winloss' ? yearRows : null]}
+                    render={() => renderTab(t, index + 1)} />)}
                   renderLanding={
                     panes.length === 1 && !hasOpenTabs && chatLandingOpen
                       ? () => (
@@ -840,3 +849,17 @@ export default function VSCodeWorkspace() {
     </div>
   )
 }
+
+/**
+ * One open tab's page. Every open tab stays mounted (only the active one shows), and redrawing them all whenever
+ * anything in the workspace changed made opening a tab (e.g. Home with "+") stall mid-animation. Showing or hiding
+ * a tab now only toggles it; its page redraws only when the tab itself or something it uses changes (`deps`: its
+ * pane, the global filters, a data refresh, the rows Wins and Losses is given).
+ */
+function KeptTab({ active, ...page }: { tab: unknown; active: boolean; title: string; deps: unknown[]; render: () => ReactNode }) {
+  return <div hidden={!active} className="tab-view"><KeptPage {...page} /></div>
+}
+const KeptPage = memo(function KeptPage({ title, render }: { tab: unknown; title: string; deps: unknown[]; render: () => ReactNode }) {
+  return <TabErrorBoundary name={title}>{render()}</TabErrorBoundary>
+}, (a, b) => a.tab === b.tab && a.title === b.title &&
+  a.deps.length === b.deps.length && a.deps.every((d, i) => Object.is(d, b.deps[i])))
