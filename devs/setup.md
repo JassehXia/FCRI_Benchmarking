@@ -1,0 +1,107 @@
+# Developer setup and agent rules
+
+Who this is for: a teammate setting up FCRI Benchmarking, and the coding agent working alongside them.
+Part 1 is for the human. Parts 2-4 are for the agent too: it should read them before doing setup, AWS,
+LLM or scraping work.
+
+- Migration status and the AWS plan: [`devs/migration.md`](migration.md), which is the single source of truth.
+  When you finish a step there, tick its checklist.
+- Install and run commands: [`README.md`](../README.md).
+
+---
+
+## 1. Access (human steps; an agent cannot do these)
+
+1. **GitHub:** clone the repo and work on the `aws_migration` branch (or a branch off it).
+2. **Secrets:** get the values for `.env` from Jason, over a private channel, never in the repo or a chat
+   with an agent:
+   - the Supabase keys (`SUPABASE_*`);
+   - `LITELLM_API_KEY` for the OSU LiteLLM gateway (or request your own key from the gateway's owners).
+3. **AWS:** ask OTDI (Cal King or Steve Fisk) to give your OSU name.# the `CIO-developer` role in account
+   `746727375622`. Then set up `saml2aws` as described in [migration.md section 0.1](migration.md#01-log-the-aws-cli-in-through-osu),
+   using your own name.# and the same `fcri` profile name.
+4. **Log in** with `saml2aws login -a fcri`. It asks for your OSU password and a Duo push, so only you can
+   do it. The session lasts 1 hour.
+
+## 2. Local setup
+
+Follow the README's setup (Python 3.12 virtualenv, `pip install -r requirements.txt`,
+`python -m playwright install chromium`, `npm install` in `Frontend/Search_Dashboard`), then:
+
+1. Copy `.env.example` to `.env` and fill in the secrets from step 1.2. Keep `LLM_PROVIDER=litellm`.
+2. Check each piece. Setup is **done** when all four pass:
+
+   ```bash
+   # Model gateway: prints a list of model names
+   curl -s -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models | head -c 300
+   # AWS: prints account 746727375622
+   aws sts get-caller-identity --profile fcri
+   # Tests: everything passes (the 3 Playwright tests fail only if Chromium isn't installed)
+   python -m unittest discover -s tests
+   # App: http://127.0.0.1:8000/health returns ok
+   python -m uvicorn main:app --host 127.0.0.1 --port 8000
+   ```
+
+## 3. Rules for agents in this repo
+
+**Secrets**
+- `.env` is gitignored. Keys live only there and in AWS Secrets Manager. When you show config, show names
+  with the values masked.
+- To put a secret into AWS, write it to a temporary file and pass `file://`, as in
+  [migration.md 1.2](migration.md#12-secrets), so it never appears on a command line.
+
+**AWS**
+- Always use `--profile fcri` (or `AWS_PROFILE=fcri`) and region `us-east-1`. In Git Bash also set
+  `MSYS_NO_PATHCONV=1`; otherwise paths like `/ecs/fcri-benchmarking` get rewritten into Windows paths.
+- `ExpiredToken` or "security token included in the request is invalid" means the 1-hour login ran out.
+  Stop and ask the human to run `saml2aws login -a fcri`. If `aws sts get-caller-identity --profile fcri`
+  works but Python still says the token is invalid, `.env` has stale `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/
+  `AWS_SESSION_TOKEN` lines (browser-use loads `.env` on import). Ask the human to delete them.
+- Read-only calls (`describe-*`, `list-*`, `get-*`) are fine to run. **Ask the human before any call that
+  creates, changes or deletes a resource:** the account is shared, and resources cost money.
+- **Bedrock is blocked** by an OSU organization policy (SCP `p-jdlnfjq9`). IAM changes in our account
+  cannot fix it, so `AccessDeniedException ... service control policy` from Bedrock is expected. Use the
+  LiteLLM gateway. **Bedrock AgentCore is allowed** (browser sessions tested).
+
+**Models**
+- `LLM_PROVIDER` picks the backend: `litellm` (now) or `bedrock` (later). Model names differ by provider:
+  the gateway uses `claude-sonnet-5-5`, Bedrock uses `us.anthropic.claude-sonnet-5-5`. Get the gateway's names from
+  its `/v1/models` list; never guess them.
+- All model calls go through `services/llm/client.py` (`converse`, `extract`, `browser_llm`). Add new calls
+  there so they work with both providers and count toward a run's call ceiling and cost tracker.
+- Claude 5.5 models reject `temperature` and forced tool choice. `services/llm/gateway.py` already drops
+  both.
+
+**Scraping**
+- Keep `browser-use` **below 1.0** (pinned in `requirements.txt`). Version 1.0 removed the Bedrock adapter
+  `services/browser/browser_llm.py` is built on.
+- Browsers run locally today and are moving to AgentCore ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
+  On AgentCore, **always set a normal Chrome user agent on the browser context**. AgentCore's default one
+  gets a 403 from Honda.
+- Stop every AgentCore browser session you start, also on errors, because open sessions keep billing.
+  Use `with browser_session(...)` or `try/finally`.
+
+**Running the app**
+- Only **one** copy of the API may run against a database: at startup it marks every in-progress scrape
+  as failed. That includes deploys, which stop a running scrape.
+- Scrapes spend real model calls. For checks, use the README's bounded commands (`--max-model-calls`,
+  `--audit-only`) and one vehicle, never a batch.
+
+**Tests and commits**
+- Tests use `unittest`: `python -m unittest discover -s tests`. Run them before committing; a change to
+  existing behaviour updates its test in the same commit.
+- Commit to a branch, never directly to `main` or `production`. Render deploys from `production`.
+
+## 4. Map
+
+| Path | What |
+|---|---|
+| `main.py` | FastAPI app; also serves the built dashboard |
+| `routers/` | HTTP endpoints (`agent.py` starts scrapes, `chat.py` streams the copilot) |
+| `services/agent/` | The scrape pipeline (`seat_pipeline.py`), the browsing agent (`browsing.py`), verbatims |
+| `services/llm/` | Model client, LiteLLM gateway adapter, token/cost tracker |
+| `services/browser/` | Browser setup and the browser-use model adapter |
+| `services/media/`, `services/vision/` | Feature pictures and image checks |
+| `Frontend/Search_Dashboard/` | React dashboard (Vite) |
+| `migrations/` | SQL run by hand in Supabase |
+| `devs/` | Migration plan and this file |

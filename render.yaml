@@ -25,12 +25,18 @@ services:
         sync: false
       - key: AWS_SESSION_TOKEN
         sync: false
+      - key: LLM_PROVIDER
+        value: litellm
+      - key: LITELLM_BASE_URL
+        value: https://litellm.cloud.osu.edu/v1
+      - key: LITELLM_API_KEY
+        sync: false
       - key: LLM_BROWSER_MODEL
-        value: us.moonshotai.kimi-k3
+        value: claude-sonnet-5-5
       - key: LLM_VISION_MODEL
-        value: us.amazon.nova-pro-v1:0
+        value: nova-pro-v1
       - key: LLM_EXTRACTION_MODEL
-        value: deepseek.v3.2
+        value: claude-haiku-5-5
       - key: VERBATIM_SEARCH_PROVIDER
         value: public
       - key: WEB_GROUNDING

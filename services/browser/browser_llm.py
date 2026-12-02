@@ -40,7 +40,10 @@ class BedrockBrowserLLM(ChatAWSBedrock):
                               'inputSchema': {'json': inline_refs(output_format.model_json_schema())}}}]
 
     def _get_client(self):
-        client = super()._get_client()
+        from services.llm.client import provider
+        from services.llm.gateway import GatewayClient
+        # A fresh client each time: converse is patched below, so a shared one would be wrapped again every step.
+        client = GatewayClient(120) if provider() != 'bedrock' else super()._get_client()
         converse = client.converse
 
         def forced(**request):

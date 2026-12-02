@@ -1,10 +1,14 @@
-name: Build and Push Docker Image
+name: Build and Deploy to AWS
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+
+permissions:
+  id-token: write   # OIDC: assume the AWS deploy role without stored keys
+  contents: read
 
 jobs:
   build:
@@ -27,21 +31,31 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Logs into Docker Hub
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+          role-to-assume: arn:aws:iam::746727375622:role/fcri-benchmarking-github
+          aws-region: us-east-1
 
-      # Builds the Dockerfile and pushes it to Docker Hub
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
       - name: Build and Push
         uses: docker/build-push-action@v5
         with:
           context: .
           push: true
           tags: |
-            jassehxia/fcri-benchmarking:latest
-            jassehxia/fcri-benchmarking:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/fcri-benchmarking:latest
+            ${{ steps.ecr.outputs.registry }}/fcri-benchmarking:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Deploy
+        # skipped until the ECS service and CloudFront exist (the CF_ID repository variable is set in migration.md 1.10)
+        if: vars.CF_ID != ''
+        env:
+          CF_ID: ${{ vars.CF_ID }}
+        run: |
+          aws ecs update-service --cluster fcri-benchmarking --service fcri-benchmarking --force-new-deployment
+          aws ecs wait services-stable --cluster fcri-benchmarking --services fcri-benchmarking
+          bash devs/aws/point-cloudfront.sh

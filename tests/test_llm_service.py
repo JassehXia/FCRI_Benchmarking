@@ -75,6 +75,7 @@ class TokenUsageTrackerTests(unittest.TestCase):
 
 
 
+@patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock'})  # these mock the boto3 client
 class BrowserAdapterTests(unittest.TestCase):
     def test_nested_schema_is_sent_whole_and_text_json_becomes_the_tool_call(self):
         from typing import List
@@ -120,3 +121,28 @@ class BrowserAdapterTests(unittest.TestCase):
         response = client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
         self.assertNotIn('toolChoice', raw.call_args.kwargs['toolConfig'])
         self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'done': True})
+
+
+class GatewayTranslationTests(unittest.TestCase):
+    def test_converse_request_and_response_round_trip(self):
+        from services.llm.gateway import converse_response, openai_request
+        body = openai_request(
+            modelId='claude-sonnet-5-5', system=[{'text': 'sys'}],
+            messages=[{'role': 'user', 'content': [{'image': {'format': 'png', 'source': {'bytes': b'\x89'}}}, {'text': 'hi'}]},
+                      {'role': 'assistant', 'content': [{'toolUse': {'toolUseId': 't', 'name': 'x', 'input': {'a': 1}}}]}],
+            inferenceConfig={'maxTokens': 50, 'temperature': 0.2},
+            toolConfig={'tools': [{'toolSpec': {'name': 'x', 'inputSchema': {'json': {'type': 'object'}}}}]})
+        self.assertEqual(body['messages'][0], {'role': 'system', 'content': 'sys'})
+        self.assertEqual(body['messages'][1]['content'][0]['image_url']['url'], 'data:image/png;base64,iQ==')
+        self.assertEqual(body['messages'][2]['content'], '{"a": 1}')
+        self.assertEqual(body['max_tokens'], 50)
+        self.assertNotIn('temperature', body)
+        self.assertNotIn('tool_choice', body)
+        self.assertEqual(body['tools'][0]['function']['name'], 'x')
+
+        out = converse_response({'choices': [{'finish_reason': 'tool_calls', 'message': {'content': None, 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{"a": 2}'}}]}}],
+            'usage': {'prompt_tokens': 3, 'completion_tokens': 4, 'total_tokens': 7}})
+        self.assertEqual(out['stopReason'], 'tool_use')
+        self.assertEqual(out['output']['message']['content'], [{'toolUse': {'toolUseId': 'c1', 'name': 'x', 'input': {'a': 2}}}])
+        self.assertEqual(out['usage']['inputTokens'], 3)

@@ -21,7 +21,7 @@ pandas>=2.2.0
 # Web Scraping & Agentic Navigation
 playwright>=1.49.0
 beautifulsoup4>=4.12.0
-browser-use>=0.1.30
+browser-use>=0.1.30,<1.0   # 1.0 removed browser_use.llm.aws, which services/browser/browser_llm.py builds on
 
 # Vision & Object Detection (YOLO / Image Processing)
 ultralytics>=8.3.0

@@ -3,18 +3,20 @@
 This plan moves the app from Render and Supabase to our own AWS account in four phases. After every phase
 the app still works. Render keeps running until the last phase, so we can always switch back.
 
-| | |
-|---|---|
-| AWS account | `746727375622` ("FCRI Benchmarking Data Purpose"), a standard account without Innovation Sandbox restrictions |
-| Region | `us-east-1` for everything. The console may open in Ohio (us-east-2): switch it to N. Virginia. |
-| Sign-in | OSU Shibboleth (go.osu.edu/awsconsole), role `CIO-developer` |
-| Status | Phase 0 not started. Update the checklist at the bottom as you go. |
+|             |                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AWS account | `746727375622` ("FCRI Benchmarking Data Purpose"), a standard account without Innovation Sandbox restrictions                                                                                                                                                                                                                                                                                                                                                               |
+| Region      | `us-east-1` for everything. The console may open in Ohio (us-east-2): switch it to N. Virginia.                                                                                                                                                                                                                                                                                                                                                                             |
+| Sign-in     | OSU Shibboleth (go.osu.edu/awsconsole), role `CIO-developer`                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Status      | **Blocked on Bedrock (2026-12-02).** CLI login, IAM role creation and read access to ECR/ECS/ELB/RDS/S3/Secrets/CloudFront all work. Every Bedrock call (including `ListFoundationModels`) is denied in us-east-1, us-east-2 and us-west-2 by OSU organization SCP `p-jdlnfjq9` (org `o-w9mnpf422e`). This also applies to any role we create, so the app can't call Bedrock from this account until OTDI lifts it. **Meanwhile the app calls models through the OSU LiteLLM gateway** (see [LLM provider](#llm-provider-litellm-now-bedrock-later)), so the migration is not blocked. Update the checklist at the bottom as you go. |
 
 ## Contents
 
 - [What runs today](#what-runs-today)
 - [Target architecture](#target-architecture)
 - [Phase 0: Access and account checks](#phase-0-access-and-account-checks)
+- [LLM provider: LiteLLM now, Bedrock later](#llm-provider-litellm-now-bedrock-later)
+- [Scraping on AgentCore](#scraping-on-agentcore)
 - [Phase 1: Run the container on ECS Fargate](#phase-1-run-the-container-on-ecs-fargate)
 - [Phase 2: Pictures to S3](#phase-2-pictures-to-s3)
 - [Phase 3: Database to RDS](#phase-3-database-to-rds)
@@ -29,15 +31,15 @@ the app still works. Render keeps running until the last phase, so we can always
 
 ## What runs today
 
-| Piece | Where | Code |
-|---|---|---|
-| FastAPI API, which also serves the built React dashboard at `/` | One Docker container on Render (`render.yaml`) | `main.py`, `Dockerfile` |
-| Scrape runs: Playwright + browser-use, minutes each | Background threads **inside the web process** | `routers/agent.py` (`run_collection`) |
-| Dashboard chat | Server-sent events (SSE) stream | `routers/chat.py` |
+| Piece                                                                                                                        | Where                                                                     | Code                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| FastAPI API, which also serves the built React dashboard at `/`                                                            | One Docker container on Render (`render.yaml`)                          | `main.py`, `Dockerfile`                                                  |
+| Scrape runs: Playwright + browser-use, minutes each                                                                          | Background threads **inside the web process**                       | `routers/agent.py` (`run_collection`)                                    |
+| Dashboard chat                                                                                                               | Server-sent events (SSE) stream                                           | `routers/chat.py`                                                          |
 | Database: `fcri_features`, `2025_data`, `staging_scrapes`, `chat_messages`, `vehicle_verbatims`, `feature_media` | Supabase Postgres, accessed through `supabase-py` (about 30 call sites) | `db.py`, `routers/*`, `services/agent/*`, `services/media/finder.py` |
-| Pictures | Supabase Storage, public bucket `vehicle-media` | `services/storage/storage.py` |
-| LLM calls | Bedrock, using temporary sandbox keys in env vars | `services/llm/client.py` |
-| Docker image build | GitHub Actions to Docker Hub (`jassehxia/fcri-benchmarking`) | `.github/workflows/docker-publish.yml` |
+| Pictures                                                                                                                     | Supabase Storage, public bucket `vehicle-media`                         | `services/storage/storage.py`                                              |
+| LLM calls                                                                                                                    | OSU LiteLLM gateway (`LLM_PROVIDER=litellm`, default); Bedrock with `LLM_PROVIDER=bedrock` | `services/llm/client.py`                                                   |
+| Docker image build                                                                                                           | GitHub Actions to Docker Hub (`jassehxia/fcri-benchmarking`)            | `.github/workflows/docker-publish.yml`                                     |
 
 **Why this matters for the design:**
 
@@ -45,13 +47,13 @@ the app still works. Render keeps running until the last phase, so we can always
   (`fail_interrupted_runs`). A second copy of the app would mark the first copy's live runs as failed.
 - **Use Fargate, not App Runner.** Scrapes keep running after the HTTP request returns, and App Runner throttles
   the CPU between requests, which would stall them.
-- **Chat streams for a long time.** Load-balancer and CDN timeouts must allow it.
+- **Chat streams for a long time.** CDN timeouts must allow it.
 
 ## Target architecture
 
 ```
 Browser ──HTTPS──> CloudFront (xxxx.cloudfront.net)
-                     ├── /*        ──HTTP──> ALB ──> ECS Fargate task (1 copy, port 8000)
+                     ├── /*        ──HTTP:8000──> ECS Fargate task (1 copy, public IP, no load balancer)
                      │                                  ├── Bedrock (IAM task role, no keys)
                      │                                  ├── Secrets Manager (DB / Supabase secrets)
                      │                                  ├── Supabase Postgres  → RDS Postgres  (Phase 3)
@@ -65,8 +67,12 @@ CloudWatch Logs <── container stdout
 **Choices, and why:**
 
 - **Default VPC, public subnets, no NAT gateway.** The task gets a public IP so it can reach websites and
-  Bedrock. A NAT gateway would cost about $35/month for nothing extra. Security groups only accept traffic
-  coming through the ALB, and the ALB only accepts traffic from CloudFront.
+  Bedrock. A NAT gateway would cost about $35/month for nothing extra. The task's security group only
+  accepts traffic from CloudFront.
+- **No load balancer (for now).** With one task it would only add about $20/month. The catch: the task's
+  public address changes on every deploy, so after each deploy `devs/aws/point-cloudfront.sh` points
+  CloudFront at the new task (the deploy workflow runs it). The site is down for a few minutes per deploy
+  while CloudFront updates. Add an ALB if that downtime starts to matter, or for Cognito login.
 - **CloudFront in front.** It gives us free HTTPS on a `*.cloudfront.net` address without buying a domain
   or setting up a certificate. It also serves pictures from S3 in Phase 2.
 - **No AWS keys in the app.** The ECS task role grants Bedrock (and later S3) access. The app's
@@ -86,6 +92,7 @@ OSU's supported tool is `saml2aws` (see OSU IT's page,
 
 1. Install the AWS CLI v2 (Windows: `winget install Amazon.AWSCLI`; Mac: `brew install awscli`).
 2. Install `saml2aws`:
+
    - Windows: download the `windows_amd64` zip from
      [Versent/saml2aws releases](https://github.com/Versent/saml2aws/releases), unzip `saml2aws.exe` into a
      folder on your PATH, and restart the terminal.
@@ -103,7 +110,6 @@ OSU's supported tool is `saml2aws` (see OSU IT's page,
      --session-duration=3600 \
      --skip-prompt
    ```
-
 4. Log in. Enter your password, approve the Duo push, and pick the `746727375622` / `CIO-developer` role if
    asked:
 
@@ -147,16 +153,26 @@ If `create-role` is denied, stop here and ask Cal King or Steve Fisk (OTDI) to e
 creation, or create the three roles in [1.3](#13-iam-roles) and [1.9](#19-github-actions-deploy-role-oidc)
 for us. Send them the JSON from those sections.
 
+**Results of the access check (2026-12-02, us-east-1, `CIO-developer`, read-only list calls):**
+
+| Status                                      | Services                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Blocked by org SCP `p-jdlnfjq9`** | Bedrock: every action tried, including model calls (Claude Haiku/Sonnet 5.5, Nova Lite/Pro, Kimi, DeepSeek), listing models/profiles/guardrails, and Bedrock Agents/Knowledge Bases                                                                                                                                |
+| Allowed                                     | ECS, ECR, App Runner, EC2/VPC, ELB, RDS, S3, CloudFront, Secrets Manager, SSM, IAM (including creating roles), CloudWatch Logs/metrics, Lambda, Cognito, ACM, Route 53, WAF, CodeBuild, SQS, Cost Explorer, KMS, Textract, Kendra, **Bedrock AgentCore** (`bedrock-agentcore-control`, a separate service) |
+
+These were list and read calls only, so a `create-*` call can still be denied. The first real create in each
+phase is the real test.
+
 ### 0.4 Check Bedrock model access
 
 The app uses these model IDs (defaults in `services/llm/client.py`, overrides in `render.yaml`):
 
-| Env var | Model | Used for |
-|---|---|---|
-| `LLM_BROWSER_MODEL` | `us.moonshotai.kimi-k3` | Browser agent (reads screenshots) |
-| `LLM_EXTRACTION_MODEL` | `deepseek.v3.2` | Turning page text into seat fields; dashboard chat |
-| `LLM_VISION_MODEL` | `us.amazon.nova-pro-v1:0` | Picking and checking feature pictures |
-| `LLM_SEARCH_MODEL` | `us.amazon.nova-2-lite-v1:0` | Nova web grounding (verbatim and spec search) |
+| Env var                  | Model                          | Used for                                           |
+| ------------------------ | ------------------------------ | -------------------------------------------------- |
+| `LLM_BROWSER_MODEL`    | `us.moonshotai.kimi-k3`      | Browser agent (reads screenshots)                  |
+| `LLM_EXTRACTION_MODEL` | `deepseek.v3.2`              | Turning page text into seat fields; dashboard chat |
+| `LLM_VISION_MODEL`     | `us.amazon.nova-pro-v1:0`    | Picking and checking feature pictures              |
+| `LLM_SEARCH_MODEL`     | `us.amazon.nova-2-lite-v1:0` | Nova web grounding (verbatim and spec search)      |
 
 Call each model once:
 
@@ -179,6 +195,172 @@ done
 
 **Local development** works against the new account with no code changes. Remove the three `AWS_*` key
 lines from `.env` and run `saml2aws login -a fcri` first, with `AWS_PROFILE=fcri` set in your shell.
+
+---
+
+## LLM provider: LiteLLM now, Bedrock later
+
+Bedrock is blocked in this account (see the status at the top), so for now every model call goes through the
+**OSU LiteLLM gateway** (`https://litellm.cloud.osu.edu`). It is OpenAI-compatible, reachable from the public
+internet (and so from Fargate), and offers Claude, Nova, DeepSeek, GPT and Gemini models.
+
+**How the code switches** (no call site changed):
+
+- `LLM_PROVIDER=litellm` (the default) or `bedrock`, read in `services/llm/client.py`.
+- `services/llm/gateway.py` turns the Bedrock Converse requests our code already builds (text, images,
+  structured-output tools) into OpenAI chat requests, and turns the replies back. Extraction, dashboard chat
+  (streaming), picture checks and the browser agent all use it.
+- Default models per provider (override with the same env vars as before):
+
+  | Env var | LiteLLM default | Bedrock default |
+  |---|---|---|
+  | `LLM_BROWSER_MODEL` | `claude-sonnet-5-5` | `us.moonshotai.kimi-k3` |
+  | `LLM_EXTRACTION_MODEL` (and chat, unless `LLM_CHAT_MODEL`) | `claude-haiku-5-5` | `deepseek.v3.2` |
+  | `LLM_VISION_MODEL` | `nova-pro-v1` | `us.amazon.nova-pro-v1:0` |
+
+  Model names differ between the two providers. The gateway's list is at
+  `curl -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models`.
+
+**Settings** (local `.env`, and the task definition in [1.7](#17-cluster-logs-and-task-definition)):
+
+```dotenv
+LLM_PROVIDER=litellm
+LITELLM_BASE_URL=https://litellm.cloud.osu.edu/v1
+LITELLM_API_KEY=<from the OSU gateway; never commit it>
+```
+
+**Not available through the gateway:** Nova web grounding is a Bedrock-only feature. Keep
+`VERBATIM_SEARCH_PROVIDER=public` and `WEB_GROUNDING=0`, which use the free sitemap search.
+
+**AgentCore:** our role can use Bedrock AgentCore (Browser, Code Interpreter, Runtime, Gateway, Memory,
+Identity), and a managed browser session started and stopped successfully. We plan to build on it. Its models
+still run in Bedrock, so until the block is lifted, agents built on AgentCore call models through the
+gateway as well.
+
+**Switching to Bedrock later** (once OTDI lifts the policy):
+
+1. Run the model check in [0.4](#04-check-bedrock-model-access) with the model IDs you want.
+2. In the task definition, set `LLM_PROVIDER=bedrock`, set the `LLM_*_MODEL` values to Bedrock IDs, and
+   remove `LITELLM_API_KEY`. The task role from [1.3](#13-iam-roles) already allows Bedrock.
+3. Redeploy and run the Phase 1 checks again. Turn on grounding if you want it (`docs/aws-web-grounding.md`).
+4. Once nothing uses it, delete `services/llm/gateway.py` and the `provider()` branches.
+
+---
+
+## Scraping on AgentCore
+
+**Goal:** stop running our own Chromium (Playwright's browser install, and browser-use launching it) and do
+all scraping and agent browsing on **AWS Bedrock AgentCore** instead.
+
+**Is it possible? Yes, tested 2026-12-02** from account 746727375622 (`CIO-developer`, us-east-1):
+
+| Test | Result |
+|---|---|
+| Start and stop a managed browser session (`aws.browser.v1`) | Works; a session is ready in ~2 s |
+| Playwright connects to it over CDP (`connect_over_cdp` with AgentCore's signed headers) | Works |
+| toyota.com, kia.com, hyundaiusa.com load | 200, full pages (Toyota: 1.1 MB of HTML) |
+| automobiles.honda.com loads with AgentCore's **default** user agent | **403 Access Denied**: the default user agent contains `Amazon-Bedrock-AgentCore` |
+| automobiles.honda.com and honda.com with a normal Chrome user agent set on the context | 200 |
+| browser-use 0.13 attached to an AgentCore browser (`BrowserProfile(cdp_url=..., headers=...)`) | Connects and navigates. `BrowserProfile(user_agent=...)` is **ignored** for a remote browser, so Honda 403s. |
+| Same, plus DevTools `Network.setUserAgentOverride` on the tab before navigating | 200, Honda Pilot page loads |
+
+### What AgentCore does and doesn't do
+
+AgentCore **Browser** is a managed, isolated Chromium in AWS. You start a session and get a WebSocket
+(CDP) URL plus signed headers. It also offers a **live view** (watch or take over the browser from the AWS
+console), session recording to S3, and **Web Bot Auth** (signed bot identity that some sites honor).
+
+It is a browser, not a scraper. **Something still has to drive it**, meaning choose what to click and read
+pages:
+
+- **The Playwright Python library** stays as the client for our step-by-step capture code (expanding
+  sections, reading tables, icon-font cells, styled selects). It only *connects* to AgentCore, so the
+  Chromium download, `playwright install --with-deps` and the browser's OS packages all go away. Rewriting
+  that code against raw CDP would gain nothing.
+- **The browsing agent** (today browser-use, in `services/agent/browsing.py`) either attaches to the
+  AgentCore browser (step 1) or is replaced by an agent built for AgentCore (step 2).
+
+### Step 1: Browser on AgentCore (small change, do first)
+
+Replace the four places that launch a local Chromium with one helper.
+
+| Launch site | What it does |
+|---|---|
+| `services/agent/browsing.py` (`async_playwright` ~line 125) | Deterministic page capture |
+| `services/agent/browsing.py` `run_agent` (`BrowserSession`) | The browser-use agent |
+| `services/agent/verbatims.py` ~line 160 | Owner-feedback page capture |
+| `services/media/finder.py` ~line 368 | Feature-picture search |
+
+1. Add `bedrock-agentcore` to `requirements.txt`.
+2. New `services/browser/agentcore.py` with:
+   - `remote_browser()`, an async context manager: `browser_session(region())` → `generate_ws_headers()` →
+     `playwright.chromium.connect_over_cdp(ws_url, headers=headers)` → `browser.new_context(user_agent=<normal Chrome UA>,
+     locale=..., extra_http_headers={"Accept-Language": ...})`. It stops the session on exit, **including on
+     errors**, because a session left open keeps billing until it times out.
+   - `browser_use_profile()`, which returns a `BrowserProfile(cdp_url=ws_url, headers=headers,
+     user_agent=<same UA>, ...)` for `run_agent`.
+3. `BROWSER_BACKEND=agentcore` (default on AWS) or `local` (laptops without AWS access, and the unit tests).
+   `services/browser/runtime.py` keeps the local path.
+4. **Set the user agent on every context.** Without it Honda returns 403 (see the test table). Playwright:
+   `new_context(user_agent=...)`. browser-use ignores `BrowserProfile(user_agent=...)` on a remote browser, so
+   after `session.start()` send it over DevTools, and again for every tab the agent opens:
+
+   ```python
+   cdp = await session.get_or_create_cdp_session()
+   await cdp.cdp_client.send.Network.setUserAgentOverride(params={'userAgent': UA}, session_id=cdp.session_id)
+   ```
+5. Task role ([1.3](#13-iam-roles)) gets:
+
+   ```json
+   {"Effect":"Allow",
+    "Action":["bedrock-agentcore:StartBrowserSession","bedrock-agentcore:StopBrowserSession",
+              "bedrock-agentcore:GetBrowserSession","bedrock-agentcore:ListBrowserSessions",
+              "bedrock-agentcore:ConnectBrowserAutomationStream","bedrock-agentcore:ConnectBrowserLiveViewStream",
+              "bedrock-agentcore:UpdateBrowserStream"],
+    "Resource":"arn:aws:bedrock-agentcore:us-east-1:aws:browser/aws.browser.v1"}
+   ```
+
+6. `Dockerfile`: delete `RUN playwright install --with-deps chromium`. The `playwright` pip package stays.
+7. Verify on Fargate: one full scrape of a Honda and a Toyota model gives the same rows as a local-browser
+   run, and the AgentCore console shows the sessions closing at the end.
+
+**What changes for the rest of the plan:**
+- The image loses Chromium and its OS packages. PyTorch and YOLO still make it large.
+- Fargate needs less memory. Try 1 vCPU / 4 GB in [1.7](#17-cluster-logs-and-task-definition) after measuring.
+- Pages now load from AWS addresses, the same as they would from Fargate. Sites that block cloud IPs block
+  both.
+
+### Step 2: Agent on AgentCore Runtime (bigger, after step 1 works)
+
+Move the browsing agent out of the web app:
+
+- **AgentCore Runtime** hosts the scrape agent in its own container. The API starts a run with
+  `InvokeAgentRuntime` and keeps polling `staging_scrapes` exactly as today.
+- Write the agent with **Strands Agents** (AWS's agent framework, which has a built-in AgentCore Browser
+  tool). Port our custom browser actions (`capture_page`, `interact_selector`, `record_inventory`, and the
+  verbatim collector) as Strands tools that reuse the Playwright capture code from step 1. This replaces
+  browser-use.
+- Models: Strands can call the LiteLLM gateway, so this step does not wait for Bedrock.
+
+**Why it's worth it:** scrapes stop running inside the web process. The API can then run more than one task,
+and a deploy no longer kills a running scrape (both are listed under [Known gotchas](#known-gotchas)).
+
+**Cost of it:**
+- A rewrite of `run_agent` and its tools (`services/agent/browsing.py`, `selectors.py`), plus new tests.
+- A second image to build and deploy.
+- An execution role for the runtime.
+
+Check the Runtime docs for the container requirements before building; they include a required CPU
+architecture. Creating a Runtime has not been tested in this account yet.
+
+### Open questions and costs
+
+- **Cost:** AgentCore Browser bills per second for each session's CPU and memory, and Runtime the same way.
+  Check current AWS pricing, and watch for leaked sessions in *Cost Explorer → Service = Bedrock AgentCore*.
+- **Quotas:** check the concurrent browser session limit in *Service Quotas → Bedrock AgentCore* before
+  running batch collection (`scripts/collect_batch.py`).
+- **Nova Act** (AWS's browser-agent model) is another way to drive AgentCore Browser. It is a separate
+  service and hasn't been checked against the org policy.
 
 ---
 
@@ -207,7 +389,8 @@ cat > /tmp/app-secret.json <<'EOF'
   "SUPABASE_URL": "https://<ref>.supabase.co",
   "SUPABASE_SECRET_KEY": "<service role / secret key>",
   "SUPABASE_PUBLISHABLE_KEY": "<publishable key>",
-  "SUPABASE_JWKS_URL": "https://<ref>.supabase.co/auth/v1/.well-known/jwks.json"
+  "SUPABASE_JWKS_URL": "https://<ref>.supabase.co/auth/v1/.well-known/jwks.json",
+  "LITELLM_API_KEY": "<OSU LiteLLM gateway key>"
 }
 EOF
 # edit the file with the real values (copy them from Render → Environment), then:
@@ -263,47 +446,23 @@ CF_PREFIX=$(aws ec2 describe-managed-prefix-lists \
   --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing \
   --query 'PrefixLists[0].PrefixListId' --output text)
 
-# ALB: only CloudFront may connect
-ALB_SG=$(aws ec2 create-security-group --group-name $APP-alb --description "ALB, CloudFront only" \
-  --vpc-id $VPC --query GroupId --output text)
-aws ec2 authorize-security-group-ingress --group-id $ALB_SG \
-  --ip-permissions "IpProtocol=tcp,FromPort=80,ToPort=80,PrefixListIds=[{PrefixListId=$CF_PREFIX}]"
-
-# App: only the ALB may connect
-APP_SG=$(aws ec2 create-security-group --group-name $APP-app --description "Fargate task, ALB only" \
+# App: only CloudFront may connect, on port 8000
+APP_SG=$(aws ec2 create-security-group --group-name $APP-app --description "Fargate task, CloudFront only" \
   --vpc-id $VPC --query GroupId --output text)
 aws ec2 authorize-security-group-ingress --group-id $APP_SG \
-  --protocol tcp --port 8000 --source-group $ALB_SG
+  --ip-permissions "IpProtocol=tcp,FromPort=8000,ToPort=8000,PrefixListIds=[{PrefixListId=$CF_PREFIX}]"
 
-echo "VPC=$VPC SUBNETS=\"$SUBNETS\" ALB_SG=$ALB_SG APP_SG=$APP_SG"   # save these in your notes
+echo "VPC=$VPC SUBNETS=\"$SUBNETS\" APP_SG=$APP_SG"   # save these in your notes
 ```
 
 If `authorize-security-group-ingress` fails with a rules-limit error, the CloudFront prefix list (about 55
-entries) is too big for the security group's rule quota. Raise the quota, or allow `0.0.0.0/0` on port 80
+entries) is too big for the security group's rule quota. Raise the quota, or allow `0.0.0.0/0` on port 8000
 for now and add CloudFront's origin header check later.
 
-### 1.5 Load balancer
+### 1.5 (removed: no load balancer)
 
-```bash
-ALB_ARN=$(aws elbv2 create-load-balancer --name $APP --type application --scheme internet-facing \
-  --subnets $SUBNETS --security-groups $ALB_SG --query 'LoadBalancers[0].LoadBalancerArn' --output text)
-# Chat streams (SSE) and slow pages need more than the 60 s default
-aws elbv2 modify-load-balancer-attributes --load-balancer-arn $ALB_ARN \
-  --attributes Key=idle_timeout.timeout_seconds,Value=300
-
-TG_ARN=$(aws elbv2 create-target-group --name $APP --protocol HTTP --port 8000 --vpc-id $VPC \
-  --target-type ip --health-check-path /health --health-check-interval-seconds 30 \
-  --healthy-threshold-count 2 --unhealthy-threshold-count 5 \
-  --query 'TargetGroups[0].TargetGroupArn' --output text)
-aws elbv2 modify-target-group-attributes --target-group-arn $TG_ARN \
-  --attributes Key=deregistration_delay.timeout_seconds,Value=30
-
-aws elbv2 create-listener --load-balancer-arn $ALB_ARN --protocol HTTP --port 80 \
-  --default-actions Type=forward,TargetGroupArn=$TG_ARN
-
-ALB_DNS=$(aws elbv2 describe-load-balancers --load-balancer-arns $ALB_ARN \
-  --query 'LoadBalancers[0].DNSName' --output text); echo $ALB_DNS
-```
+We skip the ALB for now; see [Target architecture](#target-architecture). CloudFront talks to the task
+directly, and `devs/aws/point-cloudfront.sh` keeps it pointed at the current task.
 
 ### 1.6 Push the first image to ECR
 
@@ -347,10 +506,11 @@ cat > /tmp/taskdef.json <<EOF
     "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
     "environment": [
       {"name": "AWS_REGION", "value": "us-east-1"},
-      {"name": "LLM_BROWSER_MODEL", "value": "us.moonshotai.kimi-k3"},
-      {"name": "LLM_EXTRACTION_MODEL", "value": "deepseek.v3.2"},
-      {"name": "LLM_VISION_MODEL", "value": "us.amazon.nova-pro-v1:0"},
-      {"name": "LLM_SEARCH_MODEL", "value": "us.amazon.nova-2-lite-v1:0"},
+      {"name": "LLM_PROVIDER", "value": "litellm"},
+      {"name": "LITELLM_BASE_URL", "value": "https://litellm.cloud.osu.edu/v1"},
+      {"name": "LLM_BROWSER_MODEL", "value": "claude-sonnet-5-5"},
+      {"name": "LLM_EXTRACTION_MODEL", "value": "claude-haiku-5-5"},
+      {"name": "LLM_VISION_MODEL", "value": "nova-pro-v1"},
       {"name": "VERBATIM_SEARCH_PROVIDER", "value": "public"},
       {"name": "WEB_GROUNDING", "value": "0"}
     ],
@@ -358,7 +518,8 @@ cat > /tmp/taskdef.json <<EOF
       {"name": "SUPABASE_URL", "valueFrom": "$SECRET_ARN:SUPABASE_URL::"},
       {"name": "SUPABASE_SECRET_KEY", "valueFrom": "$SECRET_ARN:SUPABASE_SECRET_KEY::"},
       {"name": "SUPABASE_PUBLISHABLE_KEY", "valueFrom": "$SECRET_ARN:SUPABASE_PUBLISHABLE_KEY::"},
-      {"name": "SUPABASE_JWKS_URL", "valueFrom": "$SECRET_ARN:SUPABASE_JWKS_URL::"}
+      {"name": "SUPABASE_JWKS_URL", "valueFrom": "$SECRET_ARN:SUPABASE_JWKS_URL::"},
+      {"name": "LITELLM_API_KEY", "valueFrom": "$SECRET_ARN:LITELLM_API_KEY::"}
     ],
     "healthCheck": {
       "command": ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"],
@@ -386,12 +547,11 @@ team has it in git.
 aws ecs create-service --cluster $APP --service-name $APP \
   --task-definition $APP --desired-count 1 --launch-type FARGATE \
   --network-configuration "awsvpcConfiguration={subnets=[${SUBNETS// /,}],securityGroups=[$APP_SG],assignPublicIp=ENABLED}" \
-  --load-balancers "targetGroupArn=$TG_ARN,containerName=app,containerPort=8000" \
-  --health-check-grace-period-seconds 180 \
   --deployment-configuration "maximumPercent=100,minimumHealthyPercent=0,deploymentCircuitBreaker={enable=true,rollback=true}"
 
 aws ecs wait services-stable --cluster $APP --services $APP && echo "running"
-# The ALB only accepts CloudFront, so test /health after 1.10
+# Health is checked by the container healthCheck in the task definition (no load balancer).
+# The security group only lets CloudFront in, so test /health through CloudFront after 1.10.
 ```
 
 `maximumPercent=100, minimumHealthyPercent=0` means a deploy **stops the old task before starting the new
@@ -414,7 +574,10 @@ aws iam create-role --role-name $APP-github --assume-role-policy-document "{
     \"Action\":\"sts:AssumeRoleWithWebIdentity\",
     \"Condition\":{
       \"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},
-      \"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:JassehXia/FCRI_Benchmarking:ref:refs/heads/main\"}}}]}"
+      \"StringLike\":{\"token.actions.githubusercontent.com:sub\":[
+        \"repo:JassehXia/FCRI_Benchmarking:ref:refs/heads/main\",
+        \"repo:JassehXia/FCRI_Benchmarking:ref:refs/heads/aws_migration\"]}}}]}"
+# aws_migration is allowed while the migration is built; drop it once that branch is merged.
 
 aws iam put-role-policy --role-name $APP-github --policy-name deploy --policy-document "{
   \"Version\":\"2012-10-17\",
@@ -422,8 +585,12 @@ aws iam put-role-policy --role-name $APP-github --policy-name deploy --policy-do
     {\"Effect\":\"Allow\",\"Action\":\"ecr:GetAuthorizationToken\",\"Resource\":\"*\"},
     {\"Effect\":\"Allow\",\"Action\":[\"ecr:BatchCheckLayerAvailability\",\"ecr:InitiateLayerUpload\",\"ecr:UploadLayerPart\",\"ecr:CompleteLayerUpload\",\"ecr:PutImage\",\"ecr:BatchGetImage\",\"ecr:GetDownloadUrlForLayer\"],
      \"Resource\":\"arn:aws:ecr:us-east-1:$ACCOUNT:repository/$APP\"},
-    {\"Effect\":\"Allow\",\"Action\":\"ecs:UpdateService\",\"Resource\":\"arn:aws:ecs:us-east-1:$ACCOUNT:service/$APP/$APP\"}]}"
+    {\"Effect\":\"Allow\",\"Action\":[\"ecs:UpdateService\",\"ecs:DescribeServices\"],\"Resource\":\"arn:aws:ecs:us-east-1:$ACCOUNT:service/$APP/$APP\"},
+    {\"Effect\":\"Allow\",\"Action\":[\"ecs:ListTasks\",\"ecs:DescribeTasks\",\"ec2:DescribeNetworkInterfaces\"],\"Resource\":\"*\"},
+    {\"Effect\":\"Allow\",\"Action\":[\"cloudfront:GetDistributionConfig\",\"cloudfront:UpdateDistribution\"],\"Resource\":\"arn:aws:cloudfront::$ACCOUNT:distribution/*\"}]}"
 ```
+
+The last two statements let the workflow run `point-cloudfront.sh` after a deploy.
 
 Then change `.github/workflows/docker-publish.yml`: keep the disk-cleanup, checkout and Buildx steps,
 and replace the Docker Hub login and push steps with:
@@ -453,9 +620,18 @@ permissions:
           cache-to: type=gha,mode=max
 
       - name: Deploy
-        # skipped on the very first run, before the ECS service exists
-        run: aws ecs update-service --cluster fcri-benchmarking --service fcri-benchmarking --force-new-deployment || true
+        # skipped on the very first run, before the ECS service and CloudFront exist (CF_ID unset)
+        if: vars.CF_ID != ''
+        env:
+          CF_ID: ${{ vars.CF_ID }}
+        run: |
+          aws ecs update-service --cluster fcri-benchmarking --service fcri-benchmarking --force-new-deployment
+          aws ecs wait services-stable --cluster fcri-benchmarking --services fcri-benchmarking
+          bash devs/aws/point-cloudfront.sh
 ```
+
+After 1.10, save the distribution id as a GitHub repository variable: *Settings → Secrets and variables →
+Actions → Variables → `CF_ID`*.
 
 Keep the Docker Hub steps too if Render still pulls from Docker Hub. (Render currently builds from the
 `production` branch itself, so it probably doesn't.)
@@ -464,17 +640,17 @@ Keep the Docker Hub steps too if Render still pulls from Docker Hub. (Render cur
 
 *CloudFront → Create distribution:*
 
-| Setting | Value |
-|---|---|
-| Origin domain | the `$ALB_DNS` value (choose the ELB from the list) |
-| Protocol | **HTTP only**, port 80 |
-| Origin read timeout | **60** (the max without a quota increase; see [gotchas](#known-gotchas)) |
-| Viewer protocol policy | Redirect HTTP to HTTPS |
-| Allowed HTTP methods | GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE |
-| Cache policy | **CachingDisabled** |
-| Origin request policy | **AllViewerExceptHostHeader** |
-| WAF | Do not enable (for now) |
-| Price class | North America and Europe |
+| Setting                | Value                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| Origin domain          | the task's public DNS name: run the `TASK`/`ENI`/`HOST` lines of `devs/aws/point-cloudfront.sh` and use `$HOST` (`ec2-...compute-1.amazonaws.com`) |
+| Protocol               | **HTTP only**, HTTP port **8000**                                       |
+| Origin read timeout    | **60** (the max without a quota increase; see [gotchas](#known-gotchas)) |
+| Viewer protocol policy | Redirect HTTP to HTTPS                                                        |
+| Allowed HTTP methods   | GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE                                  |
+| Cache policy           | **CachingDisabled**                                                     |
+| Origin request policy  | **AllViewerExceptHostHeader**                                           |
+| WAF                    | Do not enable (for now)                                                       |
+| Price class            | North America and Europe                                                      |
 
 Wait until the status is *Deployed* (about 5 minutes), then:
 
@@ -483,16 +659,19 @@ CF=<the dxxxx.cloudfront.net domain>
 curl -s https://$CF/health
 ```
 
+Save the distribution id (`E...`) as the `CF_ID` GitHub variable (see 1.9). After any manual redeploy, run
+`CF_ID=E... bash devs/aws/point-cloudfront.sh`.
+
 ### 1.11 Verify Phase 1
 
 - [ ] `https://$CF/` loads the dashboard, and the Features data matches Render.
 - [ ] Chat answers and streams without cutting off.
 - [ ] Start a short scrape (one vehicle, one year) and watch it reach `done`:
-      `aws logs tail /ecs/$APP --follow`
+  `aws logs tail /ecs/$APP --follow`
 - [ ] A feature-picture search finds and shows an image (still on Supabase Storage).
-- [ ] Turn on grounding: change `VERBATIM_SEARCH_PROVIDER` to `bedrock` in the task definition, register
-      it, redeploy (see [Operating](#operating-the-app)), and run one scrape with feedback collection on.
-      This is the main thing the sandbox blocked.
+- [ ] The task logs show model calls going to the LiteLLM gateway, with no Bedrock `AccessDenied` errors.
+- [ ] Later, once Bedrock is unblocked: switch providers
+  ([LLM provider](#llm-provider-litellm-now-bedrock-later)) and turn on grounding.
 - [ ] Share the CloudFront URL with the team. Render stays up as the fallback.
 
 ---
@@ -556,7 +735,6 @@ Local dev: give developers the same two env vars. Their `saml2aws` login needs S
    ```bash
    aws s3 sync ./vehicle-media s3://$BUCKET/media/
    ```
-
 2. Find every stored Supabase URL. Known columns are `feature_media.image_url` and image links inside the
    `fcri_features.provenance` JSONB. Check for more:
 
@@ -565,7 +743,6 @@ Local dev: give developers the same two env vars. Their `saml2aws` login needs S
    SELECT count(*) FROM feature_media WHERE image_url LIKE '%supabase.co/storage%';
    SELECT count(*) FROM fcri_features WHERE provenance::text LIKE '%supabase.co/storage%';
    ```
-
 3. Rewrite them, after a backup (*Supabase → Database → Backups*):
 
    ```sql
@@ -667,6 +844,7 @@ Then check:
   (fcri_features upserts with `ON CONFLICT (maker, model, my, trim, pt)`), `services/agent/verbatims.py`,
   `services/media/finder.py`, and the `scripts/` that write data.
 - Mapping cheatsheet:
+
   - `.select(...).eq(...)` → `SELECT ... WHERE col = %s`
   - `.insert(row).execute().data` → `INSERT ... RETURNING *`
   - `.upsert(row, on_conflict=...)` → `INSERT ... ON CONFLICT (...) DO UPDATE SET ...`
@@ -701,10 +879,10 @@ After a week on AWS with no problems:
 - [ ] Suspend the Render service. Delete `render.yaml` once you're sure.
 - [ ] Remove the Docker Hub steps and secrets from the workflow if they're still there.
 - [ ] Remove `SUPABASE_*` from the Secrets Manager secret and the task definition (delete the
-      `$APP/app` secret if nothing else is left in it).
+  `$APP/app` secret if nothing else is left in it).
 - [ ] Take a final Supabase backup, then pause or delete the Supabase project.
 - [ ] Update `README.md`, `.env.example` and `docs/aws-web-grounding.md`: they describe Render, sandbox keys
-      and Supabase.
+  and Supabase.
 - [ ] Set an AWS Budget alert: *Billing → Budgets → monthly cost budget*, e.g. $200, with email alerts at 80%.
 
 ---
@@ -716,8 +894,8 @@ from least to most work:
 
 1. **CloudFront + WAF IP allowlist:** only OSU (and Honda) IP ranges get in. No code changes, but
    VPN or off-campus users get blocked.
-2. **Cognito login at the ALB:** needs an HTTPS listener on the ALB, which needs a custom domain and an
-   ACM certificate. CloudFront would then forward to `https://` on the ALB.
+2. **Cognito login at a load balancer:** first add an ALB (skipped in Phase 1), with an HTTPS listener,
+   which needs a custom domain and an ACM certificate. CloudFront would then forward to `https://` on the ALB.
 3. **App-level login:** the app already has `SUPABASE_JWKS_URL` wired for Supabase Auth JWTs. Cognito
    issues compatible JWTs, so the check could point at a Cognito user pool's JWKS instead.
 
@@ -727,16 +905,16 @@ Until then, keep an eye on Bedrock spend (*Cost Explorer → filter Service = Be
 
 ## Operating the app
 
-| Task | How |
-|---|---|
-| Deploy new code | Push to `main`. GitHub Actions builds, pushes to ECR, and forces a new ECS deployment. |
-| Deploy by hand | `aws ecs update-service --cluster $APP --service $APP --force-new-deployment` |
-| Change an env var | Edit `devs/aws/taskdef.json`, run `aws ecs register-task-definition --cli-input-json file://devs/aws/taskdef.json`, then `aws ecs update-service --cluster $APP --service $APP --task-definition $APP` |
-| Change a secret | `aws secretsmanager put-secret-value --secret-id $APP/app --secret-string file://...`, then force a new deployment |
-| Live logs | `aws logs tail /ecs/$APP --follow` (or *CloudWatch → Log groups → /ecs/fcri-benchmarking*) |
-| Shell into the container | Enable once: `aws ecs update-service --cluster $APP --service $APP --enable-execute-command --force-new-deployment` (the task role also needs the `ssmmessages:*` channel permissions), then `aws ecs execute-command --cluster $APP --task <id> --container app --interactive --command sh` |
-| Roll back | `aws ecs update-service --cluster $APP --service $APP --task-definition $APP:<previous revision>` |
-| Stop everything (save money) | `aws ecs update-service --cluster $APP --service $APP --desired-count 0` (the ALB, CloudFront and RDS still cost money) |
+| Task                         | How                                                                                                                                                                                                                                                                                                |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy new code              | Push to `main`. GitHub Actions builds, pushes to ECR, and forces a new ECS deployment.                                                                                                                                                                                                           |
+| Deploy by hand               | `aws ecs update-service --cluster $APP --service $APP --force-new-deployment`, wait for it, then `CF_ID=E... bash devs/aws/point-cloudfront.sh`                                                                                                                                                                                                                    |
+| Change an env var            | Edit `devs/aws/taskdef.json`, run `aws ecs register-task-definition --cli-input-json file://devs/aws/taskdef.json`, then `aws ecs update-service --cluster $APP --service $APP --task-definition $APP`                                                                                       |
+| Change a secret              | `aws secretsmanager put-secret-value --secret-id $APP/app --secret-string file://...`, then force a new deployment                                                                                                                                                                               |
+| Live logs                    | `aws logs tail /ecs/$APP --follow` (or *CloudWatch → Log groups → /ecs/fcri-benchmarking*)                                                                                                                                                                                                   |
+| Shell into the container     | Enable once: `aws ecs update-service --cluster $APP --service $APP --enable-execute-command --force-new-deployment` (the task role also needs the `ssmmessages:*` channel permissions), then `aws ecs execute-command --cluster $APP --task <id> --container app --interactive --command sh` |
+| Roll back                    | `aws ecs update-service --cluster $APP --service $APP --task-definition $APP:<previous revision>`                                                                                                                                                                                                |
+| Stop everything (save money) | `aws ecs update-service --cluster $APP --service $APP --desired-count 0` (CloudFront and RDS still cost money)                                                                                                                                                                          |
 
 **A deploy kills any scrape that is running.** The new task marks it failed on startup. Deploy when no
 scrape is running.
@@ -745,12 +923,15 @@ scrape is running.
 
 ## Known gotchas
 
-- **Never set `desired-count` above 1** until scrapes move out of the web process (e.g. into separate ECS
-  tasks started with `run-task`). Two copies mark each other's runs as failed.
+- **Never set `desired-count` above 1** until scrapes move out of the web process
+  ([AgentCore step 2](#step-2-agent-on-agentcore-runtime-bigger-after-step-1-works)). Two copies mark each other's runs as failed.
 - **CloudFront origin read timeout is 60 s by default.** If no bytes arrive for 60 s, the request fails
   with a 504. Chat SSE keeps sending tokens, so it's fine, but any endpoint that thinks silently for over
   a minute will break. Fix it in the code (stream or poll), or ask AWS Support to raise the quota (up to 180 s).
-- **ALB idle timeout** is set to 300 s in 1.5. It also caps SSE connections that go quiet.
+- **Old AWS keys in `.env` override your login.** browser-use loads `.env` when it is imported, so any
+  `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` there beat `--profile fcri`. If those keys
+  are expired, you get "security token included in the request is invalid" even right after logging in.
+  Remove those three lines from `.env` and use the profile.
 - **Git Bash path mangling:** without `MSYS_NO_PATHCONV=1`, `/ecs/fcri-benchmarking` turns into
   `C:/Program Files/Git/ecs/...`.
 - **`saml2aws` sessions expire after 1 hour.** Long command sequences may need a re-login partway through.
@@ -760,6 +941,10 @@ scrape is running.
   them up again with the same `describe-*` commands.
 - **CORS is `*`** (`main.py`). It's harmless while the dashboard is served from the same origin. Tighten it when
   access is restricted.
+- **browser-use must stay below 1.0** (`requirements.txt` pins `<1.0`). Version 1.0 removed the
+  `browser_use.llm.aws` adapter the browser agent is built on, and an unpinned install breaks the app.
+- **The LiteLLM key is a secret.** Keep it in `.env` (gitignored) and Secrets Manager, never in
+  `render.yaml`, the task definition's `environment` list, or chat.
 - **Image size:** ~3-4 GB. Fargate pulls it on every task start, which takes 1-2 minutes. Normal.
 - **The `us-east-2` console default:** resources created in Ohio by accident won't show up in us-east-1.
   Check the region dropdown.
@@ -768,14 +953,13 @@ scrape is running.
 
 Estimates for us-east-1, running 24/7, at light team usage:
 
-| Item | ~USD/month |
-|---|---|
-| Fargate, 2 vCPU / 8 GB, 1 task | 85 |
-| Application Load Balancer | 20 |
-| RDS db.t4g.small + 20 GB gp3 + backups (Phase 3) | 30 |
-| CloudFront, S3, ECR, CloudWatch Logs, Secrets Manager | 5-10 |
-| **Infrastructure total** | **~140** |
-| Bedrock (models + grounding) | depends on scrapes; check Cost Explorer |
+| Item                                                  | ~USD/month                              |
+| ----------------------------------------------------- | --------------------------------------- |
+| Fargate, 2 vCPU / 8 GB, 1 task                        | 85                                      |
+| RDS db.t4g.small + 20 GB gp3 + backups (Phase 3)      | 30                                      |
+| CloudFront, S3, ECR, CloudWatch Logs, Secrets Manager | 5-10                                    |
+| **Infrastructure total**                        | **~120**                          |
+| Bedrock (models + grounding)                          | depends on scrapes; check Cost Explorer |
 
 To halve the Fargate cost, scale to 0 outside working hours (scheduled scaling), or try 1 vCPU / 4 GB once
 memory use is known.
@@ -785,23 +969,32 @@ memory use is known.
 ## Progress checklist
 
 Phase 0: Access
-- [ ] 0.1 `saml2aws` login works (`aws sts get-caller-identity` shows 746727375622)
-- [ ] 0.3 Role can create IAM roles (or OTDI created them)
-- [ ] 0.4 All four Bedrock models answer
+
+- [X] 0.1 `saml2aws` login works (`aws sts get-caller-identity` shows 746727375622)
+- [X] 0.3 Role can create IAM roles
+- [ ] 0.4 All four Bedrock models answer. **Blocked:** SCP `p-jdlnfjq9` explicitly denies all `bedrock:*`; waiting on OTDI
 
 Phase 1: Fargate
-- [ ] 1.1 ECR repo
-- [ ] 1.2 Secret `fcri-benchmarking/app`
-- [ ] 1.3 Roles `-exec`, `-task`
-- [ ] 1.4 Security groups `-alb`, `-app`
-- [ ] 1.5 ALB + target group + listener
+
+- [x] 1.1 ECR repo
+- [x] 1.2 Secret `fcri-benchmarking/app`
+- [x] 1.3 Roles `-exec`, `-task` (task role also has the AgentCore browser permissions)
+- [ ] 1.4 Security group `-app`
 - [ ] 1.9 GitHub OIDC role + workflow change, first image in ECR
 - [ ] 1.7 Cluster, log group, task definition (copied to `devs/aws/taskdef.json`)
 - [ ] 1.8 ECS service stable
 - [ ] 1.10 CloudFront deployed
 - [ ] 1.11 Verified, including Nova grounding
 
+AgentCore scraping
+- [x] Managed browser session + Playwright over CDP works; OEM pages load with a normal user agent
+- [x] browser-use attached to an AgentCore browser (needs the DevTools user-agent override, see Step 1.4)
+- [ ] Step 1: `services/browser/agentcore.py`, four launch sites switched, task role permissions, Chromium removed from the image
+- [ ] Step 1 verified on Fargate (Honda + Toyota scrape match a local run; no leaked sessions)
+- [ ] Step 2: scrape agent on AgentCore Runtime with Strands
+
 Phase 2: S3
+
 - [ ] 2.1 Bucket + task role permission
 - [ ] 2.2 CloudFront `/media/*` behavior with OAC
 - [ ] 2.3 `storage.py` on S3, deployed
@@ -809,10 +1002,12 @@ Phase 2: S3
 - [ ] 2.5 Verified
 
 Phase 3: RDS
+
 - [ ] 3.1 RDS instance
 - [ ] 3.3 Test copy of the data loaded
 - [ ] 3.4 psycopg branch passes tests
 - [ ] 3.5 Cut over
 
 Phase 4: Clean up
+
 - [ ] Render suspended, Supabase backed up and paused, docs updated, budget alert set
