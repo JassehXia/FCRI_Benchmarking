@@ -14,13 +14,10 @@
     "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
     "environment": [
       {"name": "AWS_REGION", "value": "us-east-1"},
-      {"name": "LLM_PROVIDER", "value": "litellm"},
       {"name": "LITELLM_BASE_URL", "value": "https://litellm.cloud.osu.edu/v1"},
-      {"name": "LLM_BROWSER_MODEL", "value": "claude-sonnet-5-5"},
-      {"name": "LLM_EXTRACTION_MODEL", "value": "claude-haiku-5-5"},
-      {"name": "LLM_VISION_MODEL", "value": "nova-pro-v1"},
-      {"name": "VERBATIM_SEARCH_PROVIDER", "value": "public"},
-      {"name": "WEB_GROUNDING", "value": "0"}
+      {"name": "LLM_BROWSER_MODEL", "value": "gemini-3-flash-preview"},
+      {"name": "LLM_EXTRACTION_MODEL", "value": "gemini-3-flash-preview"},
+      {"name": "LLM_VISION_MODEL", "value": "gemini-3-flash-preview"}
     ],
     "secrets": [
       {"name": "SUPABASE_URL", "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_URL::"},

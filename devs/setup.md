@@ -28,7 +28,7 @@ LLM or scraping work.
 Follow the README's setup (Python 3.12 virtualenv, `pip install -r requirements.txt`,
 `python -m playwright install chromium`, `npm install` in `Frontend/Search_Dashboard`), then:
 
-1. Copy `.env.example` to `.env` and fill in the secrets from step 1.2. Keep `LLM_PROVIDER=litellm`.
+1. Copy `.env.example` to `.env` and fill in the secrets from step 1.2 (`LITELLM_API_KEY` for model calls).
 2. Check each piece. Setup is **done** when all four pass:
 
    ```bash
@@ -59,22 +59,20 @@ Follow the README's setup (Python 3.12 virtualenv, `pip install -r requirements.
   `AWS_SESSION_TOKEN` lines (browser-use loads `.env` on import). Ask the human to delete them.
 - Read-only calls (`describe-*`, `list-*`, `get-*`) are fine to run. **Ask the human before any call that
   creates, changes or deletes a resource:** the account is shared, and resources cost money.
-- **Bedrock is blocked** by an OSU organization policy (SCP `p-jdlnfjq9`). IAM changes in our account
-  cannot fix it, so `AccessDeniedException ... service control policy` from Bedrock is expected. Use the
-  LiteLLM gateway. **Bedrock AgentCore is allowed** (browser sessions tested).
+- **Bedrock is blocked** by an OSU organization policy (SCP `p-jdlnfjq9`), so the app has no Bedrock code: every
+  model call goes through the LiteLLM gateway. **Bedrock AgentCore is allowed** (browser sessions tested).
 
 **Models**
-- `LLM_PROVIDER` picks the backend: `litellm` (now) or `bedrock` (later). Model names differ by provider:
-  the gateway uses `claude-sonnet-5-5`, Bedrock uses `us.anthropic.claude-sonnet-5-5`. Get the gateway's names from
-  its `/v1/models` list; never guess them.
+- Models come from the OSU LiteLLM gateway; `gemini-3-flash-preview` is the default for every job. Get the
+  gateway's names from its `/v1/models` list; never guess them.
 - All model calls go through `services/llm/client.py` (`converse`, `extract`, `browser_llm`). Add new calls
-  there so they work with both providers and count toward a run's call ceiling and cost tracker.
+  there so they count toward a run's call ceiling and cost tracker.
 - Claude 5.5 models reject `temperature` and forced tool choice. `services/llm/gateway.py` already drops
   both.
 
 **Scraping**
-- Keep `browser-use` **below 1.0** (pinned in `requirements.txt`). Version 1.0 removed the Bedrock adapter
-  `services/browser/browser_llm.py` is built on.
+- Keep `browser-use` **below 1.0** (pinned in `requirements.txt`). Version 1.0 removed the Converse (`browser_use.llm.aws`) adapter
+  `services/browser/browser_llm.py` is built on; it sends to the gateway, not AWS.
 - Browsers run locally today and are moving to AgentCore ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
   On AgentCore, **always set a normal Chrome user agent on the browser context**. AgentCore's default one
   gets a 403 from Honda.

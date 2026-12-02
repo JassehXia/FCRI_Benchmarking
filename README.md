@@ -2,8 +2,7 @@
 
 ## Setup
 
-Requirements: Python 3.12, Node.js 22 (for the dashboard), a Supabase project, and AWS credentials with
-Amazon Bedrock access.
+Requirements: Python 3.12, Node.js 22 (for the dashboard), a Supabase project, and an OSU LiteLLM gateway key.
 
 ```sh
 python3.12 -m venv .venv-agent
@@ -22,22 +21,19 @@ On Windows the interpreter is `.venv-agent\Scripts\python.exe`; use it wherever 
 | Variable | Needed for | Notes |
 | --- | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | everything | Keys stay on the server |
-| `AWS_REGION` | model calls | `us-east-1` |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | model calls | Or any other AWS credential source (`~/.aws/credentials`, `aws sso login`, an IAM role) |
-| `LLM_BROWSER_MODEL`, `LLM_EXTRACTION_MODEL`, `LLM_VISION_MODEL`, `LLM_CHAT_MODEL` | optional | Bedrock model IDs; defaults below |
+| `LITELLM_API_KEY` | model calls | OSU LiteLLM gateway key (`LITELLM_BASE_URL` defaults to `https://litellm.cloud.osu.edu/v1`) |
+| `LLM_BROWSER_MODEL`, `LLM_EXTRACTION_MODEL`, `LLM_VISION_MODEL`, `LLM_CHAT_MODEL` | optional | Gateway model names; defaults below |
 
-All model calls go through Amazon Bedrock's Converse API (`services/llm/client.py`):
+All model calls go through the OSU LiteLLM gateway (`services/llm/client.py`, `services/llm/gateway.py`):
 
 | Job | Default model | Variable |
 | --- | --- | --- |
-| Browser agent (sees a screenshot of the page each step) | Kimi K3, `us.moonshotai.kimi-k3` | `LLM_BROWSER_MODEL` |
-| Reading pages into seat fields; dashboard chat | DeepSeek V3.2, `deepseek.v3.2` | `LLM_EXTRACTION_MODEL` (`LLM_CHAT_MODEL` for chat) |
-| Feature pictures | Nova Pro, `us.amazon.nova-pro-v1:0` | `LLM_VISION_MODEL` |
+| Browser agent (sees a screenshot of the page each step) | `gemini-3-flash-preview` | `LLM_BROWSER_MODEL` |
+| Reading pages into seat fields; dashboard chat | `gemini-3-flash-preview` | `LLM_EXTRACTION_MODEL` (`LLM_CHAT_MODEL` for chat) |
+| Feature pictures | `gemini-3-flash-preview` | `LLM_VISION_MODEL` |
 
-The account needs `bedrock:InvokeModel` for these models in the region. On the OSU Innovation Sandbox, Claude
-models (Marketplace subscription) and Nova web grounding (`bedrock:InvokeTool`) are not permitted; the defaults
-avoid both. Sandbox keys come from the SSO portal ("Access keys"), are temporary, and need
-`AWS_SESSION_TOKEN`; refresh them in `.env` when calls start failing with expired-token errors. Check access with:
+List the gateway's model names with
+`curl -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models`. Check access with:
 
 ```sh
 .venv-agent/bin/python -c "from dotenv import load_dotenv; load_dotenv(); from services.llm import converse; from services.llm.client import EXTRACTION_MODEL, text_of; print(text_of(converse(EXTRACTION_MODEL, [{'text': 'Say ok'}])))"
@@ -54,7 +50,7 @@ manufacturer's site.
 .venv-agent/bin/python -m unittest discover -s tests                              # tests
 ```
 
-Collect one vehicle (about 5–15 minutes and $0.05–0.20 of Bedrock usage; the browser agent takes ~50 s a step):
+Collect one vehicle (about 5–15 minutes and $0.05–0.20 of gateway usage; the browser agent takes ~50 s a step):
 
 ```sh
 .venv-agent/bin/python -m scripts.collect --brand Toyota --model Camry --year 2027 \
@@ -109,15 +105,6 @@ for the US market. Social posts cannot be relabeled as expert reviews.
 `--no-web-search` and `--reuse-run` disable automatic discovery for feedback,
 while supplied URLs may still be read. Login-required or blocked Reddit/X/forum
 pages are skipped without signing in or bypassing access controls.
-
-Amazon Nova web grounding is wired in behind `VERBATIM_SEARCH_PROVIDER=bedrock`;
-the default remains `public` until the AWS account is ready. It uses one of the
-existing three feedback model calls, retaining at least one for extraction, and
-falls back to public search on failure or no eligible citations. No database or
-frontend migration is required for this switch. See
-[AWS search activation](docs/aws-web-grounding.md) for permissions, configuration,
-cost limitations, and rollback. `WEB_GROUNDING` separately controls specification
-search; switching feedback discovery does not enable it.
 
 After retrieval, the extraction model returns a small JSON quote list rather than
 browser-agent actions. Both each quote and its requested-model-year excerpt must
@@ -214,7 +201,7 @@ are 20 model calls and at most 12 browser steps per collection; the same control
 are available as `max_model_calls`, `browser_step_limit`, and `allow_paid_calls`
 on the API. Calls across browser navigation, extraction, and search share the
 ceiling. These are work limits, **not dollar limits**. Local costs are
-estimates from public Bedrock prices; check AWS Billing / Cost Explorer for actual spend.
+estimates from public model prices; the gateway's usage page has actual spend.
 
 `--fresh` disables automatic reuse when a refresh is needed. `--reuse-run ID`
 uses that run's saved captures without official navigation; pair it with
@@ -258,7 +245,7 @@ own row. When it finishes, `fcri_features` rows are pointed at it and the older 
 old rows; a failed delete is only logged.
 Older cached fact results may need one extraction to populate the new compact key.
 
-Kimi K3 (browsing) and DeepSeek V3.2 (extraction) on Bedrock are the defaults. Extraction output is capped
+`gemini-3-flash-preview` on the LiteLLM gateway is the default for browsing and extraction. Extraction output is capped
 at 8192 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
 is rejected, not saved as evidence. Call allowances remain per run, not dollar or
 batch token limits. This pipeline collects the configured benchmark fields, one
@@ -301,7 +288,7 @@ with the scraper's quote and source link, to `output/compare_<class>_<year>.csv`
 ## Status and next steps (2026-10-07)
 
 Goal: replace the Excel (`2025_data`) with scraped data (`fcri_features`), segment by segment, MY2026 only.
-Order: MPV → HD3 → AD3. Every model call goes through Amazon Bedrock (see Setup; about $0.05–0.20 per
+Order: MPV → HD3 → AD3. Every model call goes through the LiteLLM gateway (see Setup; about $0.05–0.20 per
 vehicle). Do not run collections without checking the call ceiling first. The MPV results below were collected
 with the earlier Gemini setup.
 
@@ -379,7 +366,7 @@ browser tab after a collection run.
 - Trim names are matched loosely ("sx-prestige" = "SX Prestige", "LX FWD" = "LX [gas]" on an all-FWD van,
   "MPV Hybrid LXS" = "LXS [Hybrid]"); duplicate rows left by older runs are merged and deleted on the next run.
 
-### Pipeline behaviour added with the Bedrock move (2026-11)
+### Pipeline behaviour added in 2026-11
 
 - The browser agent sees a screenshot of the page with each step. Its tools take plain arguments and each reply
   names the next call. `record_inventory(year, configurations)` finds the proof on the captured pages itself and

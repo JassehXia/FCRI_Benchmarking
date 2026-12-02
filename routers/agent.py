@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def run_collection(run_id, request, reuse_sources):
-    """One scrape on its own thread and event loop: the browser agent's Bedrock calls block, and on the API's
+    """One scrape on its own thread and event loop: the browser agent's model calls block, and on the API's
     loop they froze every other request (chat, progress, health) for the length of each model call."""
     from services.agent.seat_pipeline import collect
     asyncio.run(collect(run_id, request, reuse_sources))
@@ -51,7 +51,7 @@ def start_collection(payload: CollectionRequest, background_tasks: BackgroundTas
     if any("/" in d or "." not in d or d.startswith(".") for d in request["official_domains"]):
         raise HTTPException(422, "Provide official manufacturer hostnames, e.g. toyota.com")
     if not credentials_available():
-        raise HTTPException(503, "No AWS credentials for Bedrock: set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY (or a profile/role)")
+        raise HTTPException(503, "No LiteLLM gateway key: set LITELLM_API_KEY in the backend .env")
     reuse_sources = None
     if payload.reuse_run_id:
         previous = collection_status(payload.reuse_run_id)

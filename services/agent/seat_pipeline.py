@@ -326,7 +326,7 @@ class Collector:
         self.discovery_before = before  # trims are identified when the pages are read; counted in collect()
 
     async def search_official_pages(self, coverage):
-        """Search first: one grounded search for the manufacturer's pages of the missing trims (or of the whole lineup),
+        """Search first: one sitemap search for the manufacturer's pages of the missing trims (or of the whole lineup),
         opened with plain Playwright and read straight away. Pages from other sites are kept but not read here: they
         never decide trims, and fill fields only after the official pages (see web_search and read_unofficial_trims).
         Returns how many new configurations the official pages added."""
@@ -665,11 +665,6 @@ class Collector:
         if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1:
             return 'Web search skipped: the call budget cannot cover reading its results.'
         urls = await web_search.find_pages(self.run.vehicle, self.market)
-        if web_search.grounding_enabled():
-            try:
-                urls = list(dict.fromkeys(urls + await asyncio.to_thread(web_search.grounded_pages, self.run.vehicle, self.market)))
-            except Exception as exc:  # e.g. AccessDenied where bedrock:InvokeTool is not granted: sitemap results still count
-                self.run.limit(f'Web grounding search failed ({exc}); used sitemap search only.')
         if not urls:
             return 'Web search found no review-site pages for this model.'
         await self.run.phase(f'opening {len(urls)} web search result(s)')

@@ -1,7 +1,6 @@
-"""OSU LiteLLM gateway (OpenAI-compatible) behind the Bedrock Converse interface the rest of the code uses.
+"""OSU LiteLLM gateway (OpenAI-compatible) behind the Converse-shaped interface the rest of the code uses.
 
-shortcut: translates only what our callers send (text, images, one structured-output tool, maxTokens). Drop this
-file and set LLM_PROVIDER=bedrock once the AWS account's Bedrock block is lifted.
+shortcut: translates only what our callers send (text, images, one structured-output tool, maxTokens).
 """
 import base64
 import json
@@ -35,7 +34,7 @@ def _part(block):
     raise ValueError(f'Unsupported Converse block for the LiteLLM gateway: {list(block)}')
 
 
-def openai_request(modelId, messages, system=None, inferenceConfig=None, toolConfig=None, **_):
+def openai_request(modelId, messages, system=None, inferenceConfig=None, toolConfig=None, additionalModelRequestFields=None, **_):
     out = []
     if system:
         out.append({'role': 'system', 'content': '\n\n'.join(b['text'] for b in system)})
@@ -54,6 +53,7 @@ def openai_request(modelId, messages, system=None, inferenceConfig=None, toolCon
             'name': t['toolSpec']['name'], 'description': t['toolSpec'].get('description', ''),
             'parameters': t['toolSpec']['inputSchema']['json']}} for t in tools]
         # No forced tool_choice: Claude 5.5 rejects it; browser_llm accepts JSON written as text instead.
+    body.update(additionalModelRequestFields or {})
     return body
 
 
@@ -72,7 +72,7 @@ def converse_response(data):
 
 
 class GatewayClient:
-    """Duck-types the two boto3 bedrock-runtime methods we call: converse and converse_stream."""
+    """The two Converse-shaped methods we call: converse and converse_stream."""
 
     def __init__(self, timeout=120):
         self.timeout = timeout

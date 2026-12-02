@@ -22,8 +22,8 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 **Decisions already made:**
 - **No load balancer for now.** CloudFront talks straight to the Fargate task. [`aws/point-cloudfront.sh`](aws/point-cloudfront.sh)
   re-points CloudFront after every deploy (the workflow runs it). The cost is a few minutes of downtime per deploy.
-- **LLM calls use the OSU LiteLLM gateway** (`LLM_PROVIDER=litellm`), because an OSU organization policy blocks
-  Bedrock. Switch back once OTDI unblocks it ([migration.md, LLM provider](migration.md#llm-provider-litellm-now-bedrock-later)).
+- **LLM calls use the OSU LiteLLM gateway** only, because an OSU organization policy blocks Bedrock. The Bedrock
+  code path was removed ([migration.md, LLM provider](migration.md#llm-provider-litellm-gateway)).
 - **Scraping moves to AgentCore Browser**, after Phase 1 works ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
   Phase 1 ships with the local Chromium that's already in the image.
 
@@ -77,8 +77,6 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 
 ## Waiting on others
 
-- **OTDI (Cal King / Steve Fisk):** lift the Bedrock block (SCP `p-jdlnfjq9`) and enable Claude Haiku 5.5,
-  Sonnet 5.5, Nova Lite/Pro and Nova Web Grounding. Until then, keep `LLM_PROVIDER=litellm`.
 
 ## Gotchas
 

@@ -267,7 +267,7 @@ def visible_length(text):
 
 
 def converse_turns(turns):
-    """Bedrock Converse needs alternating turns that start with the user: repeats are merged, a leading
+    """Converse-shaped chat needs alternating turns that start with the user: repeats are merged, a leading
     assistant turn and empty turns are dropped."""
     messages = []
     for t in turns:
@@ -283,7 +283,7 @@ def converse_turns(turns):
 @router.post("")
 def chat_stream(request: ChatRequest):
     """SSE streaming endpoint for FCRI Copilot."""
-    from services.llm.client import EXTRACTION_MODEL, bedrock
+    from services.llm.client import EXTRACTION_MODEL, llm_client
 
     # Persist the incoming user message
     persist_message(
@@ -318,20 +318,20 @@ def chat_stream(request: ChatRequest):
     system = [{"text": SYSTEM_PROMPT}, {"text": f"ACTIVE WORKSPACE AND DATABASE CONTEXT:\n{context_str}"}]
     messages = converse_turns(history + [{"role": "user", "content": request.message}])
 
-    # Plain functions: FastAPI and StreamingResponse run them in worker threads, so the blocking Bedrock stream
+    # Plain functions: FastAPI and StreamingResponse run them in worker threads, so the blocking model stream
     # and Supabase calls never hold up the event loop.
     def event_generator():
         stream = None
         model = os.getenv("LLM_CHAT_MODEL") or os.getenv("LLM_EXTRACTION_MODEL") or EXTRACTION_MODEL
 
         try:
-            stream = bedrock(60).converse_stream(
+            stream = llm_client(60).converse_stream(
                 modelId=model, system=system, messages=messages,
                 inferenceConfig={"temperature": 0.2, "maxTokens": 4096},
             )["stream"]
         except Exception as exc:
             logger.error("Failed to initialize LLM stream: %s", exc)
-            err_msg = f"Unable to reach Bedrock: {str(exc)}"
+            err_msg = f"Unable to reach the LiteLLM gateway: {str(exc)}"
             yield f"event: delta\ndata: {json.dumps({'text': err_msg})}\n\n"
             yield f"event: done\ndata: {{}}\n\n"
             return

@@ -1,6 +1,5 @@
 """Public search for owner conversations, independent of specification discovery."""
 import asyncio
-import os
 import re
 import xml.etree.ElementTree as ET
 from itertools import zip_longest
@@ -56,7 +55,7 @@ def parse_search(body, engine):
 
 
 async def search_public(query):
-    # shortcut: public search HTML/RSS can be blocked; use Bedrock grounding when the account permits it.
+    # shortcut: public search HTML/RSS can be blocked.
     results, failures = [], []
     async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
         for engine, endpoint, params in (
@@ -77,37 +76,12 @@ async def search_public(query):
     return results
 
 
-async def discover_urls(request, notes=None, timeout=60):
+async def discover_urls(request, notes=None):
     """Search citations/snippets discover pages; captured page text remains the only evidence."""
     vehicle = f'"{request["brand"]} {request["model"]}" {request["years"][0]}'
-    provider = os.getenv('VERBATIM_SEARCH_PROVIDER', 'public').strip().lower()
-    if provider not in ('public', 'bedrock'):
-        raise ValueError('VERBATIM_SEARCH_PROVIDER must be public or bedrock')
     if notes is None:
         notes = []
-    if provider == 'bedrock':
-        from services.agent.web_search import grounded_search
-        from services.llm.tracker import get_tracker
-        tracker = get_tracker()
-        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2:
-            notes.append('Bedrock discovery skipped to retain one model call for quote extraction; using public search')
-        else:
-            try:
-                prompt = (f'Find US English seating comfort opinions about the {vehicle}. '
-                          'Find individual Reddit discussions, X/Twitter posts, car forum threads, owner reviews, '
-                          'and independent professional reviews. Prefer owner experiences. Exclude dealers and marketing. '
-                          'The requested model year must be supported in the review or individual post. '
-                          'Find up to six distinct pages, across multiple sites. Answer briefly and cite each page.')
-                urls = await asyncio.to_thread(grounded_search, prompt, timeout=timeout)
-                urls = [u for u in urls if source_category(u)][:6]
-                if urls:
-                    notes.append('Discovery: Amazon Nova web grounding (one model call)')
-                    return urls
-                notes.append('Bedrock discovery returned no eligible citations; using public search')
-            except Exception as exc:
-                notes.append(f'Bedrock discovery unavailable; using public search: {exc}')
-    else:
-        notes.append('Discovery: public search')
+    notes.append('Discovery: public search')
     queries = [f'{vehicle} seats comfort site:reddit.com',
                f'{vehicle} seats comfort (site:x.com OR site:twitter.com)',
                f'{vehicle} seats comfort owner forum',

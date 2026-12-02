@@ -8,14 +8,14 @@ the app still works. Render keeps running until the last phase, so we can always
 | AWS account | `746727375622` ("FCRI Benchmarking Data Purpose"), a standard account without Innovation Sandbox restrictions                                                                                                                                                                                                                                                                                                                                                               |
 | Region      | `us-east-1` for everything. The console may open in Ohio (us-east-2): switch it to N. Virginia.                                                                                                                                                                                                                                                                                                                                                                             |
 | Sign-in     | OSU Shibboleth (go.osu.edu/awsconsole), role `CIO-developer`                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Status      | **Blocked on Bedrock (2026-12-02).** CLI login, IAM role creation and read access to ECR/ECS/ELB/RDS/S3/Secrets/CloudFront all work. Every Bedrock call (including `ListFoundationModels`) is denied in us-east-1, us-east-2 and us-west-2 by OSU organization SCP `p-jdlnfjq9` (org `o-w9mnpf422e`). This also applies to any role we create, so the app can't call Bedrock from this account until OTDI lifts it. **Meanwhile the app calls models through the OSU LiteLLM gateway** (see [LLM provider](#llm-provider-litellm-now-bedrock-later)), so the migration is not blocked. Update the checklist at the bottom as you go. |
+| Status      | **Blocked on Bedrock (2026-12-02).** CLI login, IAM role creation and read access to ECR/ECS/ELB/RDS/S3/Secrets/CloudFront all work. Every Bedrock call (including `ListFoundationModels`) is denied in us-east-1, us-east-2 and us-west-2 by OSU organization SCP `p-jdlnfjq9` (org `o-w9mnpf422e`). This also applies to any role we create, so the app can't call Bedrock from this account until OTDI lifts it. **Meanwhile the app calls models through the OSU LiteLLM gateway** (see [LLM provider](#llm-provider-litellm-gateway)), so the migration is not blocked. Update the checklist at the bottom as you go. |
 
 ## Contents
 
 - [What runs today](#what-runs-today)
 - [Target architecture](#target-architecture)
 - [Phase 0: Access and account checks](#phase-0-access-and-account-checks)
-- [LLM provider: LiteLLM now, Bedrock later](#llm-provider-litellm-now-bedrock-later)
+- [LLM provider: LiteLLM gateway](#llm-provider-litellm-gateway)
 - [Scraping on AgentCore](#scraping-on-agentcore)
 - [Phase 1: Run the container on ECS Fargate](#phase-1-run-the-container-on-ecs-fargate)
 - [Phase 2: Pictures to S3](#phase-2-pictures-to-s3)
@@ -38,7 +38,7 @@ the app still works. Render keeps running until the last phase, so we can always
 | Dashboard chat                                                                                                               | Server-sent events (SSE) stream                                           | `routers/chat.py`                                                          |
 | Database: `fcri_features`, `2025_data`, `staging_scrapes`, `chat_messages`, `vehicle_verbatims`, `feature_media` | Supabase Postgres, accessed through `supabase-py` (about 30 call sites) | `db.py`, `routers/*`, `services/agent/*`, `services/media/finder.py` |
 | Pictures                                                                                                                     | Supabase Storage, public bucket `vehicle-media`                         | `services/storage/storage.py`                                              |
-| LLM calls                                                                                                                    | OSU LiteLLM gateway (`LLM_PROVIDER=litellm`, default); Bedrock with `LLM_PROVIDER=bedrock` | `services/llm/client.py`                                                   |
+| LLM calls                                                                                                                    | OSU LiteLLM gateway (only; Bedrock is blocked) | `services/llm/client.py`                                                   |
 | Docker image build                                                                                                           | GitHub Actions to Docker Hub (`jassehxia/fcri-benchmarking`)            | `.github/workflows/docker-publish.yml`                                     |
 
 **Why this matters for the design:**
@@ -163,87 +163,48 @@ for us. Send them the JSON from those sections.
 These were list and read calls only, so a `create-*` call can still be denied. The first real create in each
 phase is the real test.
 
-### 0.4 Check Bedrock model access
+### 0.4 Model access
 
-The app uses these model IDs (defaults in `services/llm/client.py`, overrides in `render.yaml`):
+The app makes no Bedrock calls (Bedrock is blocked; see the status at the top). Every model call goes through
+the OSU LiteLLM gateway; see [LLM provider](#llm-provider-litellm-gateway).
 
-| Env var                  | Model                          | Used for                                           |
-| ------------------------ | ------------------------------ | -------------------------------------------------- |
-| `LLM_BROWSER_MODEL`    | `us.moonshotai.kimi-k3`      | Browser agent (reads screenshots)                  |
-| `LLM_EXTRACTION_MODEL` | `deepseek.v3.2`              | Turning page text into seat fields; dashboard chat |
-| `LLM_VISION_MODEL`     | `us.amazon.nova-pro-v1:0`    | Picking and checking feature pictures              |
-| `LLM_SEARCH_MODEL`     | `us.amazon.nova-2-lite-v1:0` | Nova web grounding (verbatim and spec search)      |
-
-Call each model once:
-
-```bash
-for m in us.moonshotai.kimi-k3 deepseek.v3.2 us.amazon.nova-pro-v1:0 us.amazon.nova-2-lite-v1:0; do
-  echo "== $m"
-  aws bedrock-runtime converse --model-id "$m" \
-    --messages '[{"role":"user","content":[{"text":"Say ok"}]}]' \
-    --query 'output.message.content[0].text' --output text
-done
-```
-
-- **`AccessDeniedException` for a third-party model (Kimi, DeepSeek):** open
-  *Bedrock console → Model catalog → (model) → Request access / Subscribe* once. A marketplace subscription
-  can take a few minutes to activate.
-- **Nova web grounding:** this was the restriction in the sandbox, and it needs `bedrock:InvokeTool`.
-  We give that permission to the task role in [1.3](#13-iam-roles). To test it from your own login, set
-  `VERBATIM_SEARCH_PROVIDER=bedrock` in your local `.env` and run one bounded scrape (see
-  `docs/aws-web-grounding.md`).
-
-**Local development** works against the new account with no code changes. Remove the three `AWS_*` key
-lines from `.env` and run `saml2aws login -a fcri` first, with `AWS_PROFILE=fcri` set in your shell.
+**Local development** needs no AWS credentials for model calls: only `LITELLM_API_KEY` in `.env`. Keep `AWS_*`
+key lines out of `.env`; for AWS CLI work run `saml2aws login -a fcri` with `AWS_PROFILE=fcri` set in your shell.
 
 ---
 
-## LLM provider: LiteLLM now, Bedrock later
+## LLM provider: LiteLLM gateway
 
-Bedrock is blocked in this account (see the status at the top), so for now every model call goes through the
-**OSU LiteLLM gateway** (`https://litellm.cloud.osu.edu`). It is OpenAI-compatible, reachable from the public
-internet (and so from Fargate), and offers Claude, Nova, DeepSeek, GPT and Gemini models.
+Bedrock is blocked in this account (see the status at the top), so every model call goes through the
+**OSU LiteLLM gateway** (`https://litellm.cloud.osu.edu`). It is OpenAI-compatible and reachable from the public
+internet (and so from Fargate). The Bedrock code path was removed (2026-12-02).
 
-**How the code switches** (no call site changed):
+- `services/llm/gateway.py` turns the Converse-shaped requests our code builds (text, images, structured-output
+  tools) into OpenAI chat requests, and turns the replies back. Extraction, dashboard chat (streaming), picture
+  checks and the browser agent all use it.
+- Default models (override with the env vars):
 
-- `LLM_PROVIDER=litellm` (the default) or `bedrock`, read in `services/llm/client.py`.
-- `services/llm/gateway.py` turns the Bedrock Converse requests our code already builds (text, images,
-  structured-output tools) into OpenAI chat requests, and turns the replies back. Extraction, dashboard chat
-  (streaming), picture checks and the browser agent all use it.
-- Default models per provider (override with the same env vars as before):
+  | Env var | Default |
+  |---|---|
+  | `LLM_BROWSER_MODEL` | `gemini-3-flash-preview` |
+  | `LLM_EXTRACTION_MODEL` (and chat, unless `LLM_CHAT_MODEL`) | `gemini-3-flash-preview` |
+  | `LLM_VISION_MODEL` | `gemini-3-flash-preview` |
 
-  | Env var | LiteLLM default | Bedrock default |
-  |---|---|---|
-  | `LLM_BROWSER_MODEL` | `claude-sonnet-5-5` | `us.moonshotai.kimi-k3` |
-  | `LLM_EXTRACTION_MODEL` (and chat, unless `LLM_CHAT_MODEL`) | `claude-haiku-5-5` | `deepseek.v3.2` |
-  | `LLM_VISION_MODEL` | `nova-pro-v1` | `us.amazon.nova-pro-v1:0` |
-
-  Model names differ between the two providers. The gateway's list is at
+  The gateway's model list is at
   `curl -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models`.
 
 **Settings** (local `.env`, and the task definition in [1.7](#17-cluster-logs-and-task-definition)):
 
 ```dotenv
-LLM_PROVIDER=litellm
 LITELLM_BASE_URL=https://litellm.cloud.osu.edu/v1
 LITELLM_API_KEY=<from the OSU gateway; never commit it>
 ```
 
-**Not available through the gateway:** Nova web grounding is a Bedrock-only feature. Keep
-`VERBATIM_SEARCH_PROVIDER=public` and `WEB_GROUNDING=0`, which use the free sitemap search.
+Page search uses the free sitemap search (no model call); Nova web grounding was removed with Bedrock.
 
 **AgentCore:** our role can use Bedrock AgentCore (Browser, Code Interpreter, Runtime, Gateway, Memory,
-Identity), and a managed browser session started and stopped successfully. We plan to build on it. Its models
-still run in Bedrock, so until the block is lifted, agents built on AgentCore call models through the
-gateway as well.
-
-**Switching to Bedrock later** (once OTDI lifts the policy):
-
-1. Run the model check in [0.4](#04-check-bedrock-model-access) with the model IDs you want.
-2. In the task definition, set `LLM_PROVIDER=bedrock`, set the `LLM_*_MODEL` values to Bedrock IDs, and
-   remove `LITELLM_API_KEY`. The task role from [1.3](#13-iam-roles) already allows Bedrock.
-3. Redeploy and run the Phase 1 checks again. Turn on grounding if you want it (`docs/aws-web-grounding.md`).
-4. Once nothing uses it, delete `services/llm/gateway.py` and the `provider()` branches.
+Identity), and a managed browser session started and stopped successfully. AgentCore is a separate service from
+Bedrock models; agents built on it call models through the gateway.
 
 ---
 
@@ -506,13 +467,10 @@ cat > /tmp/taskdef.json <<EOF
     "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
     "environment": [
       {"name": "AWS_REGION", "value": "us-east-1"},
-      {"name": "LLM_PROVIDER", "value": "litellm"},
       {"name": "LITELLM_BASE_URL", "value": "https://litellm.cloud.osu.edu/v1"},
-      {"name": "LLM_BROWSER_MODEL", "value": "claude-sonnet-5-5"},
-      {"name": "LLM_EXTRACTION_MODEL", "value": "claude-haiku-5-5"},
-      {"name": "LLM_VISION_MODEL", "value": "nova-pro-v1"},
-      {"name": "VERBATIM_SEARCH_PROVIDER", "value": "public"},
-      {"name": "WEB_GROUNDING", "value": "0"}
+      {"name": "LLM_BROWSER_MODEL", "value": "gemini-3-flash-preview"},
+      {"name": "LLM_EXTRACTION_MODEL", "value": "gemini-3-flash-preview"},
+      {"name": "LLM_VISION_MODEL", "value": "gemini-3-flash-preview"}
     ],
     "secrets": [
       {"name": "SUPABASE_URL", "valueFrom": "$SECRET_ARN:SUPABASE_URL::"},
@@ -672,8 +630,6 @@ Save the distribution id (`E...`) as the `CF_ID` GitHub variable (see 1.9). Afte
   `aws logs tail /ecs/$APP --follow`
 - [ ] A feature-picture search finds and shows an image (still on Supabase Storage).
 - [ ] The task logs show model calls going to the LiteLLM gateway, with no Bedrock `AccessDenied` errors.
-- [ ] Later, once Bedrock is unblocked: switch providers
-  ([LLM provider](#llm-provider-litellm-now-bedrock-later)) and turn on grounding.
 - [ ] Share the CloudFront URL with the team. Render stays up as the fallback.
 
 ---
@@ -883,7 +839,7 @@ After a week on AWS with no problems:
 - [ ] Remove `SUPABASE_*` from the Secrets Manager secret and the task definition (delete the
   `$APP/app` secret if nothing else is left in it).
 - [ ] Take a final Supabase backup, then pause or delete the Supabase project.
-- [ ] Update `README.md`, `.env.example` and `docs/aws-web-grounding.md`: they describe Render, sandbox keys
+- [ ] Update `README.md` and `.env.example`: they describe Render, sandbox keys
   and Supabase.
 - [ ] Set an AWS Budget alert: *Billing → Budgets → monthly cost budget*, e.g. $200, with email alerts at 80%.
 

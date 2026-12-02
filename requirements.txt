@@ -9,7 +9,7 @@ python-multipart>=0.0.20
 # Database & Supabase
 supabase>=2.10.0
 
-# LLM (Amazon Bedrock)
+# browser-use's Converse message adapter imports botocore (no AWS calls are made)
 boto3>=1.35.0
 
 # Reporting & Office Export
