@@ -636,93 +636,77 @@ Save the distribution id (`E...`) as the `CF_ID` GitHub variable (see 1.9). Afte
 
 ## Phase 2: Pictures to S3
 
-At the end of Phase 2, new pictures go to S3, CloudFront serves them at `https://$CF/media/...`, and old
-pictures have been copied over.
+At the end of Phase 2, new pictures from the AWS app go to S3, CloudFront serves them at `https://$CF/media/...`,
+and old pictures have a copy in S3.
+
+**Rule: nothing in Supabase is changed or deleted.** Render keeps running on the same Supabase database and
+storage as a fallback. Old picture links in the database keep pointing at Supabase Storage and keep working
+on both Render and AWS. New pictures uploaded by the AWS app get CloudFront links, which Render can show too.
+Links are rewritten only in Phase 3, in the RDS copy of the data.
+
+Done 2026-12-02: bucket `fcri-benchmarking-media-746727375622`, OAC `E3HY5O7358BUU4`, 48 pictures copied.
 
 ### 2.1 Bucket
 
 ```bash
 BUCKET=$APP-media-$ACCOUNT
 aws s3api create-bucket --bucket $BUCKET          # us-east-1 needs no LocationConstraint
-aws s3api put-public-access-block --bucket $BUCKET \
-  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-public-access-block --bucket $BUCKET   --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 
 aws iam put-role-policy --role-name $APP-task --policy-name media --policy-document "{
   \"Version\":\"2012-10-17\",
   \"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\",\"s3:GetObject\"],\"Resource\":\"arn:aws:s3:::$BUCKET/media/*\"}]}"
 ```
 
-### 2.2 Serve it through CloudFront (console)
+### 2.2 Serve it through CloudFront
 
-*CloudFront → your distribution:*
+```bash
+OAC=$(aws cloudfront create-origin-access-control --origin-access-control-config   "Name=$BUCKET,SigningProtocol=sigv4,SigningBehavior=always,OriginAccessControlOriginType=s3"   --query OriginAccessControl.Id --output text)
+# Only our distribution may read the bucket
+aws s3api put-bucket-policy --bucket $BUCKET --policy "{\"Version\":\"2012-10-17\",\"Statement\":[{
+  \"Effect\":\"Allow\",\"Principal\":{\"Service\":\"cloudfront.amazonaws.com\"},\"Action\":\"s3:GetObject\",
+  \"Resource\":\"arn:aws:s3:::$BUCKET/media/*\",
+  \"Condition\":{\"StringEquals\":{\"AWS:SourceArn\":\"arn:aws:cloudfront::$ACCOUNT:distribution/$CF_ID\"}}}]}"
+```
 
-1. **Origins → Create origin:** choose the S3 bucket, then *Origin access → Origin access control
-   settings → Create new OAC*. Save, then **copy the bucket policy it offers** and paste it into
-   *S3 → bucket → Permissions → Bucket policy*.
-2. **Behaviors → Create behavior:** path pattern `/media/*`, origin = the S3 bucket, viewer protocol
-   = redirect to HTTPS, cache policy = **CachingOptimized**. Behaviors are matched in order, so this one
-   must come before the default `*`.
+Then add to the distribution (we did it by editing `get-distribution-config` output and running
+`update-distribution`; the console works too):
+- an origin `media` → `$BUCKET.s3.us-east-1.amazonaws.com` with the OAC;
+- a behavior `/media/*` → origin `media`, redirect to HTTPS, GET/HEAD, cache policy **CachingOptimized**,
+  placed before the default `*`.
 
-All object keys start with `media/`, so a URL is `https://$CF/media/<path>` and maps to `s3://$BUCKET/media/<path>`.
+Keys are `media/<path>`, so `https://$CF/media/<path>` maps to `s3://$BUCKET/media/<path>`.
+`point-cloudfront.sh` only touches the port-8000 origin, so it leaves this one alone.
 
-### 2.3 Code change (one file)
+### 2.3 Code change
 
-Rewrite `services/storage/storage.py` so the same functions use S3. Callers (`routers/vision.py`,
-`services/media/finder.py`) don't change.
+`services/storage/storage.py` uses S3 **only when `MEDIA_BUCKET` is set**. Otherwise it uses Supabase Storage
+exactly as before, so Render and local runs are unchanged. Callers don't change. Test: `tests/test_storage.py`.
+The task definition sets `MEDIA_BUCKET=fcri-benchmarking-media-746727375622` and
+`MEDIA_BASE_URL=https://<CF domain>` (revision 2).
 
-- `upload_image` → `boto3.client("s3").put_object(Bucket=MEDIA_BUCKET, Key="media/" + clean_dest, Body=data, ContentType=content_type)`,
-  then return `get_public_url(clean_dest)`.
-- `get_public_url` → `f"{MEDIA_BASE_URL}/media/{clean_dest}"`.
-- `download_image` → `get_object(...)["Body"].read()`.
-- `ensure_bucket_exists` → delete it (the bucket is made once, above), or make it a no-op.
-- Keep `upload_from_url` as is (it calls `upload_image`).
-- New env vars in the task definition: `MEDIA_BUCKET=fcri-benchmarking-media-746727375622`,
-  `MEDIA_BASE_URL=https://<CF domain>`.
-- `bucket_name="vehicle-media"` arguments from callers become a key prefix or are ignored. Keep
-  paths the same (`raw/{maker}/{model}/{my}/...`).
-- Update or add a test that mocks the S3 client and checks the returned URL.
+Local dev stays on Supabase Storage unless a developer sets both variables, and their `saml2aws` role then
+needs S3 access.
 
-Local dev: give developers the same two env vars. Their `saml2aws` login needs S3 access to the bucket.
+### 2.4 Copy old pictures (read-only on Supabase)
 
-### 2.4 Copy old pictures and rewrite their URLs
+```bash
+AWS_PROFILE=fcri python scripts/copy_media_to_s3.py --dry-run   # count
+AWS_PROFILE=fcri python scripts/copy_media_to_s3.py             # copy; skips what's already in S3
+```
 
-1. Copy objects. On a machine logged into both, download the Supabase bucket. Use the Supabase dashboard
-   (Storage → vehicle-media) or a short script that uses the existing `supabase.storage.from_("vehicle-media").list()` /
-   `.download()` recursively, into `./vehicle-media/`. Then:
-
-   ```bash
-   aws s3 sync ./vehicle-media s3://$BUCKET/media/
-   ```
-2. Find every stored Supabase URL. Known columns are `feature_media.image_url` and image links inside the
-   `fcri_features.provenance` JSONB. Check for more:
-
-   ```sql
-   -- in Supabase SQL editor
-   SELECT count(*) FROM feature_media WHERE image_url LIKE '%supabase.co/storage%';
-   SELECT count(*) FROM fcri_features WHERE provenance::text LIKE '%supabase.co/storage%';
-   ```
-3. Rewrite them, after a backup (*Supabase → Database → Backups*):
-
-   ```sql
-   UPDATE feature_media
-      SET image_url = replace(image_url,
-        'https://<ref>.supabase.co/storage/v1/object/public/vehicle-media/', 'https://<CF>/media/')
-    WHERE image_url LIKE '%supabase.co/storage%';
-
-   UPDATE fcri_features
-      SET provenance = replace(provenance::text,
-        'https://<ref>.supabase.co/storage/v1/object/public/vehicle-media/', 'https://<CF>/media/')::jsonb
-    WHERE provenance::text LIKE '%supabase.co/storage%';
-   ```
-
-   Render shares this database, so after the rewrite Render's dashboard also loads pictures from CloudFront.
-   That's fine.
+The script only reads from Supabase. Re-run it before the Phase 4 cutover to pick up pictures Render
+uploaded in the meantime. **Don't** rewrite the links in Supabase: that would change what Render shows.
+Rewrite them in the RDS copy during Phase 3 (the old Supabase prefix is
+`https://<ref>.supabase.co/storage/v1/object/public/vehicle-media/` → `https://<CF>/media/`; check
+`feature_media.image_url` and `fcri_features.provenance`).
 
 ### 2.5 Verify Phase 2
 
-- [ ] Old pictures load in the dashboard from `https://$CF/media/...`.
+- [x] A copied picture loads from `https://$CF/media/...` (200, image/jpeg).
+- [ ] Old pictures still load in the dashboard (from Supabase Storage) on both AWS and Render.
 - [ ] A new picture search uploads to S3 (`aws s3 ls s3://$BUCKET/media/ --recursive | tail`).
-- [ ] `https://<bucket>.s3.amazonaws.com/media/...` returns **403** (the bucket isn't public).
+- [x] `https://<bucket>.s3.amazonaws.com/media/...` returns **403** (the bucket isn't public).
 
 ---
 
@@ -958,11 +942,14 @@ AgentCore scraping
 
 Phase 2: S3
 
-- [ ] 2.1 Bucket + task role permission
-- [ ] 2.2 CloudFront `/media/*` behavior with OAC
-- [ ] 2.3 `storage.py` on S3, deployed
-- [ ] 2.4 Old pictures copied, URLs rewritten
+- [x] 2.1 Bucket + task role permission
+- [x] 2.2 CloudFront `/media/*` behavior with OAC
+- [x] 2.3 `storage.py` on S3 when `MEDIA_BUCKET` is set; taskdef revision 2 registered
+- [ ] 2.3 Deployed (new image + revision 2)
+- [x] 2.4 Old pictures copied (48). Links are **not** rewritten in Supabase; that happens in RDS in Phase 3
 - [ ] 2.5 Verified
+
+Phase 3 reminder: rewrite Supabase picture links to `https://$CF/media/` **in the RDS copy only** (see 2.4).
 
 Phase 3: RDS
 

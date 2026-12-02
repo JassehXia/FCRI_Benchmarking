@@ -56,6 +56,7 @@ jobs:
         env:
           CF_ID: ${{ vars.CF_ID }}
         run: |
-          aws ecs update-service --cluster fcri-benchmarking --service fcri-benchmarking --force-new-deployment
+          # --task-definition with the family name picks the newest registered revision (devs/aws/taskdef.json)
+          aws ecs update-service --cluster fcri-benchmarking --service fcri-benchmarking --task-definition fcri-benchmarking --force-new-deployment
           aws ecs wait services-stable --cluster fcri-benchmarking --services fcri-benchmarking
           bash devs/aws/point-cloudfront.sh

@@ -50,6 +50,15 @@ Manual redeploy (for example after changing `aws/taskdef.json`): `aws ecs update
 fcri-benchmarking --service fcri-benchmarking --force-new-deployment`, then `aws ecs wait services-stable ...`,
 then `CF_ID=E1NXEE5SLJPBYY bash devs/aws/point-cloudfront.sh`.
 
+## Phase 2 (pictures to S3): set up 2026-12-02
+
+Bucket, CloudFront `/media/*`, code and copy are done ([migration.md Phase 2](migration.md#phase-2-pictures-to-s3)).
+**Nothing in Supabase was changed or deleted, and nothing should be:** Render still runs on it as the fallback.
+Left to do:
+1. Run the workflow on `aws_migration`. It builds the new image and deploys task definition revision 2
+   (`MEDIA_BUCKET`, `MEDIA_BASE_URL`, plus the Gemini model settings).
+2. Verify (migration.md 2.5): a new picture search lands in S3, and old pictures still show on AWS and Render.
+
 ## After Phase 1 works
 
 - **AgentCore Step 1:** write `services/browser/agentcore.py` and switch the four browser launch sites

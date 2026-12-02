@@ -1,8 +1,10 @@
 """
-Supabase S3 Storage Service: Uploading, Streaming, and CDN Retrieval.
+Picture storage: S3 behind CloudFront when MEDIA_BUCKET is set (AWS), otherwise Supabase Storage
+(Render and local runs). Keys in S3 are "media/<path>", served at MEDIA_BASE_URL/media/<path>.
 """
 
 import io
+import os
 from pathlib import Path
 from typing import Union, Optional
 from db import supabase
@@ -44,8 +46,6 @@ def upload_image(
     Uploads an image (bytes, file path, or BytesIO) to Supabase Storage
     and returns its public CDN URL.
     """
-    ensure_bucket_exists(bucket_name, public=True)
-
     if isinstance(file_source, (str, Path)):
         with open(file_source, "rb") as f:
             data = f.read()
@@ -59,6 +59,14 @@ def upload_image(
     # Clean destination path (no leading slash)
     clean_dest = str(destination_path).lstrip("/")
 
+    if os.getenv("MEDIA_BUCKET"):
+        import boto3
+        # Overwrites like upsert=True; every caller uses the default.
+        boto3.client("s3").put_object(Bucket=os.environ["MEDIA_BUCKET"], Key=f"media/{clean_dest}",
+                                      Body=data, ContentType=content_type)
+        return get_public_url(clean_dest, bucket_name=bucket_name)
+
+    ensure_bucket_exists(bucket_name, public=True)
     file_options = {
         "content-type": content_type,
         "upsert": "true" if upsert else "false",
@@ -78,6 +86,8 @@ def get_public_url(destination_path: str, bucket_name: str = DEFAULT_BUCKET) -> 
     Returns the public CDN URL for an object stored in Supabase Storage.
     """
     clean_dest = str(destination_path).lstrip("/")
+    if os.getenv("MEDIA_BUCKET"):
+        return f"{os.environ['MEDIA_BASE_URL'].rstrip('/')}/media/{clean_dest}"
     return supabase.storage.from_(bucket_name).get_public_url(clean_dest)
 
 
@@ -86,6 +96,9 @@ def download_image(destination_path: str, bucket_name: str = DEFAULT_BUCKET) -> 
     Downloads raw image bytes from Supabase Storage.
     """
     clean_dest = str(destination_path).lstrip("/")
+    if os.getenv("MEDIA_BUCKET"):
+        import boto3
+        return boto3.client("s3").get_object(Bucket=os.environ["MEDIA_BUCKET"], Key=f"media/{clean_dest}")["Body"].read()
     return supabase.storage.from_(bucket_name).download(clean_dest)
 
 
