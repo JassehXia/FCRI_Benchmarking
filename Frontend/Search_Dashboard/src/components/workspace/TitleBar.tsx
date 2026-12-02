@@ -28,9 +28,6 @@ interface TitleBarProps {
   splitMode: SplitMode
   setSplitMode: (mode: SplitMode) => void
   setSidebarOpen: (open: boolean | ((prev: boolean) => boolean)) => void
-  bottomPanelOpen: boolean
-  setBottomPanelOpen: (open: boolean | ((prev: boolean) => boolean)) => void
-  setBottomPanelTab: (tab: 'evidence' | 'health' | 'terminal') => void
   setGlobalMaker: (maker: string) => void
   setGlobalYear: (year: string) => void
   setShowIngestModal: (show: boolean) => void
@@ -53,9 +50,6 @@ export default function TitleBar({
   splitMode,
   setSplitMode,
   setSidebarOpen,
-  bottomPanelOpen,
-  setBottomPanelOpen,
-  setBottomPanelTab,
   setGlobalMaker,
   setGlobalYear,
   setShowIngestModal,
@@ -94,7 +88,7 @@ export default function TitleBar({
         onClick={() => setCommandPaletteOpen(true)}
         data-tour="command-bar"
         aria-label={`Search (${IS_MAC ? "⌘" : "Ctrl"}+P)`}
-        className="hidden md:flex items-center gap-2 bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-lg px-3 py-1.5 w-80 max-w-sm text-slate-500 hover:text-slate-300 cursor-text transition-colors shadow-2xs"
+        className="hidden md:flex items-center gap-2 bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-lg px-3 py-1 w-80 max-w-sm text-slate-500 hover:text-slate-300 cursor-text transition-colors shadow-2xs"
       >
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span className="flex-1 text-left text-xs font-sans">Search</span>

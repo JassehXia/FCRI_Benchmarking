@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react'
 import UserName from '../../UserName'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
-import type { SplitMode } from '../../types/workspace'
 import { dismissNotice, useScrapeJobs, useScrapeNotices, type ScrapeNotice, type TrackedScrape } from '../chat/chatStore'
 
 interface StatusBarProps {
   totalRows: number
   /** Newest created / updated time across the records, ISO text; empty while they load. */
   lastAdded: string
-  splitMode: SplitMode
   globalMaker: string
-  bottomPanelOpen: boolean
-  setBottomPanelOpen: (open: boolean | ((prev: boolean) => boolean)) => void
   /** Opens the Database on a finished scrape's vehicle. */
   onViewScrape: (job: TrackedScrape) => void
 }
@@ -67,10 +63,7 @@ function Notice({ notice, job, onView }: { notice: ScrapeNotice, job?: TrackedSc
 export default function StatusBar({
   totalRows,
   lastAdded,
-  splitMode,
   globalMaker,
-  bottomPanelOpen,
-  setBottomPanelOpen,
   onViewScrape,
 }: StatusBarProps) {
   const jobs = useScrapeJobs()
@@ -100,10 +93,6 @@ export default function StatusBar({
         </span>
         <span className="opacity-40 hidden xl:inline">|</span>
         <span className="text-slate-400 hidden xl:inline shrink-0">
-          Panes: {splitMode === 'none' ? 'Single' : 'Split 2-Way'}
-        </span>
-        <span className="opacity-40 hidden xl:inline">|</span>
-        <span className="text-slate-400 hidden xl:inline shrink-0">
           {globalMaker ? `Filter: ${globalMaker}` : 'All Makes'}
         </span>
       </div>
@@ -119,13 +108,6 @@ export default function StatusBar({
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
-        <button
-          onClick={() => setBottomPanelOpen(prev => !prev)}
-          className="hover:text-white cursor-pointer flex items-center gap-1 transition-colors"
-        >
-          <span>Inspector: {bottomPanelOpen ? 'Open' : 'Hidden'}</span>
-        </button>
-        <span className="opacity-40">|</span>
         <span className="text-slate-400">React 19</span>
         <span className="opacity-40 hidden sm:inline">|</span>
         <span className="hidden sm:inline text-emerald-400">Adam Ready</span>

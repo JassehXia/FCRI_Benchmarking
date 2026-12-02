@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useState, useMemo, useRef, type ReactNode } from 'react'
 import { Database, Home } from 'lucide-react'
-import type { WindowId, SplitMode, ActivityId, BottomPanelTab, WindowConfig } from './types/workspace'
+import type { WindowId, SplitMode, ActivityId, WindowConfig } from './types/workspace'
 import { ALL_WINDOWS, type MenuName } from './components/workspace/windowRegistry'
 
 // Windows
@@ -16,7 +16,6 @@ import TitleBar from './components/workspace/TitleBar'
 import ActivityBar from './components/workspace/ActivityBar'
 import StatusBar from './components/workspace/StatusBar'
 import EditorPane, { HomeScreen, type PaneTab } from './components/workspace/EditorPane'
-import BottomPanel from './components/workspace/BottomPanel'
 import CommandPalette from './components/workspace/CommandPalette'
 import IngestModal from './components/workspace/IngestModal'
 import Tutorial, { tutorialSeen } from './Tutorial'
@@ -156,9 +155,6 @@ export default function VSCodeWorkspace() {
   }, [])
 
   // Bottom Panel (Terminal / Evidence Drawer)
-  const [bottomPanelOpen, setBottomPanelOpen] = useState(false)
-  const [bottomPanelTab, setBottomPanelTab] = useState<BottomPanelTab>('evidence')
-  const [inspectedCell, setInspectedCell] = useState<{ row: Row; field: string } | null>(null)
 
   // Global Quick Modals
   const [showIngestModal, setShowIngestModal] = useState(false)
@@ -270,7 +266,7 @@ export default function VSCodeWorkspace() {
     return () => window.removeEventListener('click', handleOutsideClick)
   }, [])
 
-  // Keyboard shortcuts (Ctrl+B, Ctrl+P, Ctrl+W, Ctrl+J)
+  // Keyboard shortcuts (Ctrl+B, Ctrl+P, Ctrl+W)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isCmd = e.ctrlKey || e.metaKey
@@ -282,10 +278,6 @@ export default function VSCodeWorkspace() {
       if (isCmd && e.key.toLowerCase() === 'p') {
         e.preventDefault()
         setCommandPaletteOpen(prev => !prev)
-      }
-      if (isCmd && e.key.toLowerCase() === 'j') {
-        e.preventDefault()
-        setBottomPanelOpen(prev => !prev)
       }
       if (isCmd && e.key.toLowerCase() === 'w') {
         e.preventDefault()
@@ -560,18 +552,12 @@ export default function VSCodeWorkspace() {
     }
   }
 
-  function handleOpenEvidence(r: Row, f: string) {
-    setInspectedCell({ row: r, field: f })
-    setBottomPanelOpen(true)
-    setBottomPanelTab('evidence')
-  }
 
   // Open tabs only redraw when something they show changes (see KeptTab), so the actions they hold go through
   // these, which always call the latest version
-  const latest = useRef({ openWindow, handleOpenEvidence })
-  latest.current = { openWindow, handleOpenEvidence }
+  const latest = useRef({ openWindow })
+  latest.current = { openWindow }
   const openWindowNow: typeof openWindow = (...args) => latest.current.openWindow(...args)
-  const openEvidenceNow: typeof handleOpenEvidence = (...args) => latest.current.handleOpenEvidence(...args)
 
   function renderTab(tab: Tab | undefined, paneNumber: number) {
     if (!tab) return null
@@ -597,7 +583,6 @@ export default function VSCodeWorkspace() {
           <WinLossBenchmark
             key={compKey}
             rows={yearRows}
-            onOpenEvidence={openEvidenceNow}
             targetModelPattern={cfg.targetModelPattern ?? 'cr-v'}
             compModelPattern={cfg.compModelPattern ?? 'rav4'}
           />
@@ -680,9 +665,6 @@ export default function VSCodeWorkspace() {
         splitMode={splitMode}
         setSplitMode={setSplitLayout}
         setSidebarOpen={setSidebarOpen}
-        bottomPanelOpen={bottomPanelOpen}
-        setBottomPanelOpen={setBottomPanelOpen}
-        setBottomPanelTab={setBottomPanelTab}
         setGlobalMaker={setGlobalMaker}
         setGlobalYear={setGlobalYear}
         setShowIngestModal={setShowIngestModal}
@@ -849,18 +831,6 @@ export default function VSCodeWorkspace() {
             ))}
           </div>
 
-          {/* 4. Bottom Panel Drawer (VS Code Terminal / Evidence Dock) */}
-          <BottomPanel
-            isOpen={bottomPanelOpen}
-            activeTab={bottomPanelTab}
-            setActiveTab={setBottomPanelTab}
-            onClose={() => setBottomPanelOpen(false)}
-            inspectedCell={inspectedCell}
-            onClearCell={() => setInspectedCell(null)}
-            lastRefreshed={lastRefreshed}
-            totalRows={rows.length}
-            totalMakes={makes.length}
-          />
         </main>
       </div>
 
@@ -871,10 +841,7 @@ export default function VSCodeWorkspace() {
         totalRows={rows.length}
         lastAdded={lastAdded}
         onViewScrape={job => openWindow('raw', undefined, false, { maker: job.brand, model: job.model, year: job.year ? String(job.year) : undefined })}
-        splitMode={splitMode}
         globalMaker={globalMaker}
-        bottomPanelOpen={bottomPanelOpen}
-        setBottomPanelOpen={setBottomPanelOpen}
       />
 
       {/* Command Palette Window (Ctrl+P) */}
