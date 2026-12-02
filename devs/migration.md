@@ -932,6 +932,8 @@ scrape is running.
   `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` there beat `--profile fcri`. If those keys
   are expired, you get "security token included in the request is invalid" even right after logging in.
   Remove those three lines from `.env` and use the profile.
+- **`file:///tmp/...` fails with the Windows AWS CLI** in Git Bash: `aws.exe` can't see Git Bash's `/tmp`.
+  Write the temp files in the current folder and pass `file://name.json` instead.
 - **Git Bash path mangling:** without `MSYS_NO_PATHCONV=1`, `/ecs/fcri-benchmarking` turns into
   `C:/Program Files/Git/ecs/...`.
 - **`saml2aws` sessions expire after 1 hour.** Long command sequences may need a re-login partway through.
@@ -979,9 +981,10 @@ Phase 1: Fargate
 - [x] 1.1 ECR repo
 - [x] 1.2 Secret `fcri-benchmarking/app`
 - [x] 1.3 Roles `-exec`, `-task` (task role also has the AgentCore browser permissions)
-- [ ] 1.4 Security group `-app`
-- [ ] 1.9 GitHub OIDC role + workflow change, first image in ECR
-- [ ] 1.7 Cluster, log group, task definition (copied to `devs/aws/taskdef.json`)
+- [x] 1.4 Security group `-app` (`sg-0e1b41fdc926acfba`)
+- [x] 1.9 GitHub OIDC role + workflow change
+- [ ] 1.9 First image in ECR (run the workflow on `aws_migration` by hand)
+- [x] 1.7 Cluster, log group, task definition (copied to `devs/aws/taskdef.json`)
 - [ ] 1.8 ECS service stable
 - [ ] 1.10 CloudFront deployed
 - [ ] 1.11 Verified, including Nova grounding
