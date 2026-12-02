@@ -66,6 +66,9 @@ const tabKey = (windowId: WindowId, config?: WindowConfig) =>
 
 /** Panes are never narrower than this share of the row while resizing. */
 const MIN_PANE_SHARE = 0.12
+/** How narrow and how wide the side panel can be dragged (px; also never past 60% of the window). */
+const SIDEBAR_MIN = 320
+const SIDEBAR_MAX = 900
 
 export default function VSCodeWorkspace() {
   const [rows, setRows] = useState<Row[]>([])
@@ -87,6 +90,42 @@ export default function VSCodeWorkspace() {
   // Layout & Windows State - Start with sidebar open and zero tabs
   const [activeActivity, setActiveActivity] = useState<ActivityId>('chat')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  // The side panel (Adam, Global Filters, Workbench) opens at its usual width and can be dragged wider or narrower;
+  // closing it forgets the drag (the panel is removed and comes back fresh), so it always reopens at the usual width.
+  const sidebarRef = useRef<HTMLElement>(null)
+  // The dragged width is set on the panel itself (once per frame), not kept in React state, so the rest of the
+  // workspace never re-renders while dragging or on release. A see-through cover over the page keeps the
+  // cursor from selecting text or lighting up rows and buttons it passes over.
+  function startSidebarResize(e: { preventDefault: () => void; clientX: number }) {
+    const panel = sidebarRef.current
+    if (!panel) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = panel.getBoundingClientRect().width
+    const max = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, window.innerWidth * 0.6))
+    let width = startWidth
+    let frame = 0
+    const cover = document.createElement('div')
+    cover.className = 'side-panel-drag-cover'
+    document.body.appendChild(cover)
+    panel.classList.add('is-resizing')
+    const move = (ev: MouseEvent) => {
+      width = Math.round(Math.min(Math.max(startWidth + ev.clientX - startX, SIDEBAR_MIN), max))
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; panel.style.width = `${width}px` })
+    }
+    const stop = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', stop)
+      window.removeEventListener('blur', stop)
+      cancelAnimationFrame(frame)
+      cover.remove()
+      panel.classList.remove('is-resizing')
+      panel.style.width = `${width}px`
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', stop)
+    window.addEventListener('blur', stop)
+  }
 
   // Editor panes: any number, side by side with draggable dividers. Each keeps its own tabs, so two
   // panes can show different SubSets or the same window with different settings.
@@ -674,7 +713,19 @@ export default function VSCodeWorkspace() {
 
         {/* Primary Side Bar (Collapsible, 340px) */}
         {sidebarOpen && (hasOpenTabs || activeActivity !== 'chat') && (
-          <aside className="w-80 sm:w-88 bg-slate-950 border-r border-slate-800 flex flex-col shrink-0 overflow-hidden z-10 animate-in fade-in duration-100">
+          <aside
+            ref={sidebarRef}
+            className={`w-80 sm:w-88 relative bg-slate-950 border-r border-slate-800 flex flex-col shrink-0 overflow-hidden z-10 animate-in fade-in duration-100`}
+          >
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize side panel"
+              title="Drag to resize (double-click for the usual width)"
+              onMouseDown={startSidebarResize}
+              onDoubleClick={() => { if (sidebarRef.current) sidebarRef.current.style.width = '' }}
+              className="side-panel-resizer"
+            />
             {activeActivity === 'chat' && (
               <ChatbotSidebar
                 rows={rows}

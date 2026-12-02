@@ -1830,3 +1830,12 @@ input, select, textarea {
   mask-image: radial-gradient(ellipse 22% 30% at 50% 50%, rgba(0, 0, 0, .6), #000 100%); }
 /* White page: the account rows get a fine edge so they still read as cards on white */
 .sign-in-page.is-white { background: #fff; --si-glass: rgba(255, 255, 255, .78); --si-glass-hover: #fff; --si-edge: #e5e7eb; }
+
+/* Side panel (Adam, Global Filters, Workbench): a grab strip on its right edge to drag it wider or narrower. */
+.side-panel-resizer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: 8px; cursor: col-resize; touch-action: none; }
+.side-panel-resizer::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 2px; background: transparent; transition: background-color .15s; }
+.side-panel-resizer:hover::after, aside.is-resizing .side-panel-resizer::after { background: #3b82f6; }
+:root[data-theme="light"] .side-panel-resizer:hover::after, :root[data-theme="light"] aside.is-resizing .side-panel-resizer::after { background: #c0392b; }
+/* While dragging: nothing underneath reacts to the cursor, and nothing gets selected */
+.side-panel-drag-cover { position: fixed; inset: 0; z-index: 9999; cursor: col-resize; user-select: none; }
+aside.is-resizing { user-select: none; }
