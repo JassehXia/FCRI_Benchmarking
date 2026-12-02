@@ -17,6 +17,8 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 | 1.3 | Roles `fcri-benchmarking-exec` and `fcri-benchmarking-task` (the task role already has the AgentCore browser permissions) |
 | 1.4 | Security group `sg-0e1b41fdc926acfba`: port 8000, CloudFront only |
 | 1.7 | ECS cluster `fcri-benchmarking`, log group `/ecs/fcri-benchmarking`, task definition revision 1 ([`aws/taskdef.json`](aws/taskdef.json)) |
+| 1.8 | ECS service `fcri-benchmarking`, 1 task |
+| 1.10 | CloudFront `E1NXEE5SLJPBYY` → https://dyiqpvdyt5skt.cloudfront.net |
 | 1.9 | GitHub OIDC role `fcri-benchmarking-github` (trusts `main` and `aws_migration`); the workflow now builds into ECR |
 
 **Decisions already made:**
@@ -29,35 +31,24 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 
 ## Next, in order
 
-1. **Build the first image.** GitHub → Actions → *Build and Push Docker Image* → **Run workflow** → branch
-   **`aws_migration`** → Run. About 15–20 min.
-   - If `configure-aws-credentials` fails, the OIDC trust is wrong. GitHub sends the subject with IDs
-     (`JassehXia@232271709/FCRI_Benchmarking@1374549582`); CloudTrail's failed `AssumeRoleWithWebIdentity` event shows it.
-   - Done when `aws ecr list-images --repository-name fcri-benchmarking --profile fcri` shows a `latest` tag.
-2. **Log in to AWS again** (`saml2aws login -a fcri`). Sessions last 1 hour.
-3. **1.8 Start the service.** It's the command in [migration.md 1.8](migration.md#18-ecs-service) with these values:
+Steps 1.8 and 1.10 are done (2026-12-02): the app runs on Fargate and serves at
+**https://dyiqpvdyt5skt.cloudfront.net** (CloudFront `E1NXEE5SLJPBYY`). `/health`, the dashboard and
+`/api/features` (Supabase data) all work through it.
 
-   ```bash
-   export AWS_PROFILE=fcri AWS_REGION=us-east-1 MSYS_NO_PATHCONV=1
-   aws ecs create-service --cluster fcri-benchmarking --service-name fcri-benchmarking \
-     --task-definition fcri-benchmarking --desired-count 1 --launch-type FARGATE \
-     --network-configuration "awsvpcConfiguration={subnets=[subnet-0e55dfe55e1a08d32,subnet-060d2947ca9b5ab53,subnet-0082476a704d5916c,subnet-0c21d95ed1035db72,subnet-0a750f8efc28ae828,subnet-014fcc273a1215566],securityGroups=[sg-0e1b41fdc926acfba],assignPublicIp=ENABLED}" \
-     --deployment-configuration "maximumPercent=100,minimumHealthyPercent=0,deploymentCircuitBreaker={enable=true,rollback=true}"
-   aws ecs wait services-stable --cluster fcri-benchmarking --services fcri-benchmarking && echo running
-   ```
+1. **Set the GitHub variable `CF_ID` = `E1NXEE5SLJPBYY`** (*Settings → Secrets and variables → Actions →
+   Variables*). Until it's set, pushes to `main` build the image but don't deploy.
+   - The first deploy after that also tests the untested half of `aws/point-cloudfront.sh`, the part that
+     switches CloudFront to a new task. Check the workflow log ends with `CloudFront: <old> -> <new>`.
+2. **1.11 Verify** in the browser with the checklist in [migration.md 1.11](migration.md#111-verify-phase-1):
+   - Features data matches Render.
+   - Chat answers and streams.
+   - A one-vehicle scrape reaches `done` (`aws logs tail /ecs/fcri-benchmarking --follow`).
+   - A picture search works.
+3. Share the CloudFront URL with the team. Render stays up as the fallback.
 
-   If it never becomes stable, read `aws logs tail /ecs/fcri-benchmarking --since 15m`. A missing secret or a
-   crash at startup shows up there.
-   - **Never set desired-count above 1.** At startup the app marks all in-progress scrapes as failed.
-4. **1.10 Create CloudFront.** Follow the console table in [migration.md 1.10](migration.md#110-cloudfront-console-its-easier-than-the-cli-here).
-   The origin is the task's public DNS name on **HTTP port 8000**. Get the name with the `TASK`/`ENI`/`HOST`
-   lines of `aws/point-cloudfront.sh`.
-   - Then save the distribution id (`E...`) as the GitHub repository variable `CF_ID` (*Settings → Secrets and
-     variables → Actions → Variables*). Until it's set, the workflow builds but skips the deploy.
-   - Done when `curl https://<dxxxx>.cloudfront.net/health` returns `{"status":"ok"}`.
-5. **1.11 Verify** with the checklist in [migration.md 1.11](migration.md#111-verify-phase-1): dashboard data
-   matches Render, chat streams, a one-vehicle scrape reaches `done`, and a picture search works.
-6. Tick the boxes in [migration.md's progress checklist](migration.md#progress-checklist) as each step finishes.
+Manual redeploy (for example after changing `aws/taskdef.json`): `aws ecs update-service --cluster
+fcri-benchmarking --service fcri-benchmarking --force-new-deployment`, then `aws ecs wait services-stable ...`,
+then `CF_ID=E1NXEE5SLJPBYY bash devs/aws/point-cloudfront.sh`.
 
 ## After Phase 1 works
 

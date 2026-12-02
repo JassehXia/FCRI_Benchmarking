@@ -943,10 +943,10 @@ Phase 1: Fargate
 - [x] 1.3 Roles `-exec`, `-task` (task role also has the AgentCore browser permissions)
 - [x] 1.4 Security group `-app` (`sg-0e1b41fdc926acfba`)
 - [x] 1.9 GitHub OIDC role + workflow change
-- [ ] 1.9 First image in ECR (run the workflow on `aws_migration` by hand)
+- [x] 1.9 First image in ECR
 - [x] 1.7 Cluster, log group, task definition (copied to `devs/aws/taskdef.json`)
-- [ ] 1.8 ECS service stable
-- [ ] 1.10 CloudFront deployed
+- [x] 1.8 ECS service stable
+- [x] 1.10 CloudFront deployed: `E1NXEE5SLJPBYY`, https://dyiqpvdyt5skt.cloudfront.net (created with the CLI; same settings as the table)
 - [ ] 1.11 Verified, including Nova grounding
 
 AgentCore scraping
