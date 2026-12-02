@@ -5,6 +5,7 @@ import { GROUPS, catOf, featureLabel, kindOf, fullLabel, groupOf, isFeatureKey, 
 import { ArrowUpDown, BarChart3, FileText, MessageSquare, Presentation } from 'lucide-react'
 import BenchmarkReport from './BenchmarkReport'
 import TrendsPanel from './TrendsPanel'
+import DatabaseGrowth, { GROWTH_BY_OPTIONS, GROWTH_RANGE_OPTIONS, buildGrowth, growthTakeaway, type GrowthBy, type GrowthRange } from './DatabaseGrowth'
 import PriceTierAnalysis from './PriceTierAnalysis'
 import { MultiFilter, MSRP_OPTIONS, ResetFilters, inMsrpBands, inYearPicks, pickLabel } from './filterControls'
 import SheetHeader from './SheetHeader'
@@ -212,7 +213,7 @@ function Marker({ shape, x, y, color }: { shape: typeof SHAPES[number], x: numbe
 // leaves out Win / Lose and MSRP range (asked for through the compare and feature questions; the Overview's price
 // table covers entry prices).
 const QUESTION_SECTIONS: Record<Question, string[]> = { feature: ['pen', 'price'], compare: ['eval', 'walk'], overview: ['thermal', 'split'] }
-const ALL_SECTIONS = ['walk', 'thermal', 'split', 'pen']
+const ALL_SECTIONS = ['walk', 'growth', 'thermal', 'split', 'pen']
 
 type Props = {
   scope?: InsightScope | null, onClearScope?: () => void, onBackToTable?: () => void,
@@ -322,6 +323,11 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
   const [matrixPick, setMatrixModel] = useState(preset.target ?? '')
   const [targetPick, setTarget] = useState(preset.target ?? '')
   const [evalRow, setEvalRow] = useState('fr')
+  // Database growth: trims added per week, split by a category; the starting Excel import is hidden by default
+  const [growthBy, setGrowthBy] = useState<GrowthBy>('maker')
+  const [growthRange, setGrowthRange] = useState<GrowthRange>('last-90')
+  const [growthImport, setGrowthImport] = useState(false)
+  const growth = useMemo(() => buildGrowth(data, growthBy, growthRange, growthImport), [data, growthBy, growthRange, growthImport])
 
   useEffect(() => { if (knownFeatures.length && !knownFeatures.includes(focusFeature)) setFocusFeature(knownFeatures.find(k => k.startsWith('mid_')) ?? knownFeatures[0]) }, [knownFeatures, focusFeature])
   // Default model for the trim walk and Win / Lose sections: the Honda Pilot when the filters include it
@@ -601,6 +607,18 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </>}
       {/* Market Trends, under the trim walk: one graph (feature adoption first) that Change graph swaps for others */}
       <TrendsPanel data={data} trendRows={trendRows} scopeLabel={[year ? `MY ${year}` : 'All years', segment || 'All segments', makes.join(', ')].filter(Boolean).join(' · ')} />
+
+      {show('growth') && <Section title="Database growth" takeaway={growthTakeaway(growth, growthRange, growthBy)}
+        right={<>
+          <Select label="By" value={growthBy} onChange={v => setGrowthBy(v as GrowthBy)} options={GROWTH_BY_OPTIONS} />
+          <Select label="Period" value={growthRange} onChange={v => setGrowthRange(v as GrowthRange)} options={GROWTH_RANGE_OPTIONS} />
+          <label className="flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: T.ink2 }} title="The first big batch of trims, loaded from the Excel sheet on one day">
+            <input type="checkbox" checked={growthImport} onChange={e => setGrowthImport(e.target.checked)} />
+            Include starting Excel import
+          </label>
+        </>}>
+        <DatabaseGrowth growth={growth} withImport={growthImport} viewKey={`${growthBy}-${growthRange}-${growthImport}`} />
+      </Section>}
 
       {show('thermal') && <>
       <Section title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
