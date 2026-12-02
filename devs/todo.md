@@ -31,7 +31,8 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 
 1. **Build the first image.** GitHub → Actions → *Build and Push Docker Image* → **Run workflow** → branch
    **`aws_migration`** → Run. About 15–20 min.
-   - If `configure-aws-credentials` fails, the OIDC trust is wrong (check the role's trust policy in 1.9).
+   - If `configure-aws-credentials` fails, the OIDC trust is wrong. GitHub sends the subject with IDs
+     (`JassehXia@232271709/FCRI_Benchmarking@1374549582`); CloudTrail's failed `AssumeRoleWithWebIdentity` event shows it.
    - Done when `aws ecr list-images --repository-name fcri-benchmarking --profile fcri` shows a `latest` tag.
 2. **Log in to AWS again** (`saml2aws login -a fcri`). Sessions last 1 hour.
 3. **1.8 Start the service.** It's the command in [migration.md 1.8](migration.md#18-ecs-service) with these values:

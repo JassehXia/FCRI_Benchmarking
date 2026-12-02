@@ -573,10 +573,12 @@ aws iam create-role --role-name $APP-github --assume-role-policy-document "{
     \"Principal\":{\"Federated\":\"arn:aws:iam::$ACCOUNT:oidc-provider/token.actions.githubusercontent.com\"},
     \"Action\":\"sts:AssumeRoleWithWebIdentity\",
     \"Condition\":{
-      \"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},
-      \"StringLike\":{\"token.actions.githubusercontent.com:sub\":[
-        \"repo:JassehXia/FCRI_Benchmarking:ref:refs/heads/main\",
-        \"repo:JassehXia/FCRI_Benchmarking:ref:refs/heads/aws_migration\"]}}}]}"
+      \"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\",
+        \"token.actions.githubusercontent.com:sub\":[
+        \"repo:JassehXia@232271709/FCRI_Benchmarking@1374549582:ref:refs/heads/main\",
+        \"repo:JassehXia@232271709/FCRI_Benchmarking@1374549582:ref:refs/heads/aws_migration\"]}}}]}"
+# GitHub puts the owner and repo IDs in the token subject (owner@id/repo@id). Without them, AWS answers
+# "Not authorized to perform sts:AssumeRoleWithWebIdentity". CloudTrail's failed event shows the exact subject.
 # aws_migration is allowed while the migration is built; drop it once that branch is merged.
 
 aws iam put-role-policy --role-name $APP-github --policy-name deploy --policy-document "{
@@ -934,6 +936,8 @@ scrape is running.
   Remove those three lines from `.env` and use the profile.
 - **`file:///tmp/...` fails with the Windows AWS CLI** in Git Bash: `aws.exe` can't see Git Bash's `/tmp`.
   Write the temp files in the current folder and pass `file://name.json` instead.
+- **GitHub OIDC "Not authorized to perform sts:AssumeRoleWithWebIdentity"**: the role's trust must use GitHub's
+  ID form of the subject, `repo:JassehXia@232271709/FCRI_Benchmarking@1374549582:ref:refs/heads/<branch>` (see 1.9).
 - **Git Bash path mangling:** without `MSYS_NO_PATHCONV=1`, `/ecs/fcri-benchmarking` turns into
   `C:/Program Files/Git/ecs/...`.
 - **`saml2aws` sessions expire after 1 hour.** Long command sequences may need a re-login partway through.
