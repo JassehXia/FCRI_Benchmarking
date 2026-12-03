@@ -945,7 +945,7 @@ AgentCore scraping
 - [x] Managed browser session + Playwright over CDP works; OEM pages load with a normal user agent
 - [x] browser-use attached to an AgentCore browser (needs the DevTools user-agent override, see Step 1.4)
 - [x] Step 1 code: four launch sites switched behind `BROWSER_BACKEND=agentcore`; task role permissions (in 1.3)
-- [ ] Step 1: one full agent scrape on AgentCore (writes to Supabase: decide which vehicle first)
+- [x] Step 1: full agent scrape on AgentCore (2026-12-02, Honda HR-V 2027, new vehicle, `--keep-history`): browsing, capture and saving work. Run 295 was partial: 10 steps weren't enough for every drivetrain, and one extraction hit `max_tokens` on Gemini. Both are model/limit issues, not AgentCore
 - [ ] Step 1: `BROWSER_BACKEND=agentcore` in the task definition, deployed; then remove `playwright install` from the Dockerfile
 - [ ] Step 1 verified on Fargate (Honda + Toyota scrape match a local run; no leaked sessions)
 - [ ] Step 2: scrape agent on AgentCore Runtime with Strands

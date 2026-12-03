@@ -63,9 +63,11 @@ Left to do:
 
 - **AgentCore Step 1:** code done 2026-12-02, behind `BROWSER_BACKEND=agentcore` (default `local`, so nothing
   changed yet). See [migration.md, Step 1](migration.md#scraping-on-agentcore). Left:
-  1. One full agent scrape with `BROWSER_BACKEND=agentcore`. **It writes to Supabase**, which Render shares: it
-     upserts `fcri_features`, can merge and delete duplicate rows of that vehicle, and deletes older staging runs
-     unless `--keep-history`. Agree on the vehicle first (a new one is safest).
+  1. ~~Full agent scrape on AgentCore~~: done (Honda HR-V 2027, run 295, $0.03, 17 model calls). It works; the run
+     was partial for non-AgentCore reasons. **Look into:** fact extraction hit `stopReason=max_tokens` with
+     `gemini-3-flash-preview`. Raise `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` or check whether the gateway counts Gemini's
+     thinking against it. Note that scrapes write to the Supabase Render shares; test with new vehicles and
+     `--keep-history`.
   2. Add `BROWSER_BACKEND=agentcore` to `aws/taskdef.json`, register, deploy, re-point CloudFront.
   3. Then remove `playwright install` from the Dockerfile (keep the `playwright` package: it's the client).
   - Unknown: cost per scrape, and the concurrent-session quota.
