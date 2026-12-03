@@ -182,7 +182,11 @@ removed (2026-12-02).
 > **Blocker (found 2026-12-02): Fargate cannot reach the gateway.** `litellm.cloud.osu.edu` resolves to
 > `172.17.49.16`, a private OSU address, reachable only on the OSU network or VPN. From AWS, every model call
 > fails with `httpcore.ConnectTimeout` (run 296). So on AWS, chat, scrapes and picture checks don't work; the
-> dashboard and data do. Fixes: OTDI gives this account a route to the gateway (or a public endpoint), or point
+> dashboard and data do.
+>
+> Proven 2026-12-02: public DNS (8.8.8.8 and 1.1.1.1) also returns `172.17.49.16`, so it isn't split DNS. A one-off
+> Fargate task got a curl timeout to the gateway while reaching google.com fine (egress IP `3.235.243.207`, which
+> changes per task). The ask to OTDI is a network route from this account (VPN/Transit Gateway) or a public endpoint. Fixes: OTDI gives this account a route to the gateway (or a public endpoint), or point
 > `LITELLM_BASE_URL` at another OpenAI-compatible API that AWS can reach.
 
 - `services/llm/gateway.py` turns the Converse-shaped requests our code builds (text, images, structured-output

@@ -84,6 +84,9 @@ Left to do:
   every model call from Fargate times out (chat, scrapes, picture checks). Ask OTDI for network access from
   account `746727375622` to `litellm.cloud.osu.edu` (or a public endpoint), or choose another OpenAI-compatible
   API for `LITELLM_BASE_URL`. Details: [migration.md, LLM provider](migration.md#llm-provider-litellm-gateway).
+  Proven: public DNS also gives the private address, and a Fargate test task times out on it while reaching
+  google.com. **Decision 2026-12-02:** until then, scraping and chat run on Render + Supabase; AWS serves the
+  dashboard only. The task was shrunk to 1 vCPU / 4 GB (revision 4) to save cost.
 
 
 ## Gotchas
