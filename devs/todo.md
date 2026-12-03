@@ -68,7 +68,8 @@ Left to do:
      `gemini-3-flash-preview`. Raise `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` or check whether the gateway counts Gemini's
      thinking against it. Note that scrapes write to the Supabase Render shares; test with new vehicles and
      `--keep-history`.
-  2. Add `BROWSER_BACKEND=agentcore` to `aws/taskdef.json`, register, deploy, re-point CloudFront.
+  2. ~~`BROWSER_BACKEND=agentcore` live~~: revision 3, deployed 2026-12-02. The app's role starts and stops
+     AgentCore sessions fine (run 296). The run itself failed on the gateway blocker above.
   3. Then remove `playwright install` from the Dockerfile (keep the `playwright` package: it's the client).
   - Unknown: cost per scrape, and the concurrent-session quota.
 - **Before merging into `production`:** set `LITELLM_API_KEY` in Render's environment, or Render's model calls
@@ -78,6 +79,11 @@ Left to do:
 - Phases 2–4 (pictures to S3, database to RDS, retire Render and Supabase) are in migration.md, unchanged.
 
 ## Waiting on others
+
+- **Blocker: the AWS app can't reach the LiteLLM gateway.** It's on a private OSU address (`172.17.49.16`), so
+  every model call from Fargate times out (chat, scrapes, picture checks). Ask OTDI for network access from
+  account `746727375622` to `litellm.cloud.osu.edu` (or a public endpoint), or choose another OpenAI-compatible
+  API for `LITELLM_BASE_URL`. Details: [migration.md, LLM provider](migration.md#llm-provider-litellm-gateway).
 
 
 ## Gotchas

@@ -176,8 +176,14 @@ key lines out of `.env`; for AWS CLI work run `saml2aws login -a fcri` with `AWS
 ## LLM provider: LiteLLM gateway
 
 Bedrock is blocked in this account (see the status at the top), so every model call goes through the
-**OSU LiteLLM gateway** (`https://litellm.cloud.osu.edu`). It is OpenAI-compatible and reachable from the public
-internet (and so from Fargate). The Bedrock code path was removed (2026-12-02).
+**OSU LiteLLM gateway** (`https://litellm.cloud.osu.edu`). It is OpenAI-compatible. The Bedrock code path was
+removed (2026-12-02).
+
+> **Blocker (found 2026-12-02): Fargate cannot reach the gateway.** `litellm.cloud.osu.edu` resolves to
+> `172.17.49.16`, a private OSU address, reachable only on the OSU network or VPN. From AWS, every model call
+> fails with `httpcore.ConnectTimeout` (run 296). So on AWS, chat, scrapes and picture checks don't work; the
+> dashboard and data do. Fixes: OTDI gives this account a route to the gateway (or a public endpoint), or point
+> `LITELLM_BASE_URL` at another OpenAI-compatible API that AWS can reach.
 
 - `services/llm/gateway.py` turns the Converse-shaped requests our code builds (text, images, structured-output
   tools) into OpenAI chat requests, and turns the replies back. Extraction, dashboard chat (streaming), picture
@@ -873,6 +879,8 @@ scrape is running.
 
 ## Known gotchas
 
+- **The LiteLLM gateway is private to OSU's network** (`172.17.49.16`). It works from laptops on campus or VPN,
+  not from AWS. See [LLM provider](#llm-provider-litellm-gateway).
 - **Never set `desired-count` above 1** until scrapes move out of the web process
   ([AgentCore step 2](#step-2-agent-on-agentcore-runtime-bigger-after-step-1-works)). Two copies mark each other's runs as failed.
 - **CloudFront origin read timeout is 60 s by default.** If no bytes arrive for 60 s, the request fails
