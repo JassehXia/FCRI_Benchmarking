@@ -150,9 +150,25 @@ async def build_multi_source_plan(
     primary_domain = official_domains[0] if official_domains else f"{brand.lower()}.com"
     review_sites = MARKETS[market].get('review_sites', [])
 
-    # Official spec/feature pages and the market's review-site pages, from their sitemaps (no search engine)
+    # Brand-agnostic search prompts targeting multi-pillar coverage
+    sites = ' or '.join(review_sites[:3]) or 'caranddriver.com or motortrend.com or kbb.com'
+    prompts = [
+        # Pillar 1 & 2 & 3: Official consumer, press kit / media release, and order guides
+        f"Find official vehicle specifications and order guide documents for {year} {brand} {model}: "
+        f"1. Official manufacturer website ({primary_domain}) features or specifications matrix, "
+        f"2. Official media newsroom ({primary_domain} newsroom, {brand.lower()}news.com, press.{brand.lower()}.com) technical specifications or press kit guide, "
+        f"3. Official order guide or ordering guide PDF, "
+        f"4. The official owner's manual PDF (the full owner's manual, not the navigation or multimedia manual). "
+        f"Do NOT cite regional or local auto dealerships. Only return official manufacturer sources ({primary_domain}) and national media.",
+        # Pillar 4: Benchmark editorial databases (focus on bot-friendly databases)
+        f"Find detailed trim-by-trim specifications, standard features, and seating dimensions for {year} {brand} {model} "
+        f"on {sites}."
+    ]
+
+    # Google Search through Gemini, plus official and review-site pages from their sitemaps (free)
     scope = f"{year} {brand} {model}"
     gathered = await asyncio.gather(
+        *(web_search.searched(p, 8) for p in prompts),
         asyncio.to_thread(web_search.spec_pages, scope, tuple(official_domains or [primary_domain]), market, 8),
         asyncio.to_thread(web_search.spec_pages, scope, tuple(review_sites), market, 8, False),
         return_exceptions=True

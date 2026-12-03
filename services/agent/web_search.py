@@ -1,13 +1,16 @@
-"""Find web pages without a search engine: the sitemaps that manufacturer and review sites publish.
+"""Find web pages two ways: Google Search through Gemini (one tracked model call per search), and the sitemaps that
+manufacturer and review sites publish (free).
 
-Search engines show bot checks to automated browsers and scripts, and no grounded search is available through our
-model gateway. Sites list their own pages in sitemaps (robots.txt "Sitemap:" lines, else /sitemap.xml), so a model's pages
-are found by its name in the page address. The pages are then opened, captured and read like any other source, and a
-fact counts only if its exact quote is on the page. Sites that block sitemap reads are left to the browser agent.
+Search engines show bot checks to automated browsers, so searching happens through the model API instead. Only the
+cited page addresses are used; the search model's own answer is discarded. Sites also list their own pages in sitemaps
+(robots.txt "Sitemap:" lines, else /sitemap.xml), so a model's pages are found by its name in the page address. Either
+way the pages are then opened, captured and read like any other source, and a fact counts only if its exact quote is
+on the page.
 """
 import asyncio
 import gzip
 import logging
+import os
 import re
 from functools import lru_cache
 from urllib.parse import unquote, urlparse
@@ -15,7 +18,7 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from services.agent.browsing import other_market
-from services.interpretation.locales import MARKETS, market_languages, words
+from services.interpretation.locales import MARKETS, language_names, market_languages, words
 
 logger = logging.getLogger(__name__)
 
@@ -130,25 +133,80 @@ def spec_pages(scope, domains, market='US', limit=6, official=True):
     return pages[:limit]
 
 
-async def find_model_page(scope, domain, market='US'):
-    """The manufacturer's main page of a model (the collection's start page)."""
+# ---- Google Search through Gemini ----------------------------------------------------------------------------
+
+def cited_urls(question, limit=5):
+    """One tracked Google Search call: the addresses the answer cites."""
+    from services.llm.gateway import grounded_search
+    from services.llm.tracker import get_tracker, reserve_call
+    model = os.getenv('LLM_SEARCH_MODEL', 'gemini-3-flash-preview')
+    reserve_call()
+    urls, prompt_tokens, completion_tokens = grounded_search(question, model)
+    tracker = get_tracker()
+    if tracker:
+        tracker.record_call(model, prompt_tokens, completion_tokens)
+    return list(dict.fromkeys(urls))[:limit]
+
+
+def market_hint(market):
+    """e.g. ' for the CN market (search in Chinese and English)'."""
+    return f' for the {market} market (search in {" and ".join(language_names(market))})'
+
+
+async def searched(question, limit):
+    """cited_urls, or [] when the search fails (no key, budget spent, API error): sitemap results still count."""
     try:
-        return (await asyncio.to_thread(model_pages, scope, domain, market))[:5]
+        return await asyncio.to_thread(cited_urls, question, limit)
     except Exception as exc:
-        logger.warning('Sitemap read failed for %s: %s', domain, exc)
+        logger.warning('Web search failed: %s', exc)
         return []
 
 
+# ---- What the pipeline asks for ------------------------------------------------------------------------------
+
+async def find_model_page(scope, domain, market='US'):
+    """The manufacturer's main page of a model (the collection's start page): one search, then the site's sitemap."""
+    prompt = (f'Find the official {domain} page for the {scope}{market_hint(market)}: the model page or its features / '
+              f'specifications page on {domain}, not a dealer, news or review site.')
+    urls = await searched(prompt, 5)
+    try:
+        urls += await asyncio.to_thread(model_pages, scope, domain, market)
+    except Exception as exc:
+        logger.warning('Sitemap read failed for %s: %s', domain, exc)
+    return list(dict.fromkeys(urls))[:5]
+
+
 async def find_official_urls(scope, trims, official_domains, market='US'):
-    """The manufacturer's own spec, feature and trim pages (read first, before the browser agent). None when no
-    official sitemap could be read, so later runs don't remember it as a search that found nothing."""
-    pages = await asyncio.to_thread(spec_pages, scope, tuple(official_domains), market, 8)
-    if not pages and all(d in _unreadable for d in official_domains):
+    """The manufacturer's own spec, feature and trim pages (read first, before the browser agent): one search, plus
+    the official sitemaps. Cited addresses may be search redirects; the page actually opened decides whether it is
+    official. None when neither found anything and no official sitemap could be read, so later runs don't remember
+    it as a search that found nothing."""
+    wanted = f' for these trims: {", ".join(trims)}' if trims else ', ideally a comparison listing every trim'
+    prompt = (f'Find pages on the manufacturer site ({", ".join(official_domains)}) that show the full seat and interior '
+              f'specifications of the {scope}{market_hint(market)}{wanted}: specifications, features or trim comparison '
+              f'pages. Only the manufacturer site, not dealer, news, review or spec sites.')
+    cited, pages = await asyncio.gather(searched(prompt, 6),
+                                        asyncio.to_thread(spec_pages, scope, tuple(official_domains), market, 8))
+    urls = list(dict.fromkeys(cited + pages))
+    if not urls and all(d in _unreadable for d in official_domains):
         return None
-    return pages
+    return urls
 
 
-async def find_pages(scope, market='US'):
-    """Spec and review pages for this model on the market's review sites (config review_sites)."""
+async def find_pages(scope, market='US', questions=(), official_domains=(), max_queries=0):
+    """Spec and review pages for this model. questions: short question strings, asked in at most max_queries parallel
+    searches (spread so none is dropped); plus the market's review sites' sitemaps (config review_sites)."""
+    questions = list(questions)
+    prompts = []
+    if questions and max_queries > 0:
+        size = max(6, -(-len(questions) // max_queries))
+        groups = [questions[i:i + size] for i in range(0, len(questions), size)][:max_queries]
+        sites = MARKETS[market].get('review_sites') or []
+        examples = f' such as {", ".join(sites)}' if sites else ''
+        prompts = [f'Find detailed specification pages (manufacturer site {", ".join(official_domains)} or its newsroom first, '
+                   f'then spec/review sites covering that market{examples}) that answer these questions '
+                   f'about the {scope}{market_hint(market)}:\n' + '\n'.join(f'- {q}' for q in group) for group in groups]
     sites = tuple(MARKETS[market].get('review_sites') or [])
-    return await asyncio.to_thread(spec_pages, scope, sites, market, 10, False)
+    results = await asyncio.gather(*(searched(p, 5) for p in prompts),
+                                   asyncio.to_thread(spec_pages, scope, sites, market, 10, False))
+    return list(dict.fromkeys(u for result in results for u in result))[:15]

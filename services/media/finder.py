@@ -11,7 +11,7 @@ group reuses it.
                 car and reused after that; its pages about this group, rendered as pictures
 4. Web+press    only on a deeper search ("Search again" / "Wrong picture"): one web search for the newsroom and any
                 site with close-ups of this group; the best picture wins, so a better site can beat the official one
-A grounded web search costs about $0.15 at the gateway and a picture pick about $0.001, so the first click uses the
+A Google Search through Gemini costs about a cent and a picture pick about $0.001, so the first click uses the
 web only to find the manual. Typical cost: ~$0.15 for a car's first picture, ~$0.003 for each group after it.
 Each step gets one vision call: the LLM picks the picture, boxes it and says which of the group's features it shows;
 code crops the box, the crop goes to Supabase Storage and the result is saved in feature_media.
@@ -477,17 +477,55 @@ def manual_pages(doc, terms, url, avoid=(), variant=''):
 PHOTO_PATH = re.compile(r'photo|gallery|image|interior|seat|review', re.I)
 
 
-def site_urls(kind, vehicle, domain, limit, brand=''):
-    """Pages from site sitemaps (no search engine). kind 'model': the model's pages on the official site; 'manual':
-    its owner's manual pages there or on the owners site; 'photos': newsroom and review-site pages about the model."""
-    from services.agent.web_search import model_pages
+REDIRECT_HOSTS = ('vertexaisearch.cloud.google.com', 'google.com')
+
+
+def resolve(urls):
+    """Search citations are often Google redirect links; follow them to the real page address."""
+    out = []
+    with httpx.Client(timeout=20, follow_redirects=True, headers={'User-Agent': USER_AGENT}) as client:
+        for url in urls:
+            host = urlparse(url).hostname or ''
+            if not any(host == h or host.endswith('.' + h) for h in REDIRECT_HOSTS):
+                out.append(url)
+                continue
+            try:
+                with client.stream('GET', url) as res:
+                    out.append(str(res.url))
+            except Exception as exc:
+                logger.warning('Could not follow search link %s: %s', url, exc)
+    return out
+
+
+def search_question(kind, vehicle, domain, what):
+    if kind == 'model':
+        return (f'Find the official {domain} page for the {vehicle} in the US, its model page with interior and seat '
+                f'photos, not a dealer or review site.')
+    if kind == 'manual':
+        where = f' on {domain} or its owners site' if domain else ''
+        return (f'Find the official owner\'s manual PDF for the {vehicle} (US market){where}: the full vehicle owner\'s '
+                f'manual, not the navigation, multimedia or audio manual, quick guide or brochure.')
+    return (f'Find web pages with clear close-up photos of {what or "the seats"} in the {vehicle}: the automaker\'s '
+            f'newsroom or media gallery, reviews, photo galleries or walkarounds. Not just the outside of the car.')
+
+
+def site_urls(kind, vehicle, domain, limit, brand='', what=''):
+    """Pages from one Google Search (through Gemini; skipped for 'model' without a site) and then the sites' sitemaps.
+    kind 'model': the model's pages on the official site; 'manual': its owner's manual, there or on the owners site;
+    'photos': newsroom, review and gallery pages about the model (what: the close-up wanted)."""
+    from services.agent.web_search import cited_urls, model_pages
     from services.interpretation.locales import MARKETS
+    cited, found = [], []
+    if domain or kind != 'model':
+        try:
+            cited = resolve(cited_urls(search_question(kind, vehicle, domain, what), limit))
+        except Exception as exc:  # no key, budget spent or API error: the sitemaps still count
+            logger.warning('Image source search failed: %s', exc)
     official = [domain] if domain else []
     hosts = {'model': official,
              'manual': official + [f'owners.{d}' for d in official],
              'photos': [f'{p}.{d}' for d in official for p in ('pressroom', 'newsroom', 'media', 'press')]
                        + ([f'{brand}news.com'] if brand else []) + MARKETS['US']['review_sites']}[kind]
-    found = []
     for host in hosts:
         try:
             found += model_pages(vehicle, host, official=host in official)
@@ -497,7 +535,8 @@ def site_urls(kind, vehicle, domain, limit, brand=''):
         found = [u for u in found if re.search(r'owner|manual', u, re.I)]
     if kind == 'photos':
         found.sort(key=lambda u: not PHOTO_PATH.search(urlparse(u).path))
-    return [u for u in dict.fromkeys(found) if public_url(u)][:limit]  # sitemap entries are untrusted addresses
+    # Search results first, as before the sitemaps; both are untrusted addresses
+    return [u for u in dict.fromkeys(cited + found) if public_url(u)][:limit]
 
 
 LOCALE = re.compile(r'^([a-z]{2}([-_][a-z]{2})?|vehicles|models)$', re.I)
@@ -732,7 +771,7 @@ async def search(maker, model, my, field, group, variant, trim, source_urls, exc
 
     async def web_step():
         # One search for the newsroom and any other site with close-ups of this group; they compete in one pick.
-        cited = await asyncio.to_thread(site_urls, 'photos', vehicle, domain, 6, brand)
+        cited = await asyncio.to_thread(site_urls, 'photos', vehicle, domain, 6, brand, group.what)
         def newsroom(u):
             host = (urlparse(u).hostname or '').replace('-', '')
             return (domain and official(u, [domain])) or (brand in host and NEWS_HOST.search(host))

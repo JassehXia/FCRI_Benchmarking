@@ -234,7 +234,8 @@ class WebSearchBudgetTests(unittest.IsolatedAsyncioTestCase):
         c.run.tracker.model_calls = 5
         with patch('services.agent.web_search.find_pages', AsyncMock(return_value=[])) as find, patch.object(Run, 'save', AsyncMock()):
             await c.web_search()
-        find.assert_called_once_with(c.run.vehicle, 'US')
+        find.assert_called_once()
+        self.assertEqual(find.call_args.kwargs['max_queries'], 0)  # the one call left reads pages; no paid search
         c.run.tracker.model_calls = 6
         with patch('services.agent.web_search.find_pages', AsyncMock()) as find, patch.object(Run, 'save', AsyncMock()):
             note = await c.web_search()

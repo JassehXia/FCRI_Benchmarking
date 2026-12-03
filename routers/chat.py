@@ -349,7 +349,7 @@ def chat_stream(request: ChatRequest):
             )["stream"]
         except Exception as exc:
             logger.error("Failed to initialize LLM stream: %s", exc)
-            err_msg = f"Unable to reach the LiteLLM gateway: {str(exc)}"
+            err_msg = f"Unable to reach the model API: {str(exc)}"
             yield f"event: delta\ndata: {json.dumps({'text': err_msg})}\n\n"
             yield f"event: done\ndata: {{}}\n\n"
             return

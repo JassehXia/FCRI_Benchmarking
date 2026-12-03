@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch, MagicMock
 from pydantic import ValidationError
@@ -132,3 +133,27 @@ class GatewayTranslationTests(unittest.TestCase):
         body = openai_request(modelId='gemini-3-flash-preview', messages=[{'role': 'user', 'content': [{'text': 'hi'}]}],
                               additionalModelRequestFields={'reasoning_effort': 'low'})
         self.assertEqual(body['reasoning_effort'], 'low')
+
+
+class ProviderTests(unittest.TestCase):
+    def test_gemini_uses_googles_openai_endpoint_and_key(self):
+        from services.llm import gateway
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'gemini', 'GEMINI_API_KEY': 'g', 'LITELLM_API_KEY': 'l'}):
+            self.assertEqual((gateway.base_url(), gateway.api_key()), (gateway.GEMINI_URL, 'g'))
+
+    def test_litellm_is_the_default(self):
+        from services.llm import gateway
+        with patch.dict('os.environ', {'LITELLM_API_KEY': 'l', 'LITELLM_BASE_URL': 'https://litellm.cloud.osu.edu'}):
+            os.environ.pop('LLM_PROVIDER', None)
+            self.assertEqual((gateway.base_url(), gateway.api_key()), ('https://litellm.cloud.osu.edu/v1', 'l'))
+
+
+class GeminiThinkingTests(unittest.TestCase):
+    def test_gemini_thinks_low_unless_asked_otherwise(self):
+        from services.llm.gateway import openai_request
+        msg = [{'role': 'user', 'content': [{'text': 'hi'}]}]
+        os.environ.pop('LLM_REASONING_EFFORT', None)
+        self.assertEqual(openai_request(modelId='gemini-3-flash-preview', messages=msg)['reasoning_effort'], 'low')
+        self.assertNotIn('reasoning_effort', openai_request(modelId='gpt-4.1-mini', messages=msg))
+        with patch.dict('os.environ', {'LLM_REASONING_EFFORT': 'medium'}):
+            self.assertEqual(openai_request(modelId='gemini-3-flash-preview', messages=msg)['reasoning_effort'], 'medium')

@@ -2,7 +2,7 @@
 
 ## Setup
 
-Requirements: Python 3.12, Node.js 22 (for the dashboard), a Supabase project, and an OSU LiteLLM gateway key.
+Requirements: Python 3.12, Node.js 22 (for the dashboard), a Supabase project, and a Gemini API key (or an OSU LiteLLM gateway key).
 
 ```sh
 python3.12 -m venv .venv-agent
@@ -21,10 +21,11 @@ On Windows the interpreter is `.venv-agent\Scripts\python.exe`; use it wherever 
 | Variable | Needed for | Notes |
 | --- | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | everything | Keys stay on the server |
-| `LITELLM_API_KEY` | model calls | OSU LiteLLM gateway key (`LITELLM_BASE_URL` defaults to `https://litellm.cloud.osu.edu/v1`) |
+| `LLM_PROVIDER`, `GEMINI_API_KEY` | model calls | `gemini`: Google's Gemini API, works from anywhere |
+| `LITELLM_API_KEY` | model calls | With `LLM_PROVIDER=litellm` (the default): the OSU LiteLLM gateway, OSU network or VPN only |
 | `LLM_BROWSER_MODEL`, `LLM_EXTRACTION_MODEL`, `LLM_VISION_MODEL`, `LLM_CHAT_MODEL` | optional | Gateway model names; defaults below |
 
-All model calls go through the OSU LiteLLM gateway (`services/llm/client.py`, `services/llm/gateway.py`):
+All model calls go through an OpenAI-compatible API, Gemini or the OSU LiteLLM gateway (`services/llm/client.py`, `services/llm/gateway.py`):
 
 | Job | Default model | Variable |
 | --- | --- | --- |
@@ -33,15 +34,15 @@ All model calls go through the OSU LiteLLM gateway (`services/llm/client.py`, `s
 | Feature pictures | `gemini-3-flash-preview` | `LLM_VISION_MODEL` |
 
 List the gateway's model names with
-`curl -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models`. Check access with:
+`curl -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models` (OSU network or VPN). Check access with:
 
 ```sh
 .venv-agent/bin/python -c "from dotenv import load_dotenv; load_dotenv(); from services.llm import converse; from services.llm.client import EXTRACTION_MODEL, text_of; print(text_of(converse(EXTRACTION_MODEL, [{'text': 'Say ok'}])))"
 ```
 
-Specification search uses no API: official and review-site pages are found from the sites' own sitemaps
-(`services/agent/web_search.py`). Many US review sites refuse scripted reads (403), so most data comes from the
-manufacturer's site.
+Pages are found with Google Search through Gemini (`LLM_SEARCH_MODEL`, default `gemini-3-flash-preview`; one tracked
+model call per search) and from the sites' own sitemaps, which are free (`services/agent/web_search.py`). Only the cited
+page addresses are used; a fact still needs its exact quote on the opened page.
 
 ### Running
 
@@ -231,8 +232,8 @@ processed. Runs with a verified complete inventory and no researchable gaps fini
 without browsing or model calls. Missing-field searches have no time-based cooldown.
 `--fresh` bypasses saved-data reuse.
 
-Search first: before the browser agent, the official site's sitemap (then review sites' sitemaps) gives the
-spec or comparison pages whose address names the model; no model call or search API is used. Results open in
+Search first: before the browser agent, a Google Search and the official site's sitemap (then review sites) give the
+spec or comparison pages (one model call for the search; the sitemap is free). Results open in
 plain Playwright; pages that mention the model year are kept. Official pages are read as usual;
 pages from other sites may add trims and values, all labelled `third_party`, and official evidence replaces them
 later. Pages describing another model year are not used. If they add trims, the browser agent is
@@ -245,8 +246,8 @@ own row. When it finishes, `fcri_features` rows are pointed at it and the older 
 old rows; a failed delete is only logged.
 Older cached fact results may need one extraction to populate the new compact key.
 
-`gemini-3-flash-preview` on the LiteLLM gateway is the default for browsing and extraction. Extraction output is capped
-at 8192 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
+`gemini-3-flash-preview` is the default for browsing and extraction. Extraction output is capped
+at 16384 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
 is rejected, not saved as evidence. Call allowances remain per run, not dollar or
 batch token limits. This pipeline collects the configured benchmark fields, one
 model/year at a time; it does not automatically collect an entire manufacturer.
@@ -255,8 +256,8 @@ model/year at a time; it does not automatically collect an entire manufacturer.
 
 `config/vehicles.json` lists the MPV, HD3 and AD3 models from the FCRI spreadsheet, with their class,
 the target model years (newest first) and an official starting URL. Only the MPV start pages are set; a
-vehicle without one gets it automatically during `--run`: the brand site's sitemap gives the model's page
-(no model call) on the brand's site (`config/brand_domains.json`) and writes it back to `vehicles.json` (`url_source: search`), so later runs
+vehicle without one gets it automatically during `--run`: one Google Search (plus the brand site's sitemap) gives the model's page
+(one model call) on the brand's site (`config/brand_domains.json`) and writes it back to `vehicles.json` (`url_source: search`), so later runs
 match their saved history. Entries with `"skip": true` are left out. Without `--run` the batch only prints its
 plan; it makes no browser or model calls:
 
@@ -275,7 +276,7 @@ are saved with `class`, and a report is written to `output/`.
 
 Each vehicle runs in two passes. Pass 1 reads the official site only. Pass 2 (gap fill, at most
 `--gap-fill-calls`, default 6) reuses pass 1's saved pages without browsing and reads review-site pages
-found in their sitemaps for the fields still missing. `--no-web-search` skips pass 2. `--year 2026` collects the
+found by Google Search and their sitemaps for the fields still missing. `--no-web-search` skips pass 2. `--year 2026` collects the
 spreadsheet's year so the results can be checked against it without model calls:
 
 ```sh
@@ -288,7 +289,7 @@ with the scraper's quote and source link, to `output/compare_<class>_<year>.csv`
 ## Status and next steps (2026-10-07)
 
 Goal: replace the Excel (`2025_data`) with scraped data (`fcri_features`), segment by segment, MY2026 only.
-Order: MPV → HD3 → AD3. Every model call goes through the LiteLLM gateway (see Setup; about $0.05–0.20 per
+Order: MPV → HD3 → AD3. Every model call goes through Gemini or the LiteLLM gateway (see Setup; about $0.05–0.20 per
 vehicle). Do not run collections without checking the call ceiling first. The MPV results below were collected
 with the earlier Gemini setup.
 

@@ -59,7 +59,7 @@ def powertrain_of(text, market='US'):
     return found.pop() if len(found) == 1 else 'UNKNOWN'
 
 
-async def ask(prompt, schema, timeout=60):
+async def ask(prompt, schema, timeout=120):
     return await asyncio.wait_for(asyncio.to_thread(extract, prompt, schema, timeout=timeout), timeout + 10)
 
 
