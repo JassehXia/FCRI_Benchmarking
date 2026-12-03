@@ -623,9 +623,11 @@ def pick(candidates, group, variant, vehicle):
     schema['properties']['box'].update(minItems=0, maxItems=4)
     schema['properties']['shows'].update(items={'type': 'string', 'enum': list(group.members)}, maxItems=len(group.members))
     schema['properties']['caption'].update(maxLength=200)
-    response = converse(os.getenv('LLM_VISION_MODEL', VISION_MODEL),
-                        content + [{'text': 'JSON schema:\n' + json.dumps(schema)}], max_tokens=3000,
-                        system='Return exactly one JSON object matching the supplied schema. No markdown.')
+    model = os.getenv('LLM_VISION_MODEL', VISION_MODEL)
+    # Gemini 3 thinks before answering and the thinking counts against the output limit; picking a picture needs little.
+    extra = {'additionalModelRequestFields': {'reasoning_effort': 'low'}} if 'gemini' in model.lower() else {}
+    response = converse(model, content + [{'text': 'JSON schema:\n' + json.dumps(schema)}], max_tokens=3000,
+                        system='Return exactly one JSON object matching the supplied schema. No markdown.', **extra)
     try:
         result = parse_output(text_of(response), Pick)
     except ValueError as exc:  # cut-off or malformed answer: count it as no pick, the next source still runs

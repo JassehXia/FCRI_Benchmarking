@@ -152,7 +152,7 @@ def inspect_crop_with_gemini(
 ) -> FeatureVisualInspection:
     """
     Stage 2 Fine-Grained Multimodal Inspection: Feeds the lossless cropped patch
-    to the vision model (Bedrock) with a targeted micro-prompt to deduce the exact spec code.
+    to the vision model (LiteLLM gateway) with a targeted micro-prompt to deduce the exact spec code.
     """
     if isinstance(crop_image, bytes):
         pil_crop = Image.open(io.BytesIO(crop_image)).convert("RGB")

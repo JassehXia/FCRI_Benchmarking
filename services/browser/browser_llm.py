@@ -1,6 +1,6 @@
 import json
 
-from botocore.exceptions import ClientError
+# browser-use's Converse adapter, used only for its message format: requests go to the LiteLLM gateway.
 from browser_use.llm.aws.chat_bedrock import ChatAWSBedrock
 
 
@@ -29,10 +29,10 @@ def text_json(text):
     return value if isinstance(value, dict) else None
 
 
-class BedrockBrowserLLM(ChatAWSBedrock):
-    """browser-use's Bedrock Converse model (any Converse model ID), with every step counted against the run's
-    call ceiling. browser-use's own adapter sends only the top-level field types and lets the model skip the tool,
-    so no model sees the nested action format; this sends the full schema and forces the tool."""
+class GatewayBrowserLLM(ChatAWSBedrock):
+    """browser-use's Converse-format model, sent to the LiteLLM gateway, with every step counted against the run's
+    call ceiling. browser-use's own adapter sends only the top-level field types, so no model sees the nested
+    action format; this sends the full schema, and takes JSON written as text as the tool call."""
 
     def _format_tools_for_request(self, output_format):
         return [{'toolSpec': {'name': f'extract_{output_format.__name__.lower()}',
@@ -40,28 +40,24 @@ class BedrockBrowserLLM(ChatAWSBedrock):
                               'inputSchema': {'json': inline_refs(output_format.model_json_schema())}}}]
 
     def _get_client(self):
-        client = super()._get_client()
+        from services.llm.gateway import GatewayClient
+        # A fresh client each time: converse is patched below, so a shared one would be wrapped again every step.
+        client = GatewayClient(120)
         converse = client.converse
 
-        def forced(**request):
+        def with_text_json(**request):
             tools = (request.get('toolConfig') or {}).get('tools') or []
+            response = converse(**request)
             if len(tools) != 1:
-                return converse(**request)
-            name = tools[0]['toolSpec']['name']
-            try:
-                response = converse(**{**request, 'toolConfig': {**request['toolConfig'], 'toolChoice': {'tool': {'name': name}}}})
-            except ClientError as exc:
-                if 'toolchoice' not in str(exc).lower():
-                    raise
-                response = converse(**request)  # this model rejects a forced tool (e.g. Llama 4); ask without forcing
+                return response
             content = response['output']['message']['content']
             if not any('toolUse' in block for block in content):
-                # Some models (DeepSeek) ignore toolChoice and write the same JSON as text: hand it over as the tool call.
+                # Models may write the tool's JSON as text instead of calling it: hand it over as the tool call.
                 answer = text_json(''.join(block.get('text', '') for block in content))
                 if answer is not None:
-                    content.append({'toolUse': {'toolUseId': 'text', 'name': name, 'input': answer}})
+                    content.append({'toolUse': {'toolUseId': 'text', 'name': tools[0]['toolSpec']['name'], 'input': answer}})
             return response
-        client.converse = forced
+        client.converse = with_text_json
         return client
 
     async def ainvoke(self, messages, output_format=None, **kwargs):

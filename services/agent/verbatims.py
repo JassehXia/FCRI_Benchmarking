@@ -245,8 +245,7 @@ async def research(run):
             urls = list(request.get('verbatim_urls') or [])
             if auto_discover:
                 try:
-                    urls += await discover_urls(request, notes=report['notes'],
-                                                timeout=max(1, min(60, int(run.left()))))
+                    urls += await discover_urls(request, notes=report['notes'])
                 except Exception as exc:
                     report['notes'].append(f'Discovery unavailable: {exc}')
             seen_urls = {normalize_url(s['url']) for s in sources.values()}

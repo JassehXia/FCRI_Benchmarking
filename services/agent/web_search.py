@@ -1,7 +1,7 @@
 """Find web pages without a search engine: the sitemaps that manufacturer and review sites publish.
 
-Search engines show bot checks to automated browsers and scripts, and no grounded search is available on our AWS
-account. Sites list their own pages in sitemaps (robots.txt "Sitemap:" lines, else /sitemap.xml), so a model's pages
+Search engines show bot checks to automated browsers and scripts, and no grounded search is available through our
+model gateway. Sites list their own pages in sitemaps (robots.txt "Sitemap:" lines, else /sitemap.xml), so a model's pages
 are found by its name in the page address. The pages are then opened, captured and read like any other source, and a
 fact counts only if its exact quote is on the page. Sites that block sitemap reads are left to the browser agent.
 """
@@ -152,43 +152,3 @@ async def find_pages(scope, market='US'):
     """Spec and review pages for this model on the market's review sites (config review_sites)."""
     sites = tuple(MARKETS[market].get('review_sites') or [])
     return await asyncio.to_thread(spec_pages, scope, sites, market, 10, False)
-
-
-# ---- Search-engine results through Amazon Nova web grounding (off unless WEB_GROUNDING=1) -----------------------
-# Needs bedrock:InvokeTool on the amazon.nova_grounding system tool.
-GROUNDED_PAGES = 8
-
-
-def grounding_enabled():
-    import os
-    return os.getenv('WEB_GROUNDING') == '1'
-
-
-def grounded_pages(scope, market='US'):
-    """Review and spec pages about this model's trims and seats, found by a web search (Nova web grounding): the
-    cited sources of one grounded answer. One model call. Raises botocore's ClientError when the tool is not allowed."""
-    prompt = (f'Find web pages that list the trims of the {scope} and the seat features of each trim '
-              f'(heated, ventilated, power and memory seats; second-row and third-row seats). '
-              f'Prefer review and buyer-guide sites and the manufacturer\'s pages for the {market} market. '
-              f'Answer briefly and cite every page you used.')
-    return [u for u in grounded_search(prompt) if not other_market(u, market)][:GROUNDED_PAGES]
-
-
-def grounded_search(prompt, timeout=60):
-    """One tracked Nova search call; only cited public URLs leave this boundary."""
-    import os
-    from services.llm.client import converse
-    from services.validation.validator import public_url
-    response = converse(os.getenv('LLM_SEARCH_MODEL', 'us.amazon.nova-2-lite-v1:0'), prompt,
-                        max_tokens=1500, timeout=timeout,
-                        toolConfig={'tools': [{'systemTool': {'name': 'nova_grounding'}}]})
-    urls = []
-    for block in response['output']['message']['content']:
-        citations = block.get('citationsContent', {})
-        if isinstance(citations, dict):
-            citations = citations.get('citations', [])
-        for citation in citations:
-            url = citation.get('location', {}).get('web', {}).get('url', '')
-            if public_url(url):
-                urls.append(url)
-    return list(dict.fromkeys(urls))

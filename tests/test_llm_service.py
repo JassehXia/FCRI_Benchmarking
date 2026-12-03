@@ -10,11 +10,11 @@ def reply(text, stop='end_turn'):
             'usage': {'inputTokens': 10, 'outputTokens': 5}}
 
 
-class BedrockTests(unittest.TestCase):
+class ExtractTests(unittest.TestCase):
     def run_extract(self, response, **env):
         client = MagicMock()
         client.converse.return_value = response
-        with patch('services.llm.client.bedrock', return_value=client), patch.dict('os.environ', env):
+        with patch('services.llm.client.llm_client', return_value=client), patch.dict('os.environ', env):
             return extract('test', Facts), client
 
     def test_schema_goes_in_the_prompt_and_json_is_validated(self):
@@ -37,10 +37,10 @@ class BedrockTests(unittest.TestCase):
             self.run_extract(reply('{"facts": []}'))
         reserve.assert_called_once()
 
-    def test_browser_model_is_claude_on_bedrock(self):
-        with patch.dict('os.environ', {'LLM_BROWSER_MODEL': 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'AWS_REGION': 'us-west-2'}):
+    def test_browser_model_comes_from_the_env(self):
+        with patch.dict('os.environ', {'LLM_BROWSER_MODEL': 'gemini-3-flash-preview'}):
             llm = browser_llm()
-        self.assertEqual((llm.model, llm.aws_region), ('us.anthropic.claude-haiku-4-5-20251001-v1:0', 'us-west-2'))
+        self.assertEqual(llm.model, 'gemini-3-flash-preview')
 
 
 class JsonEnvelopeTests(unittest.TestCase):
@@ -79,7 +79,7 @@ class BrowserAdapterTests(unittest.TestCase):
     def test_nested_schema_is_sent_whole_and_text_json_becomes_the_tool_call(self):
         from typing import List
         from pydantic import BaseModel
-        from services.browser.browser_llm import BedrockBrowserLLM, inline_refs
+        from services.browser.browser_llm import GatewayBrowserLLM, inline_refs
 
         class Click(BaseModel):
             index: int
@@ -87,7 +87,7 @@ class BrowserAdapterTests(unittest.TestCase):
         class Out(BaseModel):
             action: List[Click]
 
-        llm = BedrockBrowserLLM(model='m', aws_region='us-east-1')
+        llm = GatewayBrowserLLM(model='m')
         schema = llm._format_tools_for_request(Out)[0]['toolSpec']['inputSchema']['json']
         self.assertEqual(schema['properties']['action']['items']['properties']['index']['type'], 'integer')
         self.assertNotIn('$defs', schema)
@@ -96,27 +96,39 @@ class BrowserAdapterTests(unittest.TestCase):
         inner = MagicMock()
         raw = inner.converse
         raw.return_value = {'output': {'message': {'content': [{'text': 'Sure:\n```json\n{"action": []}\n```'}]}}}
-        with patch('browser_use.llm.aws.chat_bedrock.ChatAWSBedrock._get_client', return_value=inner):
-            client = llm._get_client()
-        response = client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
-        self.assertEqual(raw.call_args.kwargs['toolConfig']['toolChoice'], {'tool': {'name': 'extract_out'}})
-        self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'action': []})
-
-    def test_a_model_that_rejects_forced_tools_is_asked_again_without_forcing(self):
-        from botocore.exceptions import ClientError
-        from pydantic import BaseModel
-        from services.browser.browser_llm import BedrockBrowserLLM
-
-        class Out(BaseModel):
-            done: bool
-
-        llm = BedrockBrowserLLM(model='m', aws_region='us-east-1')
-        inner = MagicMock()
-        raw = inner.converse
-        rejected = ClientError({'Error': {'Code': 'ValidationException', 'Message': "This model doesn't support the toolConfig.toolChoice.tool field."}}, 'Converse')
-        raw.side_effect = [rejected, {'output': {'message': {'content': [{'text': '{"done": true}'}]}}}]
-        with patch('browser_use.llm.aws.chat_bedrock.ChatAWSBedrock._get_client', return_value=inner):
+        with patch('services.llm.gateway.GatewayClient', return_value=inner):
             client = llm._get_client()
         response = client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
         self.assertNotIn('toolChoice', raw.call_args.kwargs['toolConfig'])
-        self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'done': True})
+        self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'action': []})
+
+
+class GatewayTranslationTests(unittest.TestCase):
+    def test_converse_request_and_response_round_trip(self):
+        from services.llm.gateway import converse_response, openai_request
+        body = openai_request(
+            modelId='claude-sonnet-5-5', system=[{'text': 'sys'}],
+            messages=[{'role': 'user', 'content': [{'image': {'format': 'png', 'source': {'bytes': b'\x89'}}}, {'text': 'hi'}]},
+                      {'role': 'assistant', 'content': [{'toolUse': {'toolUseId': 't', 'name': 'x', 'input': {'a': 1}}}]}],
+            inferenceConfig={'maxTokens': 50, 'temperature': 0.2},
+            toolConfig={'tools': [{'toolSpec': {'name': 'x', 'inputSchema': {'json': {'type': 'object'}}}}]})
+        self.assertEqual(body['messages'][0], {'role': 'system', 'content': 'sys'})
+        self.assertEqual(body['messages'][1]['content'][0]['image_url']['url'], 'data:image/png;base64,iQ==')
+        self.assertEqual(body['messages'][2]['content'], '{"a": 1}')
+        self.assertEqual(body['max_tokens'], 50)
+        self.assertNotIn('temperature', body)
+        self.assertNotIn('tool_choice', body)
+        self.assertEqual(body['tools'][0]['function']['name'], 'x')
+
+        out = converse_response({'choices': [{'finish_reason': 'tool_calls', 'message': {'content': None, 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{"a": 2}'}}]}}],
+            'usage': {'prompt_tokens': 3, 'completion_tokens': 4, 'total_tokens': 7}})
+        self.assertEqual(out['stopReason'], 'tool_use')
+        self.assertEqual(out['output']['message']['content'], [{'toolUse': {'toolUseId': 'c1', 'name': 'x', 'input': {'a': 2}}}])
+        self.assertEqual(out['usage']['inputTokens'], 3)
+
+    def test_additional_fields_are_forwarded(self):
+        from services.llm.gateway import openai_request
+        body = openai_request(modelId='gemini-3-flash-preview', messages=[{'role': 'user', 'content': [{'text': 'hi'}]}],
+                              additionalModelRequestFields={'reasoning_effort': 'low'})
+        self.assertEqual(body['reasoning_effort'], 'low')

@@ -9,6 +9,9 @@ MODEL_PRICING = {
     'gemini-2.5-flash': (0.075, 0.30),
     'gemini-1.5-flash': (0.075, 0.30),
     'nova-pro': (0.80, 3.20),
+    'nova-lite': (0.06, 0.24),
+    'claude-haiku-5-5': (0.10, 0.50),
+    'claude-sonnet-5-5': (2.00, 10.00),   # before 'claude-sonnet-5': first matching prefix wins
     'claude-haiku-4-5': (1.00, 5.00),
     'claude-sonnet-4-5': (3.00, 15.00),
     'claude-sonnet-5': (3.00, 15.00),

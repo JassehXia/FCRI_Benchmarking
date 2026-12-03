@@ -17,23 +17,13 @@ services:
         sync: false
       - key: SUPABASE_JWKS_URL
         sync: false
-      - key: AWS_REGION
-        value: us-east-1
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: AWS_SESSION_TOKEN
+      - key: LITELLM_BASE_URL
+        value: https://litellm.cloud.osu.edu/v1
+      - key: LITELLM_API_KEY
         sync: false
       - key: LLM_BROWSER_MODEL
-        value: us.moonshotai.kimi-k3
+        value: gemini-3-flash-preview
       - key: LLM_VISION_MODEL
-        value: us.amazon.nova-pro-v1:0
+        value: gemini-3-flash-preview
       - key: LLM_EXTRACTION_MODEL
-        value: deepseek.v3.2
-      - key: VERBATIM_SEARCH_PROVIDER
-        value: public
-      - key: WEB_GROUNDING
-        value: "0"
-      - key: LLM_SEARCH_MODEL
-        value: us.amazon.nova-2-lite-v1:0
+        value: gemini-3-flash-preview
