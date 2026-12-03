@@ -945,7 +945,7 @@ Phase 2: S3
 - [x] 2.1 Bucket + task role permission
 - [x] 2.2 CloudFront `/media/*` behavior with OAC
 - [x] 2.3 `storage.py` on S3 when `MEDIA_BUCKET` is set; taskdef revision 2 registered
-- [ ] 2.3 Deployed (new image + revision 2)
+- [x] 2.3 Deployed (image `8ecf740` + revision 2, 2026-12-02; `point-cloudfront.sh` re-pointed CloudFront on a real deploy)
 - [x] 2.4 Old pictures copied (48). Links are **not** rewritten in Supabase; that happens in RDS in Phase 3
 - [ ] 2.5 Verified
 

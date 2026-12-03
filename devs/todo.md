@@ -55,8 +55,8 @@ then `CF_ID=E1NXEE5SLJPBYY bash devs/aws/point-cloudfront.sh`.
 Bucket, CloudFront `/media/*`, code and copy are done ([migration.md Phase 2](migration.md#phase-2-pictures-to-s3)).
 **Nothing in Supabase was changed or deleted, and nothing should be:** Render still runs on it as the fallback.
 Left to do:
-1. Run the workflow on `aws_migration`. It builds the new image and deploys task definition revision 2
-   (`MEDIA_BUCKET`, `MEDIA_BASE_URL`, plus the Gemini model settings).
+1. ~~Deploy revision 2~~: done 2026-12-02 (image `8ecf740`). The workflow's Deploy step was **skipped**, so the
+   `CF_ID` repository *variable* (not secret) is probably still missing; Jason deployed by hand.
 2. Verify (migration.md 2.5): a new picture search lands in S3, and old pictures still show on AWS and Render.
 
 ## After Phase 1 works
