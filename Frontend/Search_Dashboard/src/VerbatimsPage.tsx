@@ -213,7 +213,7 @@ export default function VerbatimsPage({
             onClick={() => { setSelectedMake(''); setSelectedModel(''); setSelectedYear(''); setSelectedTopic(''); setSelectedSentiment(''); setSearchTerm('') }}
             disabled={!(selectedMake || selectedModel || selectedYear || selectedTopic || selectedSentiment || searchTerm)}
             title="Reset filters: show every make, model, year, topic and sentiment, and clear the search" />
-          <label className="verbatim-search">
+          <label className="verbatim-search" data-tour="voc-search">
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
             <input type="text" aria-label="Search feedback" placeholder="Search quotes, trims, topics…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
           </label>
@@ -222,7 +222,7 @@ export default function VerbatimsPage({
       <main className="max-w-6xl mx-auto px-4 sm:px-8 py-6">
 
         {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+        <div data-tour="voc-kpis" className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
             <p className="text-xs text-slate-500 font-medium">Total Feedback</p>
             <p className="text-2xl font-bold text-slate-900 mt-1">{stats.total}</p>
@@ -245,7 +245,7 @@ export default function VerbatimsPage({
         {error && <div role="alert" className="text-sm text-rose-700 mb-4">{error} <button type="button" className="underline" onClick={() => setRefresh(n => n + 1)}>Retry</button></div>}
         <p className="text-xs text-slate-500 mb-4">Counts include collected sources only. Manually added quotes remain in this browser and are unverified.</p>
         {/* Verbatim Cards Grid */}
-        <div className="grid gap-4 md:grid-cols-2">
+        <div data-tour="voc-list" className="grid gap-4 md:grid-cols-2">
           {filtered.map(v => (
             <div
               key={v.id}

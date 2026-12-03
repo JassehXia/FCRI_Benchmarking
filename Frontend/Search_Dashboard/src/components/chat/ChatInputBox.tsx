@@ -59,7 +59,7 @@ export default function ChatInputBox({
   return (
     <div className="p-2.5 bg-slate-900 border-t border-slate-800 shrink-0">
       {toolbar && <div className="flex items-center gap-1.5 mb-2">{toolbar}</div>}
-      <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
+      <form onSubmit={handleSubmit} data-tour="chat-input" className="flex items-center gap-1.5">
         <input
           type="text"
           value={input}

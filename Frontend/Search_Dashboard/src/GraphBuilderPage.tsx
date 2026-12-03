@@ -760,6 +760,7 @@ export default function GraphsPage({ mode = 'subset', sessionId = 0, onDashboard
                 openRowEditor(null, {}, like ? editableColumns(like) : [])
               }}
               title="Add a record by hand"
+              data-tour="db-add"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Add Data</span>
@@ -1013,7 +1014,7 @@ function DatabaseTable({ rows, fields, sort, setSort, zoom, wheelRef, editable =
   const [proof, setProof] = useState<{ row: FeatureRow, field: string, anchor: DOMRect } | null>(null)
   const closeProof = useCallback(() => setProof(null), [])
   return <div className="subset-sheet">
-    <div ref={scrollRef} className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
+    <div ref={scrollRef} data-tour="db-table" className="database-table-wrap" role="region" aria-label="Scrollable vehicle data table" tabIndex={0}>
       <table className="database-table subset-table" style={{ zoom }}>
         <thead>
           <tr>

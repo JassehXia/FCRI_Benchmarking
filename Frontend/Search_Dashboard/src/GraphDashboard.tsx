@@ -155,7 +155,7 @@ export default function GraphDashboard({
           <div className="sheet-subtitle">{sessions.length === 1 ? '1 graph' : `${sessions.length} graphs`}</div>
         </div>
       </div>
-      <div className="graph-dashboard-search">
+      <div className="graph-dashboard-search" data-tour="graphs-search">
         <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
         <input type="search" className="sheet-search" aria-label="Search graphs by title" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search graphs by title" />
       </div>
@@ -163,7 +163,7 @@ export default function GraphDashboard({
 
     <main className="graph-dashboard-content">
       <section className="graph-session-grid" aria-label="Graphs">
-        <button type="button" className="new-graph-card" onClick={createSession}>
+        <button type="button" className="new-graph-card" onClick={createSession} data-tour="graphs-new">
           <span className="new-graph-icon" aria-hidden="true">+</span>
           <strong>New graph</strong>
         </button>

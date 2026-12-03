@@ -87,7 +87,7 @@ export default function StatusBar({
   return (
     <footer className="relative h-6 bg-slate-950 text-slate-400 px-3 flex items-center justify-between text-[11px] font-mono shrink-0 select-none border-t border-slate-800">
       <div className="flex items-center gap-3 min-w-0">
-        <span className="flex items-center gap-1.5 font-semibold text-slate-200 shrink-0">
+        <span data-tour="status-last-added" className="flex items-center gap-1.5 font-semibold text-slate-200 shrink-0">
           <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block shadow-xs" />
           <span>{date ? `Last added ${date}` : 'Loading data…'}{totalRows ? ` (${totalRows} trims)` : ''}</span>
         </span>

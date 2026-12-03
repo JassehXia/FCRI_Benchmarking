@@ -122,13 +122,13 @@ const WALK_LABEL_W = 160
 /** Width of every trim column in the trim walk, so the trims are spread evenly. */
 const WALK_COL_W = 104
 
-function Section({ title, takeaway, children, right, save }: { title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode, save?: (body: HTMLElement) => SlideDraft | Promise<SlideDraft> }) {
+function Section({ title, takeaway, children, right, save, tour }: { tour?: string, title: string, takeaway?: ReactNode, children: ReactNode, right?: ReactNode, save?: (body: HTMLElement) => SlideDraft | Promise<SlideDraft> }) {
   const body = useRef<HTMLDivElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
   // Saved from the heading's Save to slides button when this section fills most of the screen
   useSlideTarget(sectionRef, save ? async () => saveSlide({ ...await save(body.current!), origin: 'Executive Overview' }) : undefined)
   return <section ref={sectionRef} className="rounded-xl mb-6" style={{ background: T.card, border: `1px solid ${T.line}`, boxShadow: '0 4px 20px rgba(28,36,30,0.05)' }}>
-    <header className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
+    <header data-tour={tour} className="flex flex-wrap items-start justify-between gap-3 px-6 pt-5 pb-3">
       <div className="min-w-0">
         <h2 className="insights-section-title">{title}</h2>
         {takeaway && <p className="insights-section-subtitle max-w-3xl">{takeaway}</p>}
@@ -528,7 +528,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
           <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Ask</span>
         </button>}
-        <button type="button" className="sheet-action" onClick={() => setReportOpen(true)} disabled={!data.length} title="Build a PDF report for one vehicle against its competitors">
+        <button type="button" className="sheet-action" data-tour="insights-report" onClick={() => setReportOpen(true)} disabled={!data.length} title="Build a PDF report for one vehicle against its competitors">
           <FileText className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Report</span>
         </button>
@@ -568,7 +568,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </div>}
 
       {show('walk') && question !== 'compare' && <>
-      <Section title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway={`Seat content per trim, ordered ${walkOrder}, like the competitor spec sheets.`}
+      <Section tour="insights-walk" title={`${matrixModel}: trim walk`} save={matrixTrims.length ? saveWalk : undefined} takeaway={`Seat content per trim, ordered ${walkOrder}, like the competitor spec sheets.`}
         right={<>
           <label className="walk-combine" title="Preview: one column per trim and year, combining the Excel and scraped records (the data itself is not changed)">
             <input type="checkbox" checked={walkCombine} onChange={e => setWalkCombine(e.target.checked)} />
@@ -608,7 +608,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       {/* Market Trends, under the trim walk: one graph (feature adoption first) that Change graph swaps for others */}
       <TrendsPanel data={data} trendRows={trendRows} scopeLabel={[year ? `MY ${year}` : 'All years', segment || 'All segments', makes.join(', ')].filter(Boolean).join(' · ')} />
 
-      {show('growth') && <Section title="Database growth" takeaway={growthTakeaway(growth, growthRange, growthBy)}
+      {show('growth') && <Section tour="insights-growth" title="Database growth" takeaway={growthTakeaway(growth, growthRange, growthBy)}
         right={<>
           <Select label="By" value={growthBy} onChange={v => setGrowthBy(v as GrowthBy)} options={GROWTH_BY_OPTIONS} />
           <Select label="Period" value={growthRange} onChange={v => setGrowthRange(v as GrowthRange)} options={GROWTH_RANGE_OPTIONS} />
@@ -621,7 +621,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>}
 
       {show('thermal') && <>
-      <Section title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
+      <Section tour="insights-thermal" title="Seat thermal comfort by row" right={refinePicker('thermal')} save={thermal.length ? saveThermal : undefined}
         takeaway={thermal.length ? <>{expected.length ? <><b>{expected.join(', ')}</b> {expected.length === 1 ? 'is' : 'are'} expected (on ≥60% of trims). </> : null}{lacking.length ? <>Less common: {lacking.join(' · ')}.</> : null}</> : undefined}>
         {thermal.length ? <>
           <Legend cats={['Standard', 'Option', 'NA', 'Not found']} />
@@ -643,7 +643,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('split') && <>
-      <Section title="Feature application split" save={donutsKnown.length ? saveSplit : undefined} takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
+      <Section tour="insights-split" title="Feature application split" save={donutsKnown.length ? saveSplit : undefined} takeaway="How each seat function is applied across benchmarked trims: power, manual, option, or not available."
         right={<div className="flex flex-wrap gap-3">{refinePicker('donut')}<Select label="Row" value={donutRow} onChange={setDonutRow} options={rowOptions} /></div>}>
         <Legend cats={CAT_ORDER.filter(c => donutsKnown.some(d => d.slices.some(s => s.name === c)))} />
         {donutsKnown.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mt-4">
@@ -670,7 +670,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('pen') && <>
-      <Section title={`${focusName}: application count`} save={penetration ? savePen : undefined} takeaway="Number and share of trims per application type, broken out by group."
+      <Section tour="insights-pen" title={`${focusName}: application count`} save={penetration ? savePen : undefined} takeaway="Number and share of trims per application type, broken out by group."
         right={<div className="flex flex-wrap gap-3">
           {refinePicker('pen')}
           <Select label="Feature" value={focusFeature} onChange={setFocusFeature} options={featureOptions} />
@@ -696,7 +696,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('price') && <>
-      <Section title={`${focusName}: MSRP range`} right={refinePicker('price')} save={priceRanges.length ? savePrice : undefined}
+      <Section tour="insights-price" title={`${focusName}: MSRP range`} right={refinePicker('price')} save={priceRanges.length ? savePrice : undefined}
         takeaway={entry ? <>Feature starts at <b>{money(entry.fMin!)}</b> MSRP ({entry.model}). Gray line = the model's full MSRP range; teal bar = trims that have the feature.</> : 'No trim offers this feature yet.'}>
         {priceRanges.length ? (() => {
           const lo = Math.floor(Math.min(...priceRanges.map(p => p.min)) / 5000) * 5000
@@ -722,7 +722,7 @@ export default function SeatInsights({ scope, onClearScope, onBackToTable, prese
       </Section>
       </>}
       {show('eval') && <>
-      <Section title={`${target || 'Target'} vs. competitors: Win / Lose`} save={evalData?.items.length ? saveEval : undefined}
+      <Section tour="insights-eval" title={`${target || 'Target'} vs. competitors: Win / Lose`} save={evalData?.items.length ? saveEval : undefined}
         takeaway="Eval point per seat function. Each marker is a competitor's best trim compared with the target (0). Right of 0 = competitor is better, so the target loses; left of 0 = the target wins."
         right={<div className="flex flex-wrap gap-3">
           <Select label="Target" value={target} onChange={setTarget} options={models.map(m => ({ value: m, label: m }))} />

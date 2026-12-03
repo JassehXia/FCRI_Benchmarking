@@ -430,7 +430,7 @@ export function HomeScreen({ paneNumber, onOpenWindow }: { paneNumber: number; o
           </div>
 
           {/* Six large buttons: three groups side by side (Analysis, Data, In Practice), each a pair stacked top to bottom */}
-          <div className="home-groups">
+          <div className="home-groups" data-tour="home-cards">
             {HOME_GROUPS.map(group => (
               <section key={group.title} aria-label={group.title}>
                 <h2 className="home-group-title">{group.title}</h2>

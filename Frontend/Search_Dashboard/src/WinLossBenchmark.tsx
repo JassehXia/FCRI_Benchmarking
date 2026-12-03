@@ -252,7 +252,7 @@ export default function WinLossBenchmark({
         subtitle={`${targetRow ? `${vehicleName(targetRow)} ${targetRow.trim ?? ''}` : 'Target'} vs ${compRow ? `${vehicleName(compRow)} ${compRow.trim ?? ''}` : 'competitor'} · ${wins.length} wins · ${losses.length} losses · ${ties.length} ties`}
         actions={<>
           {/* View Toggle */}
-          <div className="sheet-view-switch" role="group" aria-label="View">
+          <div className="sheet-view-switch" role="group" aria-label="View" data-tour="wl-views">
             <button type="button" aria-pressed={viewMode === 'scorecard'} onClick={() => setViewMode('scorecard')}>Detailed Scorecard</button>
             <button type="button" aria-pressed={viewMode === 'differential'} onClick={() => setViewMode('differential')}>Differential Matrix</button>
           </div>
@@ -303,7 +303,7 @@ export default function WinLossBenchmark({
       {viewMode === 'scorecard' ? (
         <>
           {/* Competitor Selector Bar */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs" data-tour="wl-pickers">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-blue-700 mb-1.5 flex items-center gap-1.5">
@@ -355,7 +355,7 @@ export default function WinLossBenchmark({
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-tour="wl-kpis">
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wide">Target Wins</span>
@@ -398,7 +398,7 @@ export default function WinLossBenchmark({
       </div>
 
       {/* Category Filter Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
+      <div data-tour="wl-categories" className="flex items-center gap-1.5 border-b border-slate-200 pb-2 overflow-x-auto text-xs">
         {[
           { id: 'all', label: `All Criteria (${results.length})` },
           { id: 'driver', label: `Driver Seat (${results.filter(r => r.category === 'driver').length})` },
@@ -422,7 +422,7 @@ export default function WinLossBenchmark({
       </div>
 
       {/* Detailed Evaluation Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div data-tour="wl-table" className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full text-xs border-collapse">
             <thead>
@@ -482,7 +482,7 @@ export default function WinLossBenchmark({
       </div>
 
       {/* Side-by-Side Win/Loss Explanatory Summaries */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div data-tour="wl-summaries" className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4">
           <div className="flex items-center gap-2 mb-3">
             <Check className="w-4 h-4 text-emerald-600" />

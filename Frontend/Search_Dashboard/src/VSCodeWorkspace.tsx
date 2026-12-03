@@ -18,7 +18,7 @@ import StatusBar from './components/workspace/StatusBar'
 import EditorPane, { HomeScreen, type PaneTab } from './components/workspace/EditorPane'
 import CommandPalette from './components/workspace/CommandPalette'
 import IngestModal from './components/workspace/IngestModal'
-import Tutorial, { tutorialSeen } from './Tutorial'
+import Tutorial, { tourForPage, tutorialSeen, type TourPrep, type TutorialOpen } from './Tutorial'
 
 // Sidebars
 import ChatbotSidebar, { type ScrapeRequest } from './ChatbotSidebar'
@@ -161,12 +161,15 @@ export default function VSCodeWorkspace() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [commandSearch, setCommandSearch] = useState('')
 
-  // Walkthrough: opens by itself on this browser's first visit; the title bar's ? button replays it
-  const [tutorialOpen, setTutorialOpen] = useState(() => !tutorialSeen())
+  // Walkthrough: the quick tour opens by itself on this browser's first visit; the title bar's ? button starts the
+  // tour for the page on screen.
+  const [tutorialOpen, setTutorialOpen] = useState<TutorialOpen>(() => (tutorialSeen() ? false : 'quick'))
   function showTutorial() {
     setActiveMenu(null)
     setCommandPaletteOpen(false)
-    setTutorialOpen(true)
+    // Start the tour for the page on screen (Home gets the quick tour); its first card can switch to another tour
+    const page = !hasOpenTabs && chatLandingOpen ? 'chat' : focused?.tabs.find(t => t.key === focused.active)?.windowId ?? null
+    setTutorialOpen(tourForPage(page))
   }
 
   // Full-screen chat, shown when no tabs are open and Adam is opened from the side bar button; the app
@@ -510,6 +513,17 @@ export default function VSCodeWorkspace() {
     setFocusedPane(0)
   }
 
+  /** A tutorial step needs a page or side panel on screen: open it (Home for the workspace tour; the chat as the side
+   *  panel when a page is open, otherwise full screen). `side: null` closes the side panel. */
+  function prepareTour(prep: TourPrep) {
+    if (prep.window === 'home') goHome()
+    else if (prep.window) openWindow(prep.window)
+    const pagesOpen = hasOpenTabs || (!!prep.window && prep.window !== 'home')
+    if (prep.side === null) { setSidebarOpen(false); setChatLandingOpen(false) }
+    else if (prep.side === 'chat' && !pagesOpen) setChatLandingOpen(true)
+    else if (prep.side) { setActiveActivity(prep.side); setSidebarOpen(true) }
+  }
+
   /** The Honda logo / title: show the home screen in the focused pane, keeping every open tab (and split pane).
    *  Switches to that pane's Home tab where it already has one (where it sits), otherwise opens one. */
   function goHome() {
@@ -697,6 +711,7 @@ export default function VSCodeWorkspace() {
         {sidebarOpen && (hasOpenTabs || activeActivity !== 'chat') && (
           <aside
             ref={sidebarRef}
+            data-tour="side-panel"
             className={`w-80 sm:w-88 relative bg-slate-950 border-r border-slate-800 flex flex-col shrink-0 overflow-hidden z-10 animate-in fade-in duration-100`}
           >
             <div
@@ -859,6 +874,7 @@ export default function VSCodeWorkspace() {
 
       <Tutorial
         open={tutorialOpen}
+        onPrepare={prepareTour}
         onClose={() => {
           setTutorialOpen(false)
           setChatHint(true)

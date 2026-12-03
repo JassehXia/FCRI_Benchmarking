@@ -8,6 +8,7 @@ export default function ThemeToggle() {
   return (
     <button
       type="button"
+      data-tour="theme-toggle"
       onClick={() => setTheme(light ? 'dark' : 'light')}
       aria-label={light ? 'Switch to dark theme' : 'Switch to light theme'}
       title={light ? 'Switch to dark theme' : 'Switch to light theme'}

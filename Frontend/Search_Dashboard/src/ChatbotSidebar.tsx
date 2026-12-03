@@ -617,6 +617,7 @@ export default function ChatbotSidebar({
                   : 'text-slate-400 hover:text-white hover:bg-slate-900 border border-slate-800'
               }`}
               title="Your saved chats (switch to Everyone to see all chats combined)"
+              data-tour="chat-history"
             >
               <History className="w-3.5 h-3.5" />
               <span>History</span>
@@ -686,6 +687,7 @@ export default function ChatbotSidebar({
             <button
               type="button"
               onClick={() => setShowScrapeForm(true)}
+              data-tour="chat-scrape"
               className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-600/10 px-2.5 py-1 text-xs text-emerald-200 cursor-pointer transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
             >
               <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
@@ -729,6 +731,7 @@ export default function ChatbotSidebar({
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
             title="Your saved chats (switch to Everyone to see all chats combined)"
+            data-tour="chat-history"
           >
             <History className="w-3 h-3" />
             <span>History</span>
@@ -743,6 +746,7 @@ export default function ChatbotSidebar({
             onClick={() => setFullscreen(value => !value)}
             className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded cursor-pointer transition-colors ml-1"
             title={fullscreen ? 'Shrink back to the side bar (Esc)' : 'Full screen'}
+            data-tour="chat-fullscreen"
             aria-label={fullscreen ? 'Shrink Adam' : 'Make Adam full screen'}
           >
             {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -801,6 +805,7 @@ export default function ChatbotSidebar({
           <button
             type="button"
             onClick={() => setShowScrapeForm(true)}
+            data-tour="chat-scrape"
             className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-600/10 px-2 py-0.5 text-[11px] text-emerald-200 cursor-pointer transition-colors hover:border-emerald-400/60 hover:bg-emerald-600/20"
           >
             <Globe className="h-3 w-3 shrink-0 text-emerald-400" />

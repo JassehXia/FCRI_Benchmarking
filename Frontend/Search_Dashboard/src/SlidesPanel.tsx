@@ -49,7 +49,7 @@ export default function SlidesPanel() {
   const act = (f: () => void) => { try { setError(''); f() } catch (e) { setError(e instanceof Error ? e.message : String(e)) } }
 
   return <div ref={ref} className="relative">
-    <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+    <button type="button" data-tour="slides-button" onClick={() => setOpen(o => !o)} aria-expanded={open}
       className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer whitespace-nowrap transition-all border shadow-xs"
       style={light ? {
         background: '#ffffff',

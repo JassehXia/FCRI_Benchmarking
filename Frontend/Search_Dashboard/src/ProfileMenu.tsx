@@ -45,7 +45,7 @@ export default function ProfileMenu() {
   const link = 'text-[11px] cursor-pointer hover:underline'
 
   return <div ref={ref} className="relative">
-    <button type="button" onClick={() => (open ? saveAndClose() : setOpen(true))} aria-expanded={open} aria-label={`Profile: ${profile.name}`} title={profile.name}
+    <button type="button" data-tour="profile-button" onClick={() => (open ? saveAndClose() : setOpen(true))} aria-expanded={open} aria-label={`Profile: ${profile.name}`} title={profile.name}
       className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold cursor-pointer transition-all border shadow-xs"
       style={{ background: profile.color, borderColor: profile.color, color: inkFor(profile.color) }}>
       {initials(profile.name) || <User className="w-3.5 h-3.5" aria-hidden="true" />}

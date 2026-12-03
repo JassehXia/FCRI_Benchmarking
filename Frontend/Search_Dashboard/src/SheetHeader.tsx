@@ -29,7 +29,7 @@ export default function SheetHeader({
   below?: ReactNode
 }) {
   return (
-    <header className="sheet-header">
+    <header className="sheet-header" data-tour="page-header">
       <div className="sheet-header-main">
         {leading.onClick ? (
           <button type="button" className="sheet-lead is-button" onClick={leading.onClick} aria-label={leading.label} title={leading.label}>
@@ -42,7 +42,7 @@ export default function SheetHeader({
           {typeof title === 'string' ? <div className="sheet-title">{title}</div> : title}
           {subtitle && <div className="sheet-subtitle">{subtitle}</div>}
         </div>
-        {view && onViewChange && <div className="sheet-view-switch" role="group" aria-label="View">
+        {view && onViewChange && <div className="sheet-view-switch" role="group" aria-label="View" data-tour="page-view-switch">
           <button type="button" aria-pressed={view === 'data'} onClick={() => onViewChange('data')}>
             <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Data</span>
@@ -54,16 +54,16 @@ export default function SheetHeader({
         </div>}
       </div>
       {/* Optional middle content, between the title and the actions (e.g. the Database filters) */}
-      {children && <div className="sheet-header-middle">{children}</div>}
-      {actions && <div className="sheet-header-actions">{actions}</div>}
-      {below && <div className="sheet-header-below">{below}</div>}
+      {children && <div className="sheet-header-middle" data-tour="page-filters">{children}</div>}
+      {actions && <div className="sheet-header-actions" data-tour="page-actions">{actions}</div>}
+      {below && <div className="sheet-header-below" data-tour="page-filters">{below}</div>}
     </header>
   )
 }
 
 export function SheetDownloadButton({ onClick, label = 'Download CSV' }: { onClick: () => void; label?: string }) {
   return (
-    <button type="button" className="sheet-action" onClick={onClick}>
+    <button type="button" className="sheet-action" onClick={onClick} data-tour="download-csv">
       <Download className="h-3.5 w-3.5" aria-hidden="true" />
       <span>{label}</span>
     </button>
@@ -103,7 +103,7 @@ export function useSheetZoom() {
 /** − / percentage / + control for the toolbar; clicking the percentage resets to 100%. */
 export function SheetZoomControls({ zoom, zoomIn, zoomOut, reset }: Pick<ReturnType<typeof useSheetZoom>, 'zoom' | 'zoomIn' | 'zoomOut' | 'reset'>) {
   return (
-    <div className="sheet-zoom" role="group" aria-label="Table zoom">
+    <div className="sheet-zoom" role="group" aria-label="Table zoom" data-tour="table-zoom">
       <button type="button" onClick={zoomOut} disabled={zoom <= MIN_ZOOM} aria-label="Zoom out" title="Zoom out (Ctrl/⌘ + scroll)">
         <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
       </button>

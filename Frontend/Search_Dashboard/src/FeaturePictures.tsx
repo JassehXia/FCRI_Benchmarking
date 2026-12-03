@@ -71,8 +71,8 @@ export default function FeaturePictures() {
         {state === 'error' && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         {state === 'ready' && !sections.length && <p className="text-sm text-slate-500">No pictures saved yet{car || groupKey ? ' for this filter' : ''}.</p>}
 
-        {sections.map(({ group, items }) => (
-          <section key={group.key} className="space-y-3">
+        {sections.map(({ group, items }, i) => (
+          <section key={group.key} className="space-y-3" data-tour={i === 0 ? 'pictures-group' : undefined}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-slate-200 pb-1.5">
               <h2 className="text-lg font-semibold text-slate-900">{group.title}</h2>
               <span className="text-xs text-slate-500">{items.length} picture{items.length === 1 ? '' : 's'}</span>
@@ -102,7 +102,7 @@ function PictureCard({ picture: p, group }: { picture: Picture, group: Group }) 
     note: `Picture: ${where}${p.source_url ? ` (${p.source_url})` : ''}`,
   })
   return (
-    <figure className="flex flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+    <figure className="flex flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-tour="pictures-card">
       <a href={p.image_url} target="_blank" rel="noopener noreferrer" title="Open full picture">
         <img src={p.image_url} alt={p.caption || group.title} loading="lazy"
           className="h-48 w-full rounded-lg border border-slate-100 bg-slate-50 object-contain" />
