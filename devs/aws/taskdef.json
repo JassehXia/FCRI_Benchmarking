@@ -1,41 +1,118 @@
 {
   "family": "fcri-benchmarking",
-  "requiresCompatibilities": ["FARGATE"],
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
   "networkMode": "awsvpc",
   "cpu": "1024",
   "memory": "4096",
-  "runtimePlatform": {"cpuArchitecture": "X86_64", "operatingSystemFamily": "LINUX"},
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
   "executionRoleArn": "arn:aws:iam::746727375622:role/fcri-benchmarking-exec",
   "taskRoleArn": "arn:aws:iam::746727375622:role/fcri-benchmarking-task",
-  "containerDefinitions": [{
-    "name": "app",
-    "image": "746727375622.dkr.ecr.us-east-1.amazonaws.com/fcri-benchmarking:latest",
-    "essential": true,
-    "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
-    "environment": [
-      {"name": "AWS_REGION", "value": "us-east-1"},
-      {"name": "LITELLM_BASE_URL", "value": "https://litellm.cloud.osu.edu/v1"},
-      {"name": "BROWSER_BACKEND", "value": "agentcore"},
-      {"name": "MEDIA_BUCKET", "value": "fcri-benchmarking-media-746727375622"},
-      {"name": "MEDIA_BASE_URL", "value": "https://dyiqpvdyt5skt.cloudfront.net"},
-      {"name": "LLM_BROWSER_MODEL", "value": "gemini-3-flash-preview"},
-      {"name": "LLM_EXTRACTION_MODEL", "value": "gemini-3-flash-preview"},
-      {"name": "LLM_VISION_MODEL", "value": "gemini-3-flash-preview"}
-    ],
-    "secrets": [
-      {"name": "SUPABASE_URL", "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_URL::"},
-      {"name": "SUPABASE_SECRET_KEY", "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_SECRET_KEY::"},
-      {"name": "SUPABASE_PUBLISHABLE_KEY", "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_PUBLISHABLE_KEY::"},
-      {"name": "SUPABASE_JWKS_URL", "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_JWKS_URL::"},
-      {"name": "LITELLM_API_KEY", "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:LITELLM_API_KEY::"}
-    ],
-    "healthCheck": {
-      "command": ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"],
-      "interval": 30, "timeout": 5, "retries": 3, "startPeriod": 60
-    },
-    "logConfiguration": {
-      "logDriver": "awslogs",
-      "options": {"awslogs-group": "/ecs/fcri-benchmarking", "awslogs-region": "us-east-1", "awslogs-stream-prefix": "app"}
+  "containerDefinitions": [
+    {
+      "name": "app",
+      "image": "746727375622.dkr.ecr.us-east-1.amazonaws.com/fcri-benchmarking:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8000,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "AWS_REGION",
+          "value": "us-east-1"
+        },
+        {
+          "name": "LITELLM_BASE_URL",
+          "value": "https://litellm.cloud.osu.edu/v1"
+        },
+        {
+          "name": "BROWSER_BACKEND",
+          "value": "agentcore"
+        },
+        {
+          "name": "MEDIA_BUCKET",
+          "value": "fcri-benchmarking-media-746727375622"
+        },
+        {
+          "name": "MEDIA_BASE_URL",
+          "value": "https://dyiqpvdyt5skt.cloudfront.net"
+        },
+        {
+          "name": "LLM_BROWSER_MODEL",
+          "value": "gemini-3-flash-preview"
+        },
+        {
+          "name": "LLM_EXTRACTION_MODEL",
+          "value": "gemini-3-flash-preview"
+        },
+        {
+          "name": "LLM_VISION_MODEL",
+          "value": "gemini-3-flash-preview"
+        },
+        {
+          "name": "DB_HOST",
+          "value": "fcri-benchmarking.co1ouwke89he.us-east-1.rds.amazonaws.com"
+        },
+        {
+          "name": "DB_NAME",
+          "value": "fcri"
+        },
+        {
+          "name": "DB_USER",
+          "value": "fcri_admin"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "SUPABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_URL::"
+        },
+        {
+          "name": "SUPABASE_SECRET_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_SECRET_KEY::"
+        },
+        {
+          "name": "SUPABASE_PUBLISHABLE_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_PUBLISHABLE_KEY::"
+        },
+        {
+          "name": "SUPABASE_JWKS_URL",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_JWKS_URL::"
+        },
+        {
+          "name": "LITELLM_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:LITELLM_API_KEY::"
+        },
+        {
+          "name": "DB_PASSWORD",
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:rds!db-c70233da-c7b6-4ece-acbb-39801e1e8794-yDeAfe:password::"
+        }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "curl -f http://localhost:8000/health || exit 1"
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/fcri-benchmarking",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "app"
+        }
+      }
     }
-  }]
+  ]
 }

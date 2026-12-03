@@ -59,6 +59,11 @@ Left to do:
    `CF_ID` repository *variable* (not secret) is probably still missing; Jason deployed by hand.
 2. Verify (migration.md 2.5): a new picture search lands in S3, and old pictures still show on AWS and Render.
 
+## Phase 3 (database to RDS): done 2026-12-02
+
+The AWS app runs on RDS (revision 5); Render stays on Supabase, so **their data now diverges**. Before the final
+cutover, re-copy with `--replace` (migration.md 3.3/3.4). Rollback to Supabase: deploy revision 4.
+
 ## After Phase 1 works
 
 - **AgentCore Step 1:** code done 2026-12-02, behind `BROWSER_BACKEND=agentcore` (default `local`, so nothing

@@ -19,6 +19,17 @@ from psycopg.types.json import Jsonb
 MIGRATIONS = ['add_market_currency.sql', 'expand_fcri_columns.sql', 'add_feature_column.sql',
               'chat_messages.sql', 'feature_media.sql', 'vehicle_verbatims.sql']
 PAGE = 50
+# Declared inside the migrations' CREATE TABLE statements, which are skipped because the table already exists.
+INLINE_CONSTRAINTS = [
+    "ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_sender_check CHECK (sender IN ('user', 'assistant', 'system'))",
+    "ALTER TABLE feature_media ADD CONSTRAINT feature_media_status_check CHECK (status IN ('found', 'not_found'))",
+    "ALTER TABLE vehicle_verbatims ADD CONSTRAINT vehicle_verbatims_dedup_key_key UNIQUE (dedup_key)",
+    "ALTER TABLE vehicle_verbatims ADD CONSTRAINT vehicle_verbatims_market_check CHECK (market = 'US')",
+    "ALTER TABLE vehicle_verbatims ADD CONSTRAINT vehicle_verbatims_topic_check CHECK (topic IN ('cushion', 'lumbar', 'thermal', 'second_row', 'passenger', 'durability'))",
+    "ALTER TABLE vehicle_verbatims ADD CONSTRAINT vehicle_verbatims_sentiment_check CHECK (sentiment IN ('positive', 'negative', 'neutral'))",
+    "ALTER TABLE vehicle_verbatims ADD CONSTRAINT vehicle_verbatims_source_category_check CHECK (source_category IN ('owner', 'expert'))",
+    "ALTER TABLE vehicle_verbatims ADD CONSTRAINT vehicle_verbatims_source_url_check CHECK (source_url ~ '^https?://')",
+]
 
 
 def api():
@@ -75,6 +86,12 @@ def main(replace):
             print(f'migration {name}: ok')
         except psycopg.Error as exc:
             print(f'migration {name}: skipped ({str(exc).splitlines()[0]})')
+    for statement in INLINE_CONSTRAINTS:
+        try:
+            with db.transaction():
+                db.execute(statement)
+        except psycopg.errors.DuplicateObject:
+            pass  # already there from an earlier run
 
     for table, spec in schema.items():
         columns = list(spec['properties'])

@@ -730,105 +730,59 @@ Rewrite them in the RDS copy during Phase 3 (the old Supabase prefix is
 
 ## Phase 3: Database to RDS
 
-This is the biggest phase, because every `supabase.table(...)` call becomes SQL. Do the code change on a
-branch while Supabase is still live, test it against a copy of the data, then cut over.
+**Done 2026-12-02.** The AWS app reads and writes RDS (task definition revision 5). Supabase was only read, and
+Render still runs on it, so **AWS and Render now have separate data**. Re-copy before the final cutover (3.4).
+
+| Piece | Value |
+|---|---|
+| Instance | `fcri-benchmarking`, PostgreSQL 17, `db.t4g.micro`, 20 GB gp3, encrypted, 7-day backups, deletion protection |
+| Endpoint | `fcri-benchmarking.co1ouwke89he.us-east-1.rds.amazonaws.com`, database `fcri`, user `fcri_admin` |
+| Password | Managed by RDS in Secrets Manager (`rds!db-c70233da-...`), rotated by AWS; the task reads key `password` |
+| Network | Private. Security group `sg-0e58d0c141a2b347e` allows 5432 only from the app's group `sg-0e1b41fdc926acfba` |
 
 ### 3.1 Create the database
 
 ```bash
-DB_SG=$(aws ec2 create-security-group --group-name $APP-db --description "RDS, app only" \
-  --vpc-id $VPC --query GroupId --output text)
+DB_SG=$(aws ec2 create-security-group --group-name $APP-db --description "RDS, app tasks only"   --vpc-id $VPC --query GroupId --output text)
 aws ec2 authorize-security-group-ingress --group-id $DB_SG --protocol tcp --port 5432 --source-group $APP_SG
-
-aws rds create-db-instance --db-instance-identifier $APP \
-  --engine postgres --engine-version 16 \
-  --db-instance-class db.t4g.small --allocated-storage 20 --storage-type gp3 \
-  --master-username fcri_admin --manage-master-user-password \
-  --db-name fcri --vpc-security-group-ids $DB_SG \
-  --no-publicly-accessible --backup-retention-period 7 --deletion-protection \
-  --storage-encrypted
-aws rds wait db-instance-available --db-instance-identifier $APP
-aws rds describe-db-instances --db-instance-identifier $APP \
-  --query 'DBInstances[0].[Endpoint.Address,MasterUserSecret.SecretArn]' --output text
+aws rds create-db-instance --db-instance-identifier $APP --engine postgres --engine-version 17   --db-instance-class db.t4g.micro --allocated-storage 20 --storage-type gp3   --master-username fcri_admin --manage-master-user-password --db-name fcri   --vpc-security-group-ids $DB_SG --no-publicly-accessible --backup-retention-period 7   --deletion-protection --storage-encrypted
 ```
 
-`--manage-master-user-password` makes RDS keep the password in Secrets Manager (and rotate it), so nobody
-types it anywhere. Add `secretsmanager:GetSecretValue` on that secret ARN to the `$APP-exec` role's policy.
-In the task definition, pass `DB_HOST`, `DB_NAME=fcri` and `DB_USER` as environment values, and
-`DB_PASSWORD` as a secret with `valueFrom: "<rds secret arn>:password::"`.
+Then allow the execution role to read the RDS secret (`read-app-secret` policy lists both secrets).
 
-### 3.2 Reach the private database (for loading data)
+### 3.2 Code: one adapter, no call-site changes
 
-RDS isn't reachable from the internet. Use a **CloudShell VPC environment**: *CloudShell → Actions →
-Create VPC environment*, choose the default VPC, one of its subnets, and the `$APP-app` security group,
-since that group is allowed into the DB. Then:
+`db_postgres.py` runs the existing supabase-py query-builder calls (`table/select/eq/ilike/in_/is_/not_/order/
+limit/range/insert/upsert/update/delete/rpc`) as parameterized SQL and returns PostgREST-style rows. `db.py` uses
+it only when `DB_HOST` is set, so Render and laptops keep Supabase. Tests: `tests/test_db_postgres.py`. A new
+query-builder method in the code needs adding there too (it raises `AttributeError` otherwise).
+
+### 3.3 Copy the data (read-only on Supabase, no database password)
+
+Nobody had the Supabase database password, so `scripts/copy_db_to_rds.py` copies through the **REST API** with
+the service key: tables from the API's schema, `migrations/*.sql` (functions, triggers, the fcri unique key),
+the constraints declared inline in those migrations, then all rows and id sequences, and prints a count check.
+
+It runs inside AWS (RDS is private) as a one-off task of `devs/aws/taskdef-tools.json`
+(family `fcri-benchmarking-tools`: same image, RDS settings, Supabase URL and key):
 
 ```bash
-sudo dnf install -y postgresql16
+aws ecs run-task --cluster $APP --task-definition fcri-benchmarking-tools --launch-type FARGATE   --network-configuration "awsvpcConfiguration={subnets=[<one subnet>],securityGroups=[$APP_SG],assignPublicIp=ENABLED}"   --overrides '{"containerOverrides":[{"name":"app","command":["python","-m","scripts.copy_db_to_rds","--replace"]}]}'
+aws logs tail /ecs/$APP --since 10m      # look for "copied N, Supabase N, RDS N" per table
 ```
 
-### 3.3 Copy the data
+Without `--replace` it refuses to touch tables that already have rows. Result on 2026-12-02: fcri_features 168,
+2025_data 710, feature_media 62, staging_scrapes 87, chat_messages 139, vehicle_verbatims 0, all matching.
 
-Get the Supabase **direct or session-pooler connection string** (*Supabase → Connect*), not the
-transaction pooler.
+### 3.4 Final cutover (later, when AWS can reach a model gateway)
 
-```bash
-# Only our tables in the public schema; Supabase's auth/storage schemas and RLS roles stay behind
-pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --no-privileges -Fc -f fcri.dump
-pg_restore --no-owner --no-privileges -h <rds endpoint> -U fcri_admin -d fcri fcri.dump
-```
+1. Freeze: no scrapes or manual edits on Render.
+2. Re-run 3.3 with `--replace` (it empties RDS first: anything written only on AWS is lost, so check first).
+3. Rewrite Supabase picture links to `https://<CF>/media/` **in RDS** (see 2.4), after re-running
+   `scripts/copy_media_to_s3.py`.
+4. Point people at the CloudFront URL; Render becomes read-only, then Phase 4.
 
-Then check:
-
-- Row counts match for `fcri_features`, `"2025_data"` (quoted, because the name starts with a digit),
-  `staging_scrapes`, `chat_messages`, `vehicle_verbatims` and `feature_media`.
-- The `add_feature_column` function exists (`\df add_feature_column`). If it doesn't, run
-  `migrations/add_feature_column.sql`.
-- `gen_random_uuid()` works (built into PG 13+, so no extension is needed).
-- Ignore errors about Supabase-only roles (`anon`, `authenticated`, `service_role`) or RLS policies.
-
-### 3.4 Code change: replace supabase-py with psycopg
-
-- Add `psycopg[binary,pool]` to `requirements.txt`, and remove `supabase` when it's done.
-- In `db.py`, build one connection pool from the `DB_*` env vars and keep the `execute_retry` idea: retry
-  transport errors only, for reads and idempotent writes.
-- Rewrite each call site to plain parameterized SQL (`%s` placeholders, **never** string-formatted
-  values). Call sites:
-
-  ```
-  grep -rn "supabase\." --include=*.py routers services scripts db.py main.py
-  ```
-
-  Main areas: `routers/agent.py` (staging_scrapes: insert, update, status), `routers/features.py`,
-  `routers/chat.py` (chat_messages), `routers/verbatims.py`, `services/agent/seat_pipeline.py`
-  (fcri_features upserts with `ON CONFLICT (maker, model, my, trim, pt)`), `services/agent/verbatims.py`,
-  `services/media/finder.py`, and the `scripts/` that write data.
-- Mapping cheatsheet:
-
-  - `.select(...).eq(...)` → `SELECT ... WHERE col = %s`
-  - `.insert(row).execute().data` → `INSERT ... RETURNING *`
-  - `.upsert(row, on_conflict=...)` → `INSERT ... ON CONFLICT (...) DO UPDATE SET ...`
-  - `.in_("status", [...])` → `WHERE status = ANY(%s)`
-  - `.rpc("add_feature_column", {...})` → `SELECT add_feature_column(%s, ...)`
-  - JSONB values: wrap them with `psycopg.types.json.Jsonb(...)`. Rows: use `row_factory=dict_row` so
-    callers keep getting dicts.
-- Tests that mock `supabase` (`tests/test_features_retry.py`, `test_chat_stream.py`,
-  `test_incremental_collection.py`, `test_manual_edits.py`, `test_verbatims_api.py`) must mock the new
-  helper instead.
-- Test locally against a local Postgres loaded from the same `fcri.dump`.
-
-### 3.5 Cut over
-
-1. Announce a freeze: no scrapes and no manual edits, on Render or AWS.
-2. Re-run the dump and restore from 3.3 (drop and recreate the `fcri` database first) so RDS has the
-   latest rows.
-3. Deploy the psycopg branch to ECS with the `DB_*` settings.
-4. Run the Phase 1 checks again against `https://$CF`.
-5. **Rollback:** redeploy the previous task definition revision (still on Supabase). Rows written to RDS
-   after the cutover would need copying back, so decide within the same day.
-
-After this, **Render's data is stale**, because it still points at Supabase. Treat Render as read-only
-or turn it off (Phase 4).
+Rollback: deploy task definition revision 4 (Supabase).
 
 ---
 
@@ -975,10 +929,10 @@ Phase 3 reminder: rewrite Supabase picture links to `https://$CF/media/` **in th
 
 Phase 3: RDS
 
-- [ ] 3.1 RDS instance
-- [ ] 3.3 Test copy of the data loaded
-- [ ] 3.4 psycopg branch passes tests
-- [ ] 3.5 Cut over
+- [x] 3.1 RDS instance
+- [x] 3.2 Adapter (`db_postgres.py`), tests pass, AWS app on RDS (revision 5); reads and writes checked on RDS
+- [x] 3.3 Data copied through the API, counts match (2026-12-02)
+- [ ] 3.4 Final cutover (needs model access on AWS first)
 
 Phase 4: Clean up
 
