@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 
 # Public commercial API rates per 1,000,000 tokens (input_usd, output_usd)
 MODEL_PRICING = {
+    'gemini-3.5-flash-lite': (0.30, 2.50),
     'gemini-3-flash': (0.075, 0.30),
     'gemini-2.5-flash': (0.075, 0.30),
     'gemini-1.5-flash': (0.075, 0.30),

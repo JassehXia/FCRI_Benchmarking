@@ -1,6 +1,6 @@
 """An OpenAI-compatible model API behind the Converse-shaped interface the rest of the code uses. LLM_PROVIDER picks it:
-'litellm' (default: the OSU LiteLLM gateway, reachable only on OSU's network or VPN) or 'gemini' (Google's
-OpenAI-compatible Gemini API with GEMINI_API_KEY, reachable from anywhere). Model names are the same Gemini IDs.
+'gemini' (default: Google's OpenAI-compatible Gemini API with GEMINI_API_KEY, reachable from anywhere) or 'litellm'
+(the OSU LiteLLM gateway, reachable only on OSU's network or VPN). Model names are the same Gemini IDs.
 
 shortcut: translates only what our callers send (text, images, one structured-output tool, maxTokens).
 """
@@ -17,7 +17,7 @@ GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
 
 
 def provider():
-    return (os.getenv('LLM_PROVIDER') or 'litellm').strip().lower()
+    return (os.getenv('LLM_PROVIDER') or 'gemini').strip().lower()
 
 
 def base_url():

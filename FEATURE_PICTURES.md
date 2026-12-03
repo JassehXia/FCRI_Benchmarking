@@ -80,7 +80,7 @@ To add or change a group, edit `GROUPS` in `services/media/finder.py`.
 
 ### Choosing the picture
 
-Up to 12 candidate pictures go to **Gemini** (`LLM_VISION_MODEL`, default `gemini-3-flash-preview`). It:
+Up to 12 candidate pictures go to **Gemini** (`LLM_VISION_MODEL`, default `gemini-3.5-flash-lite`). It:
 
 - picks the best one, or none if nothing clearly shows the feature;
 - gives a crop box, which is used only if it isn't too small;

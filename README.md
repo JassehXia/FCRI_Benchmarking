@@ -21,17 +21,17 @@ On Windows the interpreter is `.venv-agent\Scripts\python.exe`; use it wherever 
 | Variable | Needed for | Notes |
 | --- | --- | --- |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | everything | Keys stay on the server |
-| `LLM_PROVIDER`, `GEMINI_API_KEY` | model calls | `gemini`: Google's Gemini API, works from anywhere |
-| `LITELLM_API_KEY` | model calls | With `LLM_PROVIDER=litellm` (the default): the OSU LiteLLM gateway, OSU network or VPN only |
+| `LLM_PROVIDER`, `GEMINI_API_KEY` | model calls | `gemini` (the default): Google's Gemini API, works from anywhere |
+| `LITELLM_API_KEY` | model calls | With `LLM_PROVIDER=litellm`: the OSU LiteLLM gateway, OSU network or VPN only |
 | `LLM_BROWSER_MODEL`, `LLM_EXTRACTION_MODEL`, `LLM_VISION_MODEL`, `LLM_CHAT_MODEL` | optional | Gateway model names; defaults below |
 
 All model calls go through an OpenAI-compatible API, Gemini or the OSU LiteLLM gateway (`services/llm/client.py`, `services/llm/gateway.py`):
 
 | Job | Default model | Variable |
 | --- | --- | --- |
-| Browser agent (sees a screenshot of the page each step) | `gemini-3-flash-preview` | `LLM_BROWSER_MODEL` |
-| Reading pages into seat fields; dashboard chat | `gemini-3-flash-preview` | `LLM_EXTRACTION_MODEL` (`LLM_CHAT_MODEL` for chat) |
-| Feature pictures | `gemini-3-flash-preview` | `LLM_VISION_MODEL` |
+| Browser agent (sees a screenshot of the page each step) | `gemini-3.5-flash-lite` | `LLM_BROWSER_MODEL` |
+| Reading pages into seat fields; dashboard chat | `gemini-3.5-flash-lite` | `LLM_EXTRACTION_MODEL` (`LLM_CHAT_MODEL` for chat) |
+| Feature pictures | `gemini-3.5-flash-lite` | `LLM_VISION_MODEL` |
 
 List the gateway's model names with
 `curl -H "Authorization: Bearer $LITELLM_API_KEY" https://litellm.cloud.osu.edu/v1/models` (OSU network or VPN). Check access with:
@@ -40,7 +40,7 @@ List the gateway's model names with
 .venv-agent/bin/python -c "from dotenv import load_dotenv; load_dotenv(); from services.llm import converse; from services.llm.client import EXTRACTION_MODEL, text_of; print(text_of(converse(EXTRACTION_MODEL, [{'text': 'Say ok'}])))"
 ```
 
-Pages are found with Google Search through Gemini (`LLM_SEARCH_MODEL`, default `gemini-3-flash-preview`; one tracked
+Pages are found with Google Search through Gemini (`LLM_SEARCH_MODEL`, default `gemini-3.5-flash-lite`; one tracked
 model call per search) and from the sites' own sitemaps, which are free (`services/agent/web_search.py`). Only the cited
 page addresses are used; a fact still needs its exact quote on the opened page.
 
@@ -246,7 +246,7 @@ own row. When it finishes, `fcri_features` rows are pointed at it and the older 
 old rows; a failed delete is only logged.
 Older cached fact results may need one extraction to populate the new compact key.
 
-`gemini-3-flash-preview` is the default for browsing and extraction. Extraction output is capped
+`gemini-3.5-flash-lite` is the default for browsing and extraction. Extraction output is capped
 at 16384 tokens; set `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` to override. Truncated output
 is rejected, not saved as evidence. Call allowances remain per run, not dollar or
 batch token limits. This pipeline collects the configured benchmark fields, one

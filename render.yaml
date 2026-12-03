@@ -23,8 +23,8 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: LLM_BROWSER_MODEL
-        value: gemini-3-flash-preview
+        value: gemini-3.5-flash-lite
       - key: LLM_VISION_MODEL
-        value: gemini-3-flash-preview
+        value: gemini-3.5-flash-lite
       - key: LLM_EXTRACTION_MODEL
-        value: gemini-3-flash-preview
+        value: gemini-3.5-flash-lite

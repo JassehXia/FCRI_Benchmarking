@@ -139,7 +139,7 @@ def cited_urls(question, limit=5):
     """One tracked Google Search call: the addresses the answer cites."""
     from services.llm.gateway import grounded_search
     from services.llm.tracker import get_tracker, reserve_call
-    model = os.getenv('LLM_SEARCH_MODEL', 'gemini-3-flash-preview')
+    model = os.getenv('LLM_SEARCH_MODEL', 'gemini-3.5-flash-lite')
     reserve_call()
     urls, prompt_tokens, completion_tokens = grounded_search(question, model)
     tracker = get_tracker()

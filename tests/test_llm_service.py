@@ -141,10 +141,16 @@ class ProviderTests(unittest.TestCase):
         with patch.dict('os.environ', {'LLM_PROVIDER': 'gemini', 'GEMINI_API_KEY': 'g', 'LITELLM_API_KEY': 'l'}):
             self.assertEqual((gateway.base_url(), gateway.api_key()), (gateway.GEMINI_URL, 'g'))
 
-    def test_litellm_is_the_default(self):
+    def test_gemini_is_the_default(self):
         from services.llm import gateway
-        with patch.dict('os.environ', {'LITELLM_API_KEY': 'l', 'LITELLM_BASE_URL': 'https://litellm.cloud.osu.edu'}):
+        with patch.dict('os.environ', {'GEMINI_API_KEY': 'g', 'LITELLM_API_KEY': 'l'}):
             os.environ.pop('LLM_PROVIDER', None)
+            self.assertEqual((gateway.base_url(), gateway.api_key()), (gateway.GEMINI_URL, 'g'))
+
+    def test_litellm_when_chosen(self):
+        from services.llm import gateway
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'litellm', 'LITELLM_API_KEY': 'l',
+                                       'LITELLM_BASE_URL': 'https://litellm.cloud.osu.edu'}):
             self.assertEqual((gateway.base_url(), gateway.api_key()), ('https://litellm.cloud.osu.edu/v1', 'l'))
 
 
