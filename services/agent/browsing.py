@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright
 
-from services.browser.runtime import browser_profile
+from services.browser.runtime import agentcore_session, browser_profile, launch_chromium, set_user_agent, use_agentcore
 from services.interpretation.locales import MARKETS, accept_language, market_languages, words
 from services.llm.client import browser_llm
 from services.scraping.page_capture import capture, DISMISS_JS
@@ -122,12 +122,7 @@ async def open_pages(urls, pages, kind='official', require_tables=True, tries=No
     tries: how many 1.5 s waits for tables to render (default 10 when tables are required, else 2)."""
     profile = await browser_profile(pages.accept_language)
     kept = 0
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(
-            headless=True,
-            executable_path=profile.executable_path,
-            args=['--disable-blink-features=AutomationControlled'],
-        )
+    async with async_playwright() as playwright,             launch_chromium(playwright, profile, ['--disable-blink-features=AutomationControlled']) as browser:
         page = await browser.new_page(
             viewport={'width': 1500, 'height': 1000},
             user_agent=getattr(profile, 'user_agent', None) or USER_AGENT,
@@ -172,11 +167,18 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
     from browser_use.agent.views import ActionResult, MessageCompactionSettings
     from browser_use.browser import BrowserSession
 
+    from contextlib import AsyncExitStack
+    remote = AsyncExitStack()  # holds the AgentCore browser; closed in the finally below
     profile = await browser_profile(pages.accept_language)
+    if use_agentcore():
+        profile.cdp_url, profile.headers = await remote.enter_async_context(
+            agentcore_session(min(int(timeout) + 300, 28800)))
     profile.keep_alive = True
     if allowed_domains:
         profile.allowed_domains = [d for domain in allowed_domains for d in (domain, f'*.{domain}')]
     session = BrowserSession(browser_profile=profile)
+    if use_agentcore():
+        set_user_agent(session, profile.user_agent)
     # capture_page saves pages; letting the agent read them into its own notes only spends steps.
     # Native dropdown actions fail on styled selects (a DIV over a hidden SELECT); interact_selector handles both kinds.
     tools = Tools(exclude_actions=['write_file', 'replace_file', 'read_file', 'extract', 'read_long_content',
@@ -348,6 +350,7 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
             await asyncio.wait_for(session.kill(), 10)
         except Exception:
             pass
+        await remote.aclose()
 
 
 MAX_INVENTORY_ATTEMPTS = 3

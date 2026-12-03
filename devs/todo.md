@@ -61,14 +61,14 @@ Left to do:
 
 ## After Phase 1 works
 
-- **AgentCore Step 1:** write `services/browser/agentcore.py` and switch the four browser launch sites
-  ([migration.md, Step 1](migration.md#scraping-on-agentcore)). Tested and known:
-  - Playwright `connect_over_cdp` to AgentCore works. Set a normal Chrome user agent on every context,
-    because Honda returns 403 for AgentCore's default one.
-  - browser-use 0.13 connects too, but **ignores** `BrowserProfile(user_agent=...)` on a remote browser.
-    Set the user agent over DevTools (`Network.setUserAgentOverride`, code in Step 1 item 4).
-  - **Not done yet:** applying that override to every new tab the agent opens. Also untested: a full agent
-    scrape on AgentCore, cost per scrape, and the concurrent-session quota.
+- **AgentCore Step 1:** code done 2026-12-02, behind `BROWSER_BACKEND=agentcore` (default `local`, so nothing
+  changed yet). See [migration.md, Step 1](migration.md#scraping-on-agentcore). Left:
+  1. One full agent scrape with `BROWSER_BACKEND=agentcore`. **It writes to Supabase**, which Render shares: it
+     upserts `fcri_features`, can merge and delete duplicate rows of that vehicle, and deletes older staging runs
+     unless `--keep-history`. Agree on the vehicle first (a new one is safest).
+  2. Add `BROWSER_BACKEND=agentcore` to `aws/taskdef.json`, register, deploy, re-point CloudFront.
+  3. Then remove `playwright install` from the Dockerfile (keep the `playwright` package: it's the client).
+  - Unknown: cost per scrape, and the concurrent-session quota.
 - **Before merging into `production`:** set `LITELLM_API_KEY` in Render's environment, or Render's model calls
   break (`render.yaml` already has the other gateway settings).
 - **After `aws_migration` merges into `main`:** remove `refs/heads/aws_migration` from the

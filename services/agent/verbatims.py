@@ -158,12 +158,11 @@ class VerbatimCollector:
 
 async def capture_urls(urls, sources, notes):
     from playwright.async_api import async_playwright
-    from services.browser.runtime import browser_profile
+    from services.browser.runtime import browser_profile, launch_chromium
     profile = await browser_profile()
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True, executable_path=profile.executable_path)
+    async with async_playwright() as playwright, launch_chromium(playwright, profile) as browser:
         try:
-            page = await browser.new_page()
+            page = await browser.new_page(user_agent=profile.user_agent)
             # Check every navigation and redirect, including subframes and resource requests.
             async def guard(route):
                 if await asyncio.to_thread(resolves_public, route.request.url):

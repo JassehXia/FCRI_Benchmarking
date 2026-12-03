@@ -243,6 +243,14 @@ pages:
 
 ### Step 1: Browser on AgentCore (small change, do first)
 
+**Built 2026-12-02** (in `services/browser/runtime.py`, no new dependency): `agentcore_session()` starts a
+session with boto3 and signs the websocket itself (SigV4, the same thing the AgentCore SDK does);
+`launch_chromium()` gives the three Playwright sites a local or AgentCore browser; `set_user_agent()` hooks
+browser-use's `NavigationStartedEvent`/`TabCreatedEvent`, so every navigation and new tab gets the Chrome user
+agent. All of it is off unless `BROWSER_BACKEND=agentcore`. Live-tested without model calls: page capture and
+picture search on Honda, and a browser-use second tab (Honda loads, Chrome user agent); no session left open.
+The plan below is kept for reference; items 1-2 were done differently.
+
 Replace the four places that launch a local Chromium with one helper.
 
 | Launch site | What it does |
@@ -936,7 +944,9 @@ Phase 1: Fargate
 AgentCore scraping
 - [x] Managed browser session + Playwright over CDP works; OEM pages load with a normal user agent
 - [x] browser-use attached to an AgentCore browser (needs the DevTools user-agent override, see Step 1.4)
-- [ ] Step 1: `services/browser/agentcore.py`, four launch sites switched, task role permissions, Chromium removed from the image
+- [x] Step 1 code: four launch sites switched behind `BROWSER_BACKEND=agentcore`; task role permissions (in 1.3)
+- [ ] Step 1: one full agent scrape on AgentCore (writes to Supabase: decide which vehicle first)
+- [ ] Step 1: `BROWSER_BACKEND=agentcore` in the task definition, deployed; then remove `playwright install` from the Dockerfile
 - [ ] Step 1 verified on Fargate (Honda + Toyota scrape match a local run; no leaked sessions)
 - [ ] Step 2: scrape agent on AgentCore Runtime with Strands
 

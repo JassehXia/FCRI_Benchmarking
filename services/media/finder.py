@@ -366,11 +366,9 @@ async def page_images(urls, terms):
     if not urls:
         return [], opened
     from playwright.async_api import async_playwright
-    from services.browser.runtime import browser_profile
+    from services.browser.runtime import browser_profile, launch_chromium
     profile = await browser_profile()
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True, executable_path=profile.executable_path,
-                                                   args=['--disable-blink-features=AutomationControlled'])
+    async with async_playwright() as playwright,             launch_chromium(playwright, profile, ['--disable-blink-features=AutomationControlled']) as browser:
         page = await browser.new_page(viewport={'width': 1500, 'height': 1000}, user_agent=USER_AGENT)
         try:
             for url in urls:
