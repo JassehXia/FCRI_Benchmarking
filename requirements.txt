@@ -8,6 +8,7 @@ python-multipart>=0.0.20
 
 # Database & Supabase
 supabase>=2.10.0
+psycopg[binary,pool]>=3.2   # RDS on AWS (db_postgres.py), used when DB_HOST is set
 
 # browser-use's Converse message adapter imports botocore (no AWS calls are made)
 boto3>=1.35.0
