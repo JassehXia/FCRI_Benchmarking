@@ -3,6 +3,7 @@
 Who this is for: the teammate taking over the AWS migration, and their coding agent.
 The full steps live in [`migration.md`](migration.md). This file says where we are and what's next, in order.
 Read [`setup.md`](setup.md) first (access, `saml2aws` login, agent rules).
+Handing the AWS deployment to Honda's account: [`honda-handover.md`](honda-handover.md).
 
 Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `production` are untouched.
 
