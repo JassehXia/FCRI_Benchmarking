@@ -326,7 +326,7 @@ class Collector:
         self.discovery_before = before  # trims are identified when the pages are read; counted in collect()
 
     async def search_official_pages(self, coverage):
-        """Search first: one sitemap search for the manufacturer's pages of the missing trims (or of the whole lineup),
+        """Search first: one sitemap (and on Bedrock, grounded) search for the manufacturer's pages of the missing trims (or of the whole lineup),
         opened with plain Playwright and read straight away. Pages from other sites are kept but not read here: they
         never decide trims, and fill fields only after the official pages (see web_search and read_unofficial_trims).
         Returns how many new configurations the official pages added."""
@@ -334,8 +334,9 @@ class Collector:
         if last.get('attempted') and not last.get('new_pages') and not self.request.get('retry_discovery'):
             return 0  # the same search found nothing new last time; don't pay for it again
         tracker = self.run.tracker
-        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2:
-            return 0  # pages found are wasted without a call left to read them
+        # pages found are wasted without a call left to read them (plus the grounded search's own call)
+        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2 + web_search.grounding_enabled():
+            return 0
         trims = [c['label'] for c in coverage['missing_configurations']]
         await self.run.phase('searching for the official pages' + (f' of {len(trims)} missing trim(s)' if trims else ''))
         urls = await web_search.find_official_urls(self.run.vehicle, trims, self.request['official_domains'],
@@ -660,9 +661,9 @@ class Collector:
         if self.run.left() < 90:
             return 'Web search skipped: not enough of the time budget left.'
         await self.run.phase(f'looking up review-site pages for {len(missing)} missing field(s)')
-        # Finding pages is free (sitemaps); every page found is wasted if no call is left to read it.
+        # Sitemaps are free and a grounded search is one call; every page found is wasted if no call is left to read it.
         tracker = self.run.tracker
-        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1:
+        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1 + web_search.grounding_enabled():
             return 'Web search skipped: the call budget cannot cover reading its results.'
         urls = await web_search.find_pages(self.run.vehicle, self.market)
         if not urls:

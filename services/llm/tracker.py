@@ -8,6 +8,7 @@ MODEL_PRICING = {
     'gemini-3-flash': (0.075, 0.30),
     'gemini-2.5-flash': (0.075, 0.30),
     'gemini-1.5-flash': (0.075, 0.30),
+    'nova-2-lite': (0.30, 2.50),  # AWS's published on-demand rate, 2026
     'nova-pro': (0.80, 3.20),
     'nova-lite': (0.06, 0.24),
     'claude-haiku-5-5': (0.10, 0.50),

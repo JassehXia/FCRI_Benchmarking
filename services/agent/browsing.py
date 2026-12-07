@@ -333,7 +333,7 @@ async def run_agent(task, pages, kind, max_steps, timeout, allowed_domains=None,
                   ))
     try:
         history = await asyncio.wait_for(agent.run(max_steps=max_steps, on_step_end=step_end), timeout)
-        # Token use is recorded per call by GatewayBrowserLLM, so a timed-out agent is counted too.
+        # Token use is recorded per call by BrowserLLM, so a timed-out agent is counted too.
         # Sites the allowed-domain lock stopped (e.g. a brand's commercial-vehicle site): reported so they can be added.
         notes = ' '.join(str(x) for x in [*history.errors(), *history.extracted_content()] if x)
         pages.blocked_hosts = sorted({urlparse(u).hostname or '' for u in re.findall(r'Navigation to (\S+) blocked', notes)} - {''})

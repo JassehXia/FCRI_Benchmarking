@@ -29,8 +29,24 @@
           "value": "us-east-1"
         },
         {
-          "name": "LITELLM_BASE_URL",
-          "value": "https://litellm.cloud.osu.edu/v1"
+          "name": "LLM_PROVIDER",
+          "value": "bedrock"
+        },
+        {
+          "name": "LLM_BROWSER_MODEL",
+          "value": "us.amazon.nova-2-lite-v1:0"
+        },
+        {
+          "name": "LLM_EXTRACTION_MODEL",
+          "value": "us.amazon.nova-2-lite-v1:0"
+        },
+        {
+          "name": "LLM_VISION_MODEL",
+          "value": "us.amazon.nova-2-lite-v1:0"
+        },
+        {
+          "name": "LLM_SEARCH_MODEL",
+          "value": "us.amazon.nova-2-lite-v1:0"
         },
         {
           "name": "BROWSER_BACKEND",
@@ -43,18 +59,6 @@
         {
           "name": "MEDIA_BASE_URL",
           "value": "https://dyiqpvdyt5skt.cloudfront.net"
-        },
-        {
-          "name": "LLM_BROWSER_MODEL",
-          "value": "gemini-3-flash-preview"
-        },
-        {
-          "name": "LLM_EXTRACTION_MODEL",
-          "value": "gemini-3-flash-preview"
-        },
-        {
-          "name": "LLM_VISION_MODEL",
-          "value": "gemini-3-flash-preview"
         },
         {
           "name": "DB_HOST",
@@ -85,10 +89,6 @@
         {
           "name": "SUPABASE_JWKS_URL",
           "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:SUPABASE_JWKS_URL::"
-        },
-        {
-          "name": "LITELLM_API_KEY",
-          "valueFrom": "arn:aws:secretsmanager:us-east-1:746727375622:secret:fcri-benchmarking/app-VF0fIK:LITELLM_API_KEY::"
         },
         {
           "name": "DB_PASSWORD",

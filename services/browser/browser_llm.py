@@ -1,6 +1,6 @@
 import json
 
-# browser-use's Converse adapter, used only for its message format: requests go to the LiteLLM gateway.
+# browser-use's Converse adapter; requests go through services.llm.client (Bedrock or the LiteLLM gateway).
 from browser_use.llm.aws.chat_bedrock import ChatAWSBedrock
 
 
@@ -29,10 +29,11 @@ def text_json(text):
     return value if isinstance(value, dict) else None
 
 
-class GatewayBrowserLLM(ChatAWSBedrock):
-    """browser-use's Converse-format model, sent to the LiteLLM gateway, with every step counted against the run's
-    call ceiling. browser-use's own adapter sends only the top-level field types, so no model sees the nested
-    action format; this sends the full schema, and takes JSON written as text as the tool call."""
+class BrowserLLM(ChatAWSBedrock):
+    """browser-use's Converse-format model, sent through services.llm.client, with every step counted against the
+    run's call ceiling. browser-use's own adapter sends only the top-level field types, so no model sees the nested
+    action format; this sends the full schema, forces the tool on Bedrock, and takes JSON written as text as the
+    tool call."""
 
     def _format_tools_for_request(self, output_format):
         return [{'toolSpec': {'name': f'extract_{output_format.__name__.lower()}',
@@ -40,16 +41,21 @@ class GatewayBrowserLLM(ChatAWSBedrock):
                               'inputSchema': {'json': inline_refs(output_format.model_json_schema())}}}]
 
     def _get_client(self):
-        from services.llm.gateway import GatewayClient
+        from services.llm.client import new_client, provider
+        # Ours, not browser-use's: its Bedrock client wants access keys in env vars, which a task role doesn't set.
         # A fresh client each time: converse is patched below, so a shared one would be wrapped again every step.
-        client = GatewayClient(120)
+        client = new_client(120)
         converse = client.converse
+        force = provider() == 'bedrock'  # the gateway's Claude models rejected a forced tool_choice
 
         def with_text_json(**request):
             tools = (request.get('toolConfig') or {}).get('tools') or []
-            response = converse(**request)
             if len(tools) != 1:
-                return response
+                return converse(**request)
+            if force:
+                request = {**request, 'toolConfig': {**request['toolConfig'],
+                                                     'toolChoice': {'tool': {'name': tools[0]['toolSpec']['name']}}}}
+            response = converse(**request)
             content = response['output']['message']['content']
             if not any('toolUse' in block for block in content):
                 # Models may write the tool's JSON as text instead of calling it: hand it over as the tool call.

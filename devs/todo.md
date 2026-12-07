@@ -25,10 +25,12 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 **Decisions already made:**
 - **No load balancer for now.** CloudFront talks straight to the Fargate task. [`aws/point-cloudfront.sh`](aws/point-cloudfront.sh)
   re-points CloudFront after every deploy (the workflow runs it). The cost is a few minutes of downtime per deploy.
-- **LLM calls use the OSU LiteLLM gateway** only, because an OSU organization policy blocks Bedrock. The Bedrock
-  code path was removed ([migration.md, LLM provider](migration.md#llm-provider-litellm-gateway)).
+- **LLM calls: Bedrock on AWS, the OSU LiteLLM gateway elsewhere** (2026-12-07, after OTDI lifted the Bedrock
+  block). `LLM_PROVIDER` picks one, with no fallback between them. The AWS task uses Amazon Nova 2 Lite and Nova
+  web grounding ([migration.md, LLM provider](migration.md#llm-provider)).
 - **Scraping moves to AgentCore Browser**, after Phase 1 works ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
-  Phase 1 ships with the local Chromium that's already in the image.
+  Done on AWS: `BROWSER_BACKEND=agentcore`, and the ECR image is built with `INSTALL_CHROMIUM=false` (no local
+  Chromium). Render's build keeps Chromium.
 
 ## Next, in order
 
@@ -86,13 +88,8 @@ cutover, re-copy with `--replace` (migration.md 3.3/3.4). Rollback to Supabase: 
 
 ## Waiting on others
 
-- **Blocker: the AWS app can't reach the LiteLLM gateway.** It's on a private OSU address (`172.17.49.16`), so
-  every model call from Fargate times out (chat, scrapes, picture checks). Ask OTDI for network access from
-  account `746727375622` to `litellm.cloud.osu.edu` (or a public endpoint), or choose another OpenAI-compatible
-  API for `LITELLM_BASE_URL`. Details: [migration.md, LLM provider](migration.md#llm-provider-litellm-gateway).
-  Proven: public DNS also gives the private address, and a Fargate test task times out on it while reaching
-  google.com. **Decision 2026-12-02:** until then, scraping and chat run on Render + Supabase; AWS serves the
-  dashboard only. The task was shrunk to 1 vCPU / 4 GB (revision 4) to save cost.
+- ~~Blocker: the AWS app can't reach the LiteLLM gateway~~ (private OSU address). **Resolved 2026-12-07:** the AWS
+  deployment calls Bedrock instead (task definition revision 6), so chat, scrapes and picture checks work there.
 
 
 ## Gotchas

@@ -79,7 +79,7 @@ class BrowserAdapterTests(unittest.TestCase):
     def test_nested_schema_is_sent_whole_and_text_json_becomes_the_tool_call(self):
         from typing import List
         from pydantic import BaseModel
-        from services.browser.browser_llm import GatewayBrowserLLM, inline_refs
+        from services.browser.browser_llm import BrowserLLM, inline_refs
 
         class Click(BaseModel):
             index: int
@@ -87,7 +87,7 @@ class BrowserAdapterTests(unittest.TestCase):
         class Out(BaseModel):
             action: List[Click]
 
-        llm = GatewayBrowserLLM(model='m')
+        llm = BrowserLLM(model='m')
         schema = llm._format_tools_for_request(Out)[0]['toolSpec']['inputSchema']['json']
         self.assertEqual(schema['properties']['action']['items']['properties']['index']['type'], 'integer')
         self.assertNotIn('$defs', schema)
@@ -101,6 +101,40 @@ class BrowserAdapterTests(unittest.TestCase):
         response = client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
         self.assertNotIn('toolChoice', raw.call_args.kwargs['toolConfig'])
         self.assertEqual(response['output']['message']['content'][-1]['toolUse']['input'], {'action': []})
+
+
+class BedrockProviderTests(unittest.TestCase):
+    def test_bedrock_builds_a_bedrock_runtime_client(self):
+        from services.llm.client import new_client
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock', 'AWS_REGION': 'us-east-1'}),                 patch('boto3.client') as make:
+            new_client(30)
+        self.assertEqual(make.call_args.args[0], 'bedrock-runtime')
+        self.assertEqual(make.call_args.kwargs['region_name'], 'us-east-1')
+
+    def test_bedrock_needs_aws_credentials_not_a_gateway_key(self):
+        from services.llm.client import credentials_available
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock'}), patch('boto3.Session') as session:
+            session.return_value.get_credentials.return_value = None
+            self.assertFalse(credentials_available())
+            session.return_value.get_credentials.return_value = object()
+            self.assertTrue(credentials_available())
+
+    def test_browser_forces_its_tool_on_bedrock(self):
+        from pydantic import BaseModel
+        from services.browser.browser_llm import BrowserLLM
+
+        class Out(BaseModel):
+            done: bool
+
+        llm = BrowserLLM(model='m')
+        inner = MagicMock()
+        raw = inner.converse
+        raw.return_value = {'output': {'message': {'content': [
+            {'toolUse': {'toolUseId': 't', 'name': 'extract_out', 'input': {'done': True}}}]}}}
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock'}),                 patch('services.llm.client.new_client', return_value=inner):
+            client = llm._get_client()
+        client.converse(modelId='m', messages=[], toolConfig={'tools': llm._format_tools_for_request(Out)})
+        self.assertEqual(raw.call_args.kwargs['toolConfig']['toolChoice'], {'tool': {'name': 'extract_out'}})
 
 
 class GatewayTranslationTests(unittest.TestCase):

@@ -59,12 +59,14 @@ Follow the README's setup (Python 3.12 virtualenv, `pip install -r requirements.
   `AWS_SESSION_TOKEN` lines (browser-use loads `.env` on import). Ask the human to delete them.
 - Read-only calls (`describe-*`, `list-*`, `get-*`) are fine to run. **Ask the human before any call that
   creates, changes or deletes a resource:** the account is shared, and resources cost money.
-- **Bedrock is blocked** by an OSU organization policy (SCP `p-jdlnfjq9`), so the app has no Bedrock code: every
-  model call goes through the LiteLLM gateway. **Bedrock AgentCore is allowed** (browser sessions tested).
+- **Bedrock works** since OTDI lifted the SCP block (checked 2026-12-07). The AWS deployment uses it
+  (`LLM_PROVIDER=bedrock`); Render and local dev default to the LiteLLM gateway. **Bedrock AgentCore** works too
+  (browser sessions tested).
 
 **Models**
-- Models come from the OSU LiteLLM gateway; `gemini-3-flash-preview` is the default for every job. Get the
-  gateway's names from its `/v1/models` list; never guess them.
+- Locally and on Render, models come from the OSU LiteLLM gateway; `gemini-3-flash-preview` is the default for
+  every job. Get the gateway's names from its `/v1/models` list; never guess them. On AWS (`LLM_PROVIDER=bedrock`)
+  the default is `us.amazon.nova-2-lite-v1:0`; list Bedrock's with `aws bedrock list-inference-profiles`.
 - All model calls go through `services/llm/client.py` (`converse`, `extract`, `browser_llm`). Add new calls
   there so they count toward a run's call ceiling and cost tracker.
 - Claude 5.5 models reject `temperature` and forced tool choice. `services/llm/gateway.py` already drops

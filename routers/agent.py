@@ -51,7 +51,7 @@ def start_collection(payload: CollectionRequest, background_tasks: BackgroundTas
     if any("/" in d or "." not in d or d.startswith(".") for d in request["official_domains"]):
         raise HTTPException(422, "Provide official manufacturer hostnames, e.g. toyota.com")
     if not credentials_available():
-        raise HTTPException(503, "No LiteLLM gateway key: set LITELLM_API_KEY in the backend .env")
+        raise HTTPException(503, "No model access: LLM_PROVIDER=bedrock needs AWS credentials (task role or saml2aws login); otherwise set LITELLM_API_KEY in the backend .env")
     reuse_sources = None
     if payload.reuse_run_id:
         previous = collection_status(payload.reuse_run_id)

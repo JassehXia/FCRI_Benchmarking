@@ -50,3 +50,28 @@ class ChatTurnTests(unittest.TestCase):
         turns = converse_turns([{'role': 'assistant', 'content': 'hi'}, {'role': 'user', 'content': 'a'},
                                 {'role': 'user', 'content': 'b'}, {'role': 'assistant', 'content': ''}])
         self.assertEqual(turns, [{'role': 'user', 'content': [{'text': 'a\n\nb'}]}])
+
+
+class GroundingTests(unittest.TestCase):
+    def grounded(self, urls):
+        return {'output': {'message': {'content': [{'text': 'answer'}, {'citationsContent': {'citations': [
+            {'location': {'web': {'url': u}}} for u in urls]}}]}}, 'usage': {'inputTokens': 1, 'outputTokens': 1}}
+
+    def test_grounded_search_keeps_cited_public_urls_once(self):
+        response = self.grounded(['https://www.kbb.com/honda/hr-v/2027/specs/', 'https://www.kbb.com/honda/hr-v/2027/specs/',
+                                  'file:///etc/passwd'])
+        with patch('services.llm.client.converse', return_value=response) as call:
+            urls = web_search.grounded_search('find it')
+        self.assertEqual(urls, ['https://www.kbb.com/honda/hr-v/2027/specs/'])
+        self.assertEqual(call.call_args.kwargs['toolConfig'], {'tools': [{'systemTool': {'name': 'nova_grounding'}}]})
+
+    def test_official_search_adds_only_the_makers_grounded_pages_on_bedrock(self):
+        response = self.grounded(['https://automobiles.honda.com/hr-v/specs', 'https://www.kbb.com/honda/hr-v/'])
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock'}),                 patch.object(web_search, 'spec_pages', return_value=['https://automobiles.honda.com/hr-v']),                 patch('services.llm.client.converse', return_value=response):
+            urls = asyncio.run(web_search.find_official_urls('2027 HONDA HR-V', [], ['honda.com']))
+        self.assertEqual(urls, ['https://automobiles.honda.com/hr-v', 'https://automobiles.honda.com/hr-v/specs'])
+
+    def test_no_grounding_off_bedrock(self):
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'litellm'}),                 patch.object(web_search, 'spec_pages', return_value=[]),                 patch('services.llm.client.converse') as call:
+            asyncio.run(web_search.find_pages('2027 HONDA HR-V'))
+        call.assert_not_called()

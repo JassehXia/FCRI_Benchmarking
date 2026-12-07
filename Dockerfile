@@ -36,8 +36,10 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install Playwright browser and its OS dependencies for web scrapers
-RUN playwright install --with-deps chromium
+# Playwright's Chromium and its OS dependencies, for scraping with a local browser (Render). The AWS image builds with
+# INSTALL_CHROMIUM=false: it browses with AgentCore (BROWSER_BACKEND=agentcore) and needs only the Python library.
+ARG INSTALL_CHROMIUM=true
+RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then playwright install --with-deps chromium; fi
 
 # Pre-download YOLO-World weights into the image layer
 # Guarantees zero cold-start delay and offline inference capability
