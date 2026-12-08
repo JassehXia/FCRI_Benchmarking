@@ -29,6 +29,10 @@ class QueryBuilderTests(unittest.TestCase):
         self.assertIn('ON CONFLICT ("maker", "model") DO UPDATE SET "provenance" = EXCLUDED."provenance" RETURNING *', text)
         self.assertEqual(params[2].obj, {'a': 1})
 
+    def test_json_for_a_text_column_is_stored_as_text(self):
+        _, params = sql_of(Query(self.client, 'staging_scrapes').insert({'status': 'queued', 'raw_text_payload': {'phase': 'queued'}}))
+        self.assertEqual(params, ['queued', '{"phase": "queued"}'])
+
     def test_upsert_ignore_duplicates_does_nothing(self):
         text, _ = sql_of(Query(self.client, 'v').upsert({'dedup_key': 'k', 'q': 'x'}, on_conflict='dedup_key',
                                                         ignore_duplicates=True))

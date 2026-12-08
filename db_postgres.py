@@ -6,6 +6,7 @@ change. Values are always sent as query parameters; names go through sql.Identif
 """
 import datetime
 import decimal
+import json
 import re
 import uuid
 
@@ -128,8 +129,10 @@ class Query:
 
     # --- SQL ---
     def _value(self, column, value):
-        if isinstance(value, (dict, list)) and column in self.client.json_columns(self.table):
-            return Jsonb(value)
+        if isinstance(value, (dict, list)):
+            if column in self.client.json_columns(self.table):
+                return Jsonb(value)
+            return json.dumps(value)  # PostgREST stores JSON sent to a text column as its text (staging_scrapes.raw_text_payload)
         return value
 
     def _where(self):
