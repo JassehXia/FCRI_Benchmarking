@@ -68,6 +68,9 @@ class AnyMarketTests(unittest.TestCase):
         self.assertFalse(other_market('https://example.com/a', 'CN', 'zh-Hans-CN'))
         self.assertFalse(other_market('https://example.com/a', 'US', 'en'))
         self.assertFalse(other_market('https://example.com/a', 'US', ''))
+        self.assertTrue(other_market('https://www.kia.com/mx/showroom/sportage.html', 'US', official=True))  # country folder
+        self.assertFalse(other_market('https://www.kia.com/us/en/sportage', 'US', official=True))
+        self.assertFalse(other_market('https://www.honda.com/en/hr-v', 'US'))  # the market's own language
 
     def test_any_foreign_country_domain_is_another_market(self):
         from services.agent.browsing import other_market

@@ -1,17 +1,17 @@
-"""Find web pages: the sitemaps that manufacturer and review sites publish, plus Amazon Nova web grounding on Bedrock.
+"""Find web pages: AgentCore Web Search on AWS, plus the sitemaps that manufacturer and review sites publish.
 
-Search engines show bot checks to automated browsers and scripts. Sites list their own pages in sitemaps (robots.txt
-"Sitemap:" lines, else /sitemap.xml), so a model's pages are found by its name in the page address. With
-LLM_PROVIDER=bedrock, one grounded search (a tracked model call) adds the pages it cites; a failed one raises, it is not
-skipped. The pages are then opened, captured and read like any other source, and a fact counts only if its exact quote
-is on the page. Sites that block sitemap reads are left to the browser agent.
+Search engines show bot checks to automated browsers and scripts, so on AWS (LLM_PROVIDER=bedrock) searching goes
+through AgentCore's Web Search API ($0.007 a query, tracked as cost, not as a model call); a failed search raises, it
+is not skipped. Elsewhere only sitemaps are read (robots.txt "Sitemap:" lines, else /sitemap.xml): a model's pages are
+found by its name in the page address. Only the page addresses are used: the pages are then opened, captured and read
+like any other source, and a fact counts only if its exact quote is on the page.
 """
 import asyncio
 import gzip
 import logging
 import re
 from functools import lru_cache
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qsl, unquote, urlencode, urlparse, urlsplit, urlunsplit
 
 import httpx
 
@@ -132,78 +132,79 @@ def spec_pages(scope, domains, market='US', limit=6, official=True):
 
 
 async def find_model_page(scope, domain, market='US'):
-    """The manufacturer's main page of a model (the collection's start page)."""
+    """The manufacturer's main page of a model (the collection's start page): one web search, then the sitemap."""
+    urls = await asyncio.to_thread(search_urls, f'{scope} official site', (domain,), market, 5)
     try:
-        return (await asyncio.to_thread(model_pages, scope, domain, market))[:5]
+        urls += await asyncio.to_thread(model_pages, scope, domain, market)
     except Exception as exc:
         logger.warning('Sitemap read failed for %s: %s', domain, exc)
-        return []
+    return list(dict.fromkeys(urls))[:5]
 
 
 async def find_official_urls(scope, trims, official_domains, market='US'):
-    """The manufacturer's own spec, feature and trim pages (read first, before the browser agent). None when no
-    official sitemap could be read and there is no grounded search, so later runs don't remember it as a search that
-    found nothing."""
-    pages = await asyncio.to_thread(spec_pages, scope, tuple(official_domains), market, 8)
-    if grounding_enabled():
-        found = await asyncio.to_thread(grounded_pages, scope, market, tuple(official_domains))
-        return list(dict.fromkeys(pages + found))
-    if not pages and all(d in _unreadable for d in official_domains):
+    """The manufacturer's own spec, feature and trim pages (read first, before the browser agent): one web search,
+    plus the official sitemaps. None when there is no web search and no official sitemap could be read, so later runs
+    don't remember it as a search that found nothing."""
+    wanted = ' '.join(trims) if trims else 'trims compare'
+    query = f'{scope} {wanted} specifications features seats'
+    found, pages = await asyncio.gather(asyncio.to_thread(search_urls, query, tuple(official_domains), market, 8),
+                                        asyncio.to_thread(spec_pages, scope, tuple(official_domains), market, 8))
+    if not search_enabled() and not pages and all(d in _unreadable for d in official_domains):
         return None
-    return pages
+    return list(dict.fromkeys(found + pages))
 
 
-async def find_pages(scope, market='US'):
-    """Spec and review pages for this model on the market's review sites (config review_sites), plus grounded results."""
+async def find_pages(scope, market='US', questions=(), max_queries=0):
+    """Spec and review pages for this model: one web search per question, at most max_queries spread across the list
+    (so the rear rows' fields get asked too), plus the market's review sites' sitemaps (config review_sites)."""
     sites = tuple(MARKETS[market].get('review_sites') or [])
-    pages = await asyncio.to_thread(spec_pages, scope, sites, market, 10, False)
-    if grounding_enabled():
-        pages = list(dict.fromkeys(pages + await asyncio.to_thread(grounded_pages, scope, market)))
-    return pages
+    questions = list(questions)
+    step = max(1, len(questions) // max_queries) if max_queries else 1
+    queries = [f'{scope} {q}'[:200] for q in questions[::step][:max_queries]]
+    results = await asyncio.gather(*(asyncio.to_thread(search_urls, q, (), market, 5) for q in queries),
+                                   asyncio.to_thread(spec_pages, scope, sites, market, 10, False))
+    return list(dict.fromkeys(u for result in results for u in result))[:15]
 
 
-# ---- Search-engine results through Amazon Nova web grounding (Bedrock only) -------------------------------------
-# Needs bedrock:InvokeTool on the amazon.nova_grounding system tool (the task role has it).
-GROUNDED_PAGES = 8
+# ---- AgentCore Web Search (AWS only) -----------------------------------------------------------------------------
+# Needs bedrock-agentcore:InvokeWebSearch on arn:aws:bedrock-agentcore:<region>:aws:tool/web-search.v1.
+SEARCH_COST = 0.007  # USD per query: $7 per 1,000 (AWS, 2026)
+TRACKING = re.compile(r'^(utm_.*|gclid|gclsrc|gad_source|fbclid|msockid)$', re.I)
 
 
-def grounding_enabled():
+def search_enabled():
     from services.llm.client import provider
     return provider() == 'bedrock'
 
 
-def grounded_pages(scope, market='US', official_domains=()):
-    """Pages about this model's trims and seats, found by one web search (Nova web grounding): the cited sources of
-    one grounded answer. With official_domains, only the manufacturer's own pages on those domains."""
-    if official_domains:
-        prompt = (f"Find the manufacturer's own web pages ({', '.join(official_domains)}) that list the trims of the "
-                  f'{scope} for the {market} market and their specifications, features and seats. '
-                  f'Answer briefly and cite every page you used.')
-    else:
-        prompt = (f'Find web pages that list the trims of the {scope} and the seat features of each trim '
-                  f'(heated, ventilated, power and memory seats; second-row and third-row seats). '
-                  f"Prefer review and buyer-guide sites and the manufacturer's pages for the {market} market. "
-                  f'Answer briefly and cite every page you used.')
-    urls = [u for u in grounded_search(prompt) if not other_market(u, market)]
-    if official_domains:
-        urls = [u for u in urls if any((urlparse(u).hostname or '').endswith(d) for d in official_domains)]
-    return urls[:GROUNDED_PAGES]
+@lru_cache(maxsize=1)
+def _search_client():
+    import boto3
+    from services.llm.client import region
+    return boto3.client('bedrock-agentcore', region_name=region())
 
 
-def grounded_search(prompt, timeout=60):
-    """One tracked Nova search call; only cited public URLs leave this boundary."""
-    import os
-    from services.llm.client import SEARCH_MODEL, converse
+def search(query, domains=(), market='US', limit=8):
+    """One web search: [{url, title, text}] for this market, tracking parameters dropped. [] when web search is off
+    (not on AWS); a failed search raises."""
+    if not search_enabled():
+        return []
+    from services.llm.tracker import get_tracker
     from services.validation.validator import public_url
-    response = converse(os.getenv('LLM_SEARCH_MODEL') or SEARCH_MODEL, prompt, max_tokens=1500, timeout=timeout,
-                        toolConfig={'tools': [{'systemTool': {'name': 'nova_grounding'}}]})
-    urls = []
-    for block in response['output']['message']['content']:
-        citations = block.get('citationsContent', {})
-        if isinstance(citations, dict):
-            citations = citations.get('citations', [])
-        for citation in citations:
-            url = citation.get('location', {}).get('web', {}).get('url', '')
-            if public_url(url):
-                urls.append(url)
-    return list(dict.fromkeys(urls))
+    extra = {'filters': {'domainFilter': {'include': list(domains)}}} if domains else {}
+    response = _search_client().invoke_web_search(webSearchId='web-search.v1', searchQuery=query[:200],
+                                                   maxResults=min(25, limit), userLocation={'country': market}, **extra)
+    if tracker := get_tracker():
+        tracker.record_call('agentcore-web-search', 0, 0, cost=SEARCH_COST)
+    found = []
+    for result in response.get('results', []):
+        parts = urlsplit(result.get('url', ''))
+        url = urlunsplit(parts._replace(query=urlencode([(k, v) for k, v in parse_qsl(parts.query) if not TRACKING.match(k)])))
+        if public_url(url) and not other_market(url, market):
+            found.append({'url': url, 'title': result.get('title', ''), 'text': result.get('text', '')})
+    logger.info('Web search %r: %d result(s)', query, len(found))
+    return found
+
+
+def search_urls(query, domains=(), market='US', limit=8):
+    return list(dict.fromkeys(r['url'] for r in search(query, domains, market, limit)))

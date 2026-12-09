@@ -1,10 +1,11 @@
 """Sitemap discovery. The network is faked."""
 import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 
 from services.agent import web_search
+from services.llm.tracker import TokenUsageTracker
 
 
 class SitemapTests(unittest.TestCase):
@@ -52,26 +53,36 @@ class ChatTurnTests(unittest.TestCase):
         self.assertEqual(turns, [{'role': 'user', 'content': [{'text': 'a\n\nb'}]}])
 
 
-class GroundingTests(unittest.TestCase):
-    def grounded(self, urls):
-        return {'output': {'message': {'content': [{'text': 'answer'}, {'citationsContent': {'citations': [
-            {'location': {'web': {'url': u}}} for u in urls]}}]}}, 'usage': {'inputTokens': 1, 'outputTokens': 1}}
+class AgentCoreSearchTests(unittest.TestCase):
+    def results(self, urls):
+        return {'results': [{'url': u, 'title': 't', 'text': 'x'} for u in urls]}
 
-    def test_grounded_search_keeps_cited_public_urls_once(self):
-        response = self.grounded(['https://www.kbb.com/honda/hr-v/2027/specs/', 'https://www.kbb.com/honda/hr-v/2027/specs/',
-                                  'file:///etc/passwd'])
-        with patch('services.llm.client.converse', return_value=response) as call:
-            urls = web_search.grounded_search('find it')
-        self.assertEqual(urls, ['https://www.kbb.com/honda/hr-v/2027/specs/'])
-        self.assertEqual(call.call_args.kwargs['toolConfig'], {'tools': [{'systemTool': {'name': 'nova_grounding'}}]})
+    def test_search_keeps_this_markets_public_urls_without_tracking(self):
+        client = MagicMock()
+        client.invoke_web_search.return_value = self.results([
+            'https://www.kia.com/us/en/sportage?gclid=abc&model=x', 'https://www.kia.com/mx/showroom/sportage.html',
+            'file:///etc/passwd'])
+        tracker = TokenUsageTracker(max_calls=5)
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock'}),                 patch.object(web_search, '_search_client', return_value=client),                 patch('services.llm.tracker.get_tracker', return_value=tracker):
+            urls = web_search.search_urls('2027 Kia Sportage', ('kia.com',))
+        self.assertEqual(urls, ['https://www.kia.com/us/en/sportage?model=x'])
+        kwargs = client.invoke_web_search.call_args.kwargs
+        self.assertEqual((kwargs['webSearchId'], kwargs['filters'], kwargs['userLocation']),
+                         ('web-search.v1', {'domainFilter': {'include': ['kia.com']}}, {'country': 'US'}))
+        self.assertEqual((tracker.model_calls, tracker.total_cost_usd), (0, web_search.SEARCH_COST))  # cost, not a call
 
-    def test_official_search_adds_only_the_makers_grounded_pages_on_bedrock(self):
-        response = self.grounded(['https://automobiles.honda.com/hr-v/specs', 'https://www.kbb.com/honda/hr-v/'])
-        with patch.dict('os.environ', {'LLM_PROVIDER': 'bedrock'}),                 patch.object(web_search, 'spec_pages', return_value=['https://automobiles.honda.com/hr-v']),                 patch('services.llm.client.converse', return_value=response):
+    def test_official_search_merges_search_and_sitemap_pages(self):
+        with patch.object(web_search, 'search_urls', return_value=['https://www.honda.com/hr-v/specs']),                 patch.object(web_search, 'spec_pages', return_value=['https://www.honda.com/hr-v']):
             urls = asyncio.run(web_search.find_official_urls('2027 HONDA HR-V', [], ['honda.com']))
-        self.assertEqual(urls, ['https://automobiles.honda.com/hr-v', 'https://automobiles.honda.com/hr-v/specs'])
+        self.assertEqual(urls, ['https://www.honda.com/hr-v/specs', 'https://www.honda.com/hr-v'])
 
-    def test_no_grounding_off_bedrock(self):
-        with patch.dict('os.environ', {'LLM_PROVIDER': 'litellm'}),                 patch.object(web_search, 'spec_pages', return_value=[]),                 patch('services.llm.client.converse') as call:
-            asyncio.run(web_search.find_pages('2027 HONDA HR-V'))
-        call.assert_not_called()
+    def test_field_questions_are_spread_across_the_searches(self):
+        with patch.object(web_search, 'search_urls', return_value=[]) as search,                 patch.object(web_search, 'spec_pages', return_value=[]):
+            asyncio.run(web_search.find_pages('2027 HONDA HR-V', 'US', [f'q{i}' for i in range(8)], max_queries=4))
+        self.assertEqual([c.args[0] for c in search.call_args_list],
+                         ['2027 HONDA HR-V q0', '2027 HONDA HR-V q2', '2027 HONDA HR-V q4', '2027 HONDA HR-V q6'])
+
+    def test_no_search_off_aws(self):
+        with patch.dict('os.environ', {'LLM_PROVIDER': 'litellm'}), patch.object(web_search, '_search_client') as client:
+            self.assertEqual(web_search.search('2027 HONDA HR-V'), [])
+        client.assert_not_called()

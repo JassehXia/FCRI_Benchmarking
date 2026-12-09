@@ -55,6 +55,12 @@ def parse_search(body, engine):
 
 
 async def search_public(query):
+    from services.agent import web_search
+    if web_search.search_enabled():  # AWS: AgentCore Web Search; site: operators become its domain filter
+        domains = tuple(re.findall(r'site:([\w.-]+)', query))
+        text = ' '.join(re.sub(r'\(?site:[\w.-]+\)?|\bOR\b|\s-\w+', ' ', query).split())
+        found = await asyncio.to_thread(web_search.search, text, domains, 'US', 10)
+        return [{'url': r['url'], 'text': f"{r['title']} {r['text']}"} for r in found]
     # shortcut: public search HTML/RSS can be blocked.
     results, failures = [], []
     async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:

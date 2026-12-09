@@ -191,9 +191,14 @@ key lines out of `.env`.
 - The browser agent (`services/browser/browser_llm.py`) gets its client from `client.py` too: browser-use's own
   Bedrock client only reads access keys from env vars, which a task role doesn't set. On Bedrock it forces the
   structured-output tool.
-- **Page search:** sitemaps everywhere; on Bedrock, also **Nova web grounding** (`nova_grounding` system tool,
-  one tracked call per search) for the manufacturer's pages and for missing fields. A failed grounded search
-  stops the run (no silent skip). The task role allows `bedrock:InvokeTool` on `amazon.nova_grounding`.
+- **Page search:** on Bedrock, the **AgentCore Web Search API** (`bedrock-agentcore` `invoke_web_search`, tool
+  `web-search.v1`, $0.007 a query, tracked as cost, not as a model call), plus sitemaps; elsewhere sitemaps only.
+  Used for: reconnaissance, the manufacturer's pages, missing fields (one query per field, up to 4), the model
+  start page, the picture finder (model page, manual, photos) and owner quotes. Results come back with
+  `country=US` and a domain filter, but other markets' folders still appear (`kia.com/mx/`), so `other_market`
+  drops any first folder that names another country. A failed search stops the run (no silent skip). Many sites
+  return 403 for sitemaps from AWS addresses, so on AWS the search does the real work. The task role allows
+  `bedrock-agentcore:InvokeWebSearch` on `arn:aws:bedrock-agentcore:us-east-1:aws:tool/web-search.v1`.
 - Models (override with the env vars; the task definition sets them explicitly):
 
   | Env var | Bedrock | LiteLLM gateway |
@@ -201,7 +206,6 @@ key lines out of `.env`.
   | `LLM_BROWSER_MODEL` | `us.amazon.nova-2-lite-v1:0` | `gemini-3-flash-preview` |
   | `LLM_EXTRACTION_MODEL` (and chat, unless `LLM_CHAT_MODEL`) | `us.amazon.nova-2-lite-v1:0` | `gemini-3-flash-preview` |
   | `LLM_VISION_MODEL` | `us.amazon.nova-2-lite-v1:0` | `gemini-3-flash-preview` |
-  | `LLM_SEARCH_MODEL` (grounding) | `us.amazon.nova-2-lite-v1:0` | not used |
 
   Claude models also answer on Bedrock (e.g. `us.anthropic.claude-haiku-5-5`, `us.anthropic.claude-sonnet-5-5`);
   switching is an env-var change.
@@ -404,7 +408,7 @@ aws iam put-role-policy --role-name $APP-task --policy-name bedrock --policy-doc
   "Version":"2012-10-17",
   "Statement":[
     {"Effect":"Allow","Action":["bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"},
-    {"Effect":"Allow","Action":"bedrock:InvokeTool","Resource":"arn:aws:bedrock::746727375622:system-tool/amazon.nova_grounding"}
+    {"Effect":"Allow","Action":"bedrock-agentcore:InvokeWebSearch","Resource":"arn:aws:bedrock-agentcore:us-east-1:aws:tool/web-search.v1"}
   ]}'
 ```
 
@@ -486,8 +490,7 @@ cat > /tmp/taskdef.json <<EOF
       {"name": "LLM_PROVIDER", "value": "bedrock"},
       {"name": "LLM_BROWSER_MODEL", "value": "us.amazon.nova-2-lite-v1:0"},
       {"name": "LLM_EXTRACTION_MODEL", "value": "us.amazon.nova-2-lite-v1:0"},
-      {"name": "LLM_VISION_MODEL", "value": "us.amazon.nova-2-lite-v1:0"},
-      {"name": "LLM_SEARCH_MODEL", "value": "us.amazon.nova-2-lite-v1:0"}
+      {"name": "LLM_VISION_MODEL", "value": "us.amazon.nova-2-lite-v1:0"}
     ],
     "secrets": [
       {"name": "SUPABASE_URL", "valueFrom": "$SECRET_ARN:SUPABASE_URL::"},

@@ -26,8 +26,9 @@ Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `producti
 - **No load balancer for now.** CloudFront talks straight to the Fargate task. [`aws/point-cloudfront.sh`](aws/point-cloudfront.sh)
   re-points CloudFront after every deploy (the workflow runs it). The cost is a few minutes of downtime per deploy.
 - **LLM calls: Bedrock on AWS, the OSU LiteLLM gateway elsewhere** (2026-12-07, after OTDI lifted the Bedrock
-  block). `LLM_PROVIDER` picks one, with no fallback between them. The AWS task uses Amazon Nova 2 Lite and Nova
-  web grounding ([migration.md, LLM provider](migration.md#llm-provider)).
+  block). `LLM_PROVIDER` picks one, with no fallback between them. The AWS task uses Amazon Nova 2 Lite, and
+  web search goes through the AgentCore Web Search API (2026-12-08; no Gemini or Google key)
+  ([migration.md, LLM provider](migration.md#llm-provider)).
 - **Scraping moves to AgentCore Browser**, after Phase 1 works ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
   Done on AWS: `BROWSER_BACKEND=agentcore`, and the ECR image is built with `INSTALL_CHROMIUM=false` (no local
   Chromium). Render's build keeps Chromium.

@@ -5,6 +5,7 @@ import hashlib
 import logging
 import re
 import time
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -37,18 +38,25 @@ def describe(source):
 LOCALE_PATH = re.compile(r'/([a-z]{2})[-_]([a-z]{2})(?=/|$)', re.I)
 
 
+# All ISO 3166 country codes (kr, mx, dm ...), for country folders like kia.com/kr/. tzdata comes with pandas.
+COUNTRIES = {line.split('\t')[0].lower() for line in
+             files('tzdata').joinpath('zoneinfo', 'iso3166.tab').read_text(encoding='utf-8').splitlines()
+             if line and not line.startswith('#')}
 # Two-letter domains sold for general use, not tied to a country's market.
 GENERIC_TLDS = {'io', 'co', 'ai', 'tv', 'me', 'ly', 'fm', 'gg', 'to', 'cc', 'so', 'sh', 'ws'}
 
 
 def other_market(url, market, lang='', official=False):
     """A page for another market, whose trims, prices and equipment differ: a locale segment for another region
-    ("/en-au/" on a CN run); for other sites also any country domain but the market's own (vw-nutzfahrzeuge.at on a DE
+    ("/en-au/" on a CN run) or a first folder naming another country ("kia.com/mx/" on a US run); for other sites also any country domain but the market's own (vw-nutzfahrzeuge.at on a DE
     run) and a declared page language of another region or language (lang "en-AU" on a CN run). Domains the run names
     as official are trusted beyond their address. Pages without such a signal are kept."""
     parsed = urlparse(url)
     match = LOCALE_PATH.search(parsed.path)
     if match and match.group(2).upper() != market:
+        return True
+    folder = parsed.path.strip('/').split('/')[0].lower()  # kia.com/kr/... is Korea's site, kia.com/us/en/... the US one
+    if folder in COUNTRIES and folder.upper() != market and folder not in MARKETS[market]['languages']:
         return True
     if official:
         return False

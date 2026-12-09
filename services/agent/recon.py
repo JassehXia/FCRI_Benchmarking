@@ -150,9 +150,15 @@ async def build_multi_source_plan(
     primary_domain = official_domains[0] if official_domains else f"{brand.lower()}.com"
     review_sites = MARKETS[market].get('review_sites', [])
 
-    # Official spec/feature pages and the market's review-site pages, from their sitemaps (no search engine)
+    # Web search (AWS only) for the pillars, plus official and review-site pages from their sitemaps (free)
     scope = f"{year} {brand} {model}"
+    official = tuple(official_domains or [primary_domain])
+    searches = [(f"{scope} specifications features trims", official),
+                (f"{scope} press kit specifications order guide", ()),
+                (f"{scope} owner's manual pdf", official),
+                (f"{scope} trims specifications seats", tuple(review_sites))]
     gathered = await asyncio.gather(
+        *(asyncio.to_thread(web_search.search_urls, q, domains, market, 6) for q, domains in searches),
         asyncio.to_thread(web_search.spec_pages, scope, tuple(official_domains or [primary_domain]), market, 8),
         asyncio.to_thread(web_search.spec_pages, scope, tuple(review_sites), market, 8, False),
         return_exceptions=True
@@ -180,6 +186,8 @@ async def build_multi_source_plan(
     for res in gathered:
         if isinstance(res, list):
             candidate_urls.extend(res)
+        else:
+            logger.warning('Reconnaissance search failed: %s', res)
 
     candidate_urls = list(dict.fromkeys(candidate_urls))
 

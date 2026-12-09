@@ -45,10 +45,6 @@
           "value": "us.amazon.nova-2-lite-v1:0"
         },
         {
-          "name": "LLM_SEARCH_MODEL",
-          "value": "us.amazon.nova-2-lite-v1:0"
-        },
-        {
           "name": "BROWSER_BACKEND",
           "value": "agentcore"
         },

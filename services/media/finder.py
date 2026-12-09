@@ -11,8 +11,8 @@ group reuses it.
                 car and reused after that; its pages about this group, rendered as pictures
 4. Web+press    only on a deeper search ("Search again" / "Wrong picture"): one web search for the newsroom and any
                 site with close-ups of this group; the best picture wins, so a better site can beat the official one
-A grounded web search costs about $0.15 at the gateway and a picture pick about $0.001, so the first click uses the
-web only to find the manual. Typical cost: ~$0.15 for a car's first picture, ~$0.003 for each group after it.
+A web search costs $0.007 (AgentCore Web Search, AWS only; elsewhere sitemaps) and a picture pick about $0.001, so a
+car's first picture costs about a cent and each group after it about $0.003.
 Each step gets one vision call: the LLM picks the picture, boxes it and says which of the group's features it shows;
 code crops the box, the crop goes to Supabase Storage and the result is saved in feature_media.
 """
@@ -476,16 +476,19 @@ PHOTO_PATH = re.compile(r'photo|gallery|image|interior|seat|review', re.I)
 
 
 def site_urls(kind, vehicle, domain, limit, brand=''):
-    """Pages from site sitemaps (no search engine). kind 'model': the model's pages on the official site; 'manual':
-    its owner's manual pages there or on the owners site; 'photos': newsroom and review-site pages about the model."""
-    from services.agent.web_search import model_pages
+    """Pages from one web search (AWS only), then the sites' sitemaps. kind 'model': the model's pages on the official
+    site; 'manual': its owner's manual pages there or on the owners site; 'photos': newsroom and review-site pages
+    about the model."""
+    from services.agent.web_search import model_pages, search_urls
     from services.interpretation.locales import MARKETS
     official = [domain] if domain else []
     hosts = {'model': official,
              'manual': official + [f'owners.{d}' for d in official],
              'photos': [f'{p}.{d}' for d in official for p in ('pressroom', 'newsroom', 'media', 'press')]
                        + ([f'{brand}news.com'] if brand else []) + MARKETS['US']['review_sites']}[kind]
-    found = []
+    query = {'model': f'{vehicle} interior seats', 'manual': f"{vehicle} owner's manual pdf",
+             'photos': f'{vehicle} interior seats photos'}[kind]
+    found = search_urls(query, tuple(hosts), 'US', limit) if hosts else []
     for host in hosts:
         try:
             found += model_pages(vehicle, host, official=host in official)

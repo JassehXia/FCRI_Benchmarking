@@ -23,7 +23,7 @@ from services.agent.reuse import same_scope, payload, cache_key, supported, outr
 from services.agent import browsing, web_search
 from services.interpretation.interpret import extract_facts, identify_columns, identify_trims, interpret_rows, powertrain_of
 from services.scraping.page_capture import cell_status, package_name, seat_text
-from services.interpretation.seat_fields import (DEPENDS_ON, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED,
+from services.interpretation.seat_fields import (DEPENDS_ON, DICTIONARY, EQUIPMENT, ERR, FIELDS, NA, NOT_LISTED_MEANS_NA, NOT_RESEARCHED,
     ONLY_WHEN_PRESENT, NUMERIC,
                                   SECOND_ROW, THIRD_ROW, seat_rows)
 from services.interpretation.locales import MARKETS, extend, market_languages, words, words_by_code
@@ -326,7 +326,7 @@ class Collector:
         self.discovery_before = before  # trims are identified when the pages are read; counted in collect()
 
     async def search_official_pages(self, coverage):
-        """Search first: one sitemap (and on Bedrock, grounded) search for the manufacturer's pages of the missing trims (or of the whole lineup),
+        """Search first: one web search (plus the sitemaps) for the manufacturer's pages of the missing trims (or of the whole lineup),
         opened with plain Playwright and read straight away. Pages from other sites are kept but not read here: they
         never decide trims, and fill fields only after the official pages (see web_search and read_unofficial_trims).
         Returns how many new configurations the official pages added."""
@@ -334,8 +334,8 @@ class Collector:
         if last.get('attempted') and not last.get('new_pages') and not self.request.get('retry_discovery'):
             return 0  # the same search found nothing new last time; don't pay for it again
         tracker = self.run.tracker
-        # pages found are wasted without a call left to read them (plus the grounded search's own call)
-        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2 + web_search.grounding_enabled():
+        # pages found are wasted without a call left to read them
+        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 2:
             return 0
         trims = [c['label'] for c in coverage['missing_configurations']]
         await self.run.phase('searching for the official pages' + (f' of {len(trims)} missing trim(s)' if trims else ''))
@@ -660,14 +660,16 @@ class Collector:
             return ''
         if self.run.left() < 90:
             return 'Web search skipped: not enough of the time budget left.'
-        await self.run.phase(f'looking up review-site pages for {len(missing)} missing field(s)')
-        # Sitemaps are free and a grounded search is one call; every page found is wasted if no call is left to read it.
+        await self.run.phase(f'web search for {len(missing)} missing field(s)')
+        # Searches cost no model call, but every page found is wasted if no call is left to read it.
         tracker = self.run.tracker
-        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1 + web_search.grounding_enabled():
+        if tracker and tracker.max_calls is not None and tracker.max_calls - tracker.model_calls < 1:
             return 'Web search skipped: the call budget cannot cover reading its results.'
-        urls = await web_search.find_pages(self.run.vehicle, self.market)
+        questions = [DICTIONARY[f]['meaning'] if f in DICTIONARY else 'powertrain (gasoline, hybrid, plug-in hybrid or electric)'
+                     for f in missing]
+        urls = await web_search.find_pages(self.run.vehicle, self.market, questions, max_queries=4)
         if not urls:
-            return 'Web search found no review-site pages for this model.'
+            return 'Web search returned no pages.'
         await self.run.phase(f'opening {len(urls)} web search result(s)')
         before = set(self.sources)
         await browsing.open_pages(urls, self.pages, kind='web', require_tables=False)
