@@ -8,7 +8,7 @@ the app still works. Render keeps running until the last phase, so we can always
 | AWS account | `746727375622` ("FCRI Benchmarking Data Purpose"), a standard account without Innovation Sandbox restrictions                                                                                                                                                                                                                                                                                                                                                               |
 | Region      | `us-east-1` for everything. The console may open in Ohio (us-east-2): switch it to N. Virginia.                                                                                                                                                                                                                                                                                                                                                                             |
 | Sign-in     | OSU Shibboleth (go.osu.edu/awsconsole), role `CIO-developer`                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Status      | **Phases 1–3 live; models on Bedrock (2026-12-07).** OTDI lifted the Bedrock block (SCP `p-jdlnfjq9`) in December 2026. The AWS deployment calls Bedrock (Amazon Nova, web grounding) through its task role; Render and local dev keep the OSU LiteLLM gateway by default. See [LLM provider](#llm-provider). Update the checklist at the bottom as you go. |
+| Status      | **Phases 1–3 live; models on Bedrock, web search on AgentCore (task definition rev 7, 2026-12-08).** OTDI lifted the Bedrock block (SCP `p-jdlnfjq9`) in December 2026. The AWS deployment calls Bedrock (Amazon Nova 2 Lite) and the AgentCore Web Search API through its task role; Render and local dev keep the OSU LiteLLM gateway by default. See [LLM provider](#llm-provider). Open items: [`todo.md`](todo.md). Update the checklist at the bottom as you go. |
 
 ## Contents
 
@@ -643,12 +643,12 @@ Save the distribution id (`E...`) as the `CF_ID` GitHub variable (see 1.9). Afte
 
 ### 1.11 Verify Phase 1
 
-- [ ] `https://$CF/` loads the dashboard, and the Features data matches Render.
-- [ ] Chat answers and streams without cutting off.
-- [ ] Start a short scrape (one vehicle, one year) and watch it reach `done`:
-  `aws logs tail /ecs/$APP --follow`
+- [x] `https://$CF/` loads the dashboard, and the Features data matches Render.
+- [x] Chat answers and streams without cutting off.
+- [x] Start a short scrape (one vehicle, one year) and watch it finish:
+  `aws logs tail /ecs/$APP --follow` (2026-12-08: runs 297–303 finish, `partial` because of data gaps, not errors)
 - [ ] A feature-picture search finds and shows an image (still on Supabase Storage).
-- [ ] The task logs show model calls going to Bedrock, with no `AccessDenied` errors.
+- [x] The task logs show model calls going to Bedrock, with no `AccessDenied` errors.
 - [ ] Share the CloudFront URL with the team. Render stays up as the fallback.
 
 ---
@@ -775,7 +775,7 @@ aws logs tail /ecs/$APP --since 10m      # look for "copied N, Supabase N, RDS N
 Without `--replace` it refuses to touch tables that already have rows. Result on 2026-12-02: fcri_features 168,
 2025_data 710, feature_media 62, staging_scrapes 87, chat_messages 139, vehicle_verbatims 0, all matching.
 
-### 3.4 Final cutover (later, when AWS can reach a model gateway)
+### 3.4 Final cutover (later)
 
 1. Freeze: no scrapes or manual edits on Render.
 2. Re-run 3.3 with `--replace` (it empties RDS first: anything written only on AWS is lost, so check first).
@@ -908,14 +908,14 @@ Phase 1: Fargate
 - [x] 1.7 Cluster, log group, task definition (copied to `devs/aws/taskdef.json`)
 - [x] 1.8 ECS service stable
 - [x] 1.10 CloudFront deployed: `E1NXEE5SLJPBYY`, https://dyiqpvdyt5skt.cloudfront.net (created with the CLI; same settings as the table)
-- [ ] 1.11 Verified, including Nova grounding
+- [ ] 1.11 Verified, including web search (all but the picture search, which hasn't found a picture on AWS yet)
 
 AgentCore scraping
 - [x] Managed browser session + Playwright over CDP works; OEM pages load with a normal user agent
 - [x] browser-use attached to an AgentCore browser (needs the DevTools user-agent override, see Step 1.4)
 - [x] Step 1 code: four launch sites switched behind `BROWSER_BACKEND=agentcore`; task role permissions (in 1.3)
 - [x] Step 1: full agent scrape on AgentCore (2026-12-02, Honda HR-V 2027, new vehicle, `--keep-history`): browsing, capture and saving work. Run 295 was partial: 10 steps weren't enough for every drivetrain, and one extraction hit `max_tokens` on Gemini. Both are model/limit issues, not AgentCore
-- [ ] Step 1: `BROWSER_BACKEND=agentcore` in the task definition, deployed; then remove `playwright install` from the Dockerfile
+- [x] Step 1: `BROWSER_BACKEND=agentcore` in the task definition, deployed (rev 3); the AWS image is built without Chromium (`INSTALL_CHROMIUM=false`)
 - [ ] Step 1 verified on Fargate (Honda + Toyota scrape match a local run; no leaked sessions)
 - [ ] Step 2: scrape agent on AgentCore Runtime with Strands
 
@@ -935,7 +935,7 @@ Phase 3: RDS
 - [x] 3.1 RDS instance
 - [x] 3.2 Adapter (`db_postgres.py`), tests pass, AWS app on RDS (revision 5); reads and writes checked on RDS
 - [x] 3.3 Data copied through the API, counts match (2026-12-02)
-- [ ] 3.4 Final cutover (needs model access on AWS first)
+- [ ] 3.4 Final cutover (model access on AWS is in place since 2026-12-07)
 
 Phase 4: Clean up
 

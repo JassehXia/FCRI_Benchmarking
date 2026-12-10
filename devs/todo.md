@@ -1,103 +1,109 @@
 # Migration to-do (handoff)
 
 Who this is for: the teammate taking over the AWS migration, and their coding agent.
-The full steps live in [`migration.md`](migration.md). This file says where we are and what's next, in order.
-Read [`setup.md`](setup.md) first (access, `saml2aws` login, agent rules).
-Handing the AWS deployment to Honda's account: [`honda-handover.md`](honda-handover.md).
 
-Last updated: 2026-12-02. Branch: `aws_migration` (pushed). `main` and `production` are untouched.
+The full steps live in [`migration.md`](migration.md); this file says where we are and what's next, in order.
+- Read [`setup.md`](setup.md) first: access, the `saml2aws` login and the agent rules.
+- Handing the AWS deployment to Honda's account: [`honda-handover.md`](honda-handover.md).
+
+Last updated: 2026-12-09.
+- **Branch:** `aws_migration` (pushed), not merged into `main`.
+- **`main`:** has teammates' work that `aws_migration` doesn't (direct Gemini, Google Search, the front page),
+  and 25 files changed on both branches.
+- **Render** deploys `production`, which is older than both.
 
 ## Where we are
 
-**Done in AWS** (account `746727375622`, us-east-1). Ask before re-creating any of these; they exist:
+The AWS app works end to end at **https://dyiqpvdyt5skt.cloudfront.net**: the dashboard, chat, scrapes, picture
+checks and owner quotes. It runs **task definition revision 7**:
+- **Models:** Bedrock, Amazon Nova 2 Lite for everything.
+- **Web search:** the AgentCore Web Search API.
+- **Browser:** AgentCore Browser; the image has no Chromium.
+- **Data:** RDS for the database, S3 for pictures.
+
+There is no fallback between providers. Rollbacks:
+- **Rev 6:** Nova grounding instead of web search.
+- **Rev 4:** Supabase instead of RDS.
+
+**AWS resources** (account `746727375622`, us-east-1). They exist, so ask before re-creating any of them:
 
 | Step | Resource |
 |---|---|
 | 1.1 | ECR repo `fcri-benchmarking` |
-| 1.2 | Secret `fcri-benchmarking/app`: the Supabase keys and `LITELLM_API_KEY`. No AWS keys: the task role replaces them |
-| 1.3 | Roles `fcri-benchmarking-exec` and `fcri-benchmarking-task` (the task role already has the AgentCore browser permissions) |
+| 1.2 | Secret `fcri-benchmarking/app`: the Supabase keys. It also still holds `LITELLM_API_KEY`, which nothing on AWS reads any more. No AWS keys: the task role replaces them |
+| 1.3 | Roles `fcri-benchmarking-exec` and `fcri-benchmarking-task`. The task role's inline policies are listed below the table |
 | 1.4 | Security group `sg-0e1b41fdc926acfba`: port 8000, CloudFront only |
-| 1.7 | ECS cluster `fcri-benchmarking`, log group `/ecs/fcri-benchmarking`, task definition revision 1 ([`aws/taskdef.json`](aws/taskdef.json)) |
+| 1.7 | ECS cluster `fcri-benchmarking`, log group `/ecs/fcri-benchmarking`, task definition rev 7 ([`aws/taskdef.json`](aws/taskdef.json)) |
 | 1.8 | ECS service `fcri-benchmarking`, 1 task |
-| 1.10 | CloudFront `E1NXEE5SLJPBYY` → https://dyiqpvdyt5skt.cloudfront.net |
-| 1.9 | GitHub OIDC role `fcri-benchmarking-github` (trusts `main` and `aws_migration`); the workflow now builds into ECR |
+| 1.9 | GitHub OIDC role `fcri-benchmarking-github` (trusts `main` and `aws_migration`) |
+| 1.10 | CloudFront `E1NXEE5SLJPBYY` → https://dyiqpvdyt5skt.cloudfront.net (`/media/*` from S3) |
+| 2.1 | S3 bucket `fcri-benchmarking-media-746727375622` |
+| 3.1 | RDS `fcri-benchmarking` (PostgreSQL 17); its password is managed by RDS in Secrets Manager |
 
-**Decisions already made:**
-- **No load balancer for now.** CloudFront talks straight to the Fargate task. [`aws/point-cloudfront.sh`](aws/point-cloudfront.sh)
-  re-points CloudFront after every deploy (the workflow runs it). The cost is a few minutes of downtime per deploy.
-- **LLM calls: Bedrock on AWS, the OSU LiteLLM gateway elsewhere** (2026-12-07, after OTDI lifted the Bedrock
-  block). `LLM_PROVIDER` picks one, with no fallback between them. The AWS task uses Amazon Nova 2 Lite, and
-  web search goes through the AgentCore Web Search API (2026-12-08; no Gemini or Google key)
-  ([migration.md, LLM provider](migration.md#llm-provider)).
-- **Scraping moves to AgentCore Browser**, after Phase 1 works ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
-  Done on AWS: `BROWSER_BACKEND=agentcore`, and the ECR image is built with `INSTALL_CHROMIUM=false` (no local
-  Chromium). Render's build keeps Chromium.
+The task role `fcri-benchmarking-task` has these inline policies:
+- `bedrock`: model calls, plus `bedrock-agentcore:InvokeWebSearch` on `web-search.v1`;
+- `agentcore-browser`: the browser sessions;
+- `media`: the S3 bucket.
+
+**Deploying:**
+1. Run the workflow *Build and Deploy to AWS* on `aws_migration` from GitHub's Actions tab. A push to
+   `aws_migration` doesn't trigger it.
+2. Its Deploy step is skipped (see Next, item 1), so deploy by hand:
+   ```sh
+   aws ecs update-service --cluster fcri-benchmarking --service fcri-benchmarking --task-definition fcri-benchmarking:7 --force-new-deployment
+   aws ecs wait services-stable --cluster fcri-benchmarking --services fcri-benchmarking
+   CF_ID=E1NXEE5SLJPBYY bash devs/aws/point-cloudfront.sh
+   ```
+3. After changing [`aws/taskdef.json`](aws/taskdef.json), register a new revision first:
+   `aws ecs register-task-definition --cli-input-json file://devs/aws/taskdef.json`.
 
 ## Next, in order
 
-Steps 1.8 and 1.10 are done (2026-12-02): the app runs on Fargate and serves at
-**https://dyiqpvdyt5skt.cloudfront.net** (CloudFront `E1NXEE5SLJPBYY`). `/health`, the dashboard and
-`/api/features` (Supabase data) all work through it.
-
-1. **Set the GitHub variable `CF_ID` = `E1NXEE5SLJPBYY`** (*Settings → Secrets and variables → Actions →
-   Variables*). Until it's set, pushes to `main` build the image but don't deploy.
-   - The first deploy after that also tests the untested half of `aws/point-cloudfront.sh`, the part that
-     switches CloudFront to a new task. Check the workflow log ends with `CloudFront: <old> -> <new>`.
-2. **1.11 Verify** in the browser with the checklist in [migration.md 1.11](migration.md#111-verify-phase-1):
-   - Features data matches Render.
-   - Chat answers and streams.
-   - A one-vehicle scrape reaches `done` (`aws logs tail /ecs/fcri-benchmarking --follow`).
-   - A picture search works.
-3. Share the CloudFront URL with the team. Render stays up as the fallback.
-
-Manual redeploy (for example after changing `aws/taskdef.json`): `aws ecs update-service --cluster
-fcri-benchmarking --service fcri-benchmarking --force-new-deployment`, then `aws ecs wait services-stable ...`,
-then `CF_ID=E1NXEE5SLJPBYY bash devs/aws/point-cloudfront.sh`.
-
-## Phase 2 (pictures to S3): set up 2026-12-02
-
-Bucket, CloudFront `/media/*`, code and copy are done ([migration.md Phase 2](migration.md#phase-2-pictures-to-s3)).
-**Nothing in Supabase was changed or deleted, and nothing should be:** Render still runs on it as the fallback.
-Left to do:
-1. ~~Deploy revision 2~~: done 2026-12-02 (image `8ecf740`). The workflow's Deploy step was **skipped**, so the
-   `CF_ID` repository *variable* (not secret) is probably still missing; Jason deployed by hand.
-2. Verify (migration.md 2.5): a new picture search lands in S3, and old pictures still show on AWS and Render.
-
-## Phase 3 (database to RDS): done 2026-12-02
-
-The AWS app runs on RDS (revision 5); Render stays on Supabase, so **their data now diverges**. Before the final
-cutover, re-copy with `--replace` (migration.md 3.3/3.4). Rollback to Supabase: deploy revision 4.
-
-## After Phase 1 works
-
-- **AgentCore Step 1:** code done 2026-12-02, behind `BROWSER_BACKEND=agentcore` (default `local`, so nothing
-  changed yet). See [migration.md, Step 1](migration.md#scraping-on-agentcore). Left:
-  1. ~~Full agent scrape on AgentCore~~: done (Honda HR-V 2027, run 295, $0.03, 17 model calls). It works; the run
-     was partial for non-AgentCore reasons. **Look into:** fact extraction hit `stopReason=max_tokens` with
-     `gemini-3-flash-preview`. Raise `LLM_EXTRACTION_MAX_OUTPUT_TOKENS` or check whether the gateway counts Gemini's
-     thinking against it. Note that scrapes write to the Supabase Render shares; test with new vehicles and
-     `--keep-history`.
-  2. ~~`BROWSER_BACKEND=agentcore` live~~: revision 3, deployed 2026-12-02. The app's role starts and stops
-     AgentCore sessions fine (run 296). The run itself failed on the gateway blocker above.
-  3. Then remove `playwright install` from the Dockerfile (keep the `playwright` package: it's the client).
-  - Unknown: cost per scrape, and the concurrent-session quota.
-- **Before merging into `production`:** set `LITELLM_API_KEY` in Render's environment, or Render's model calls
-  break (`render.yaml` already has the other gateway settings).
-- **After `aws_migration` merges into `main`:** remove `refs/heads/aws_migration` from the
-  `fcri-benchmarking-github` role's trust policy.
-- Phases 2–4 (pictures to S3, database to RDS, retire Render and Supabase) are in migration.md, unchanged.
-
-## Waiting on others
-
-- ~~Blocker: the AWS app can't reach the LiteLLM gateway~~ (private OSU address). **Resolved 2026-12-07:** the AWS
-  deployment calls Bedrock instead (task definition revision 6), so chat, scrapes and picture checks work there.
-
+1. **Automatic deploys.**
+   - Set the GitHub repository *variable* (not secret) `CF_ID` = `E1NXEE5SLJPBYY` under *Settings →
+     Secrets and variables → Actions → Variables*, so the workflow's Deploy step runs.
+   - Optionally, also trigger the workflow on pushes to `aws_migration`.
+2. **Browser model.** Nova 2 Lite didn't find a complete trim table in any test run: it runs out of steps, or
+   captures the same configurator page over and over.
+   - Try Claude Haiku 5.5 for the browser only: `LLM_BROWSER_MODEL=us.anthropic.claude-haiku-5-5` in a new
+     task definition revision.
+   - First change `services/browser/browser_llm.py`: on Bedrock it forces the tool choice, which Nova needs but
+     Claude 5.5 rejects. Skip forcing for `anthropic` model IDs.
+   - Re-run the 2027 Chevrolet Equinox with `max_steps` 20 and `retry_discovery` on, and compare with run 303.
+3. **Bad test data in RDS.** Run 298 (2027 Kia Sportage) saved a Mexican trim, "X-LINE Terracota", with a price
+   of 647,900. Later Kia runs built on it.
+   - Delete its rows from RDS: the run's `staging_scrapes` row, and the `fcri_features` rows that point to it.
+   - Then re-scrape. RDS only: Supabase is never touched.
+4. **Market filter gaps** (`services/agent/browsing.py`, `other_market`):
+   - Spanish subdomains (`es.chevrolet.com`) still get through.
+   - So do country folders below the first one (`kia.com/content/dam/kwcms/mx/es/...`).
+5. **CloudFront's 60-second origin timeout** cuts off long requests. A picture search can take longer; it still
+   finishes and saves on the server. Raise the origin read timeout, or make picture search return right away
+   and poll.
+6. **Access.** The site has no login, and anyone with the URL can start paid scrapes. See
+   [migration.md, Later: restricting access](migration.md#later-restricting-access).
+7. **Verify pictures on AWS** (migration.md 1.11 and 2.5): a new picture search should land in S3.
+8. **Merge `aws_migration` into `main`.** Decide first what happens to `main`'s direct-Gemini and Google Search
+   code. After the merge, remove `refs/heads/aws_migration` from the `fcri-benchmarking-github` role's trust
+   policy.
+9. **Phase 4: retire Render and Supabase** (migration.md 3.4 and Phase 4).
+   - RDS and Supabase have separate data since 2026-12-02.
+   - Re-copying with `--replace` empties RDS first, which drops the AWS-only test runs.
+10. **One Fargate task.** Each deploy has a few minutes of downtime, and in-flight runs are marked failed on
+    startup. Keep the desired count at 1 until runs survive restarts.
 
 ## Gotchas
 
 These are the ones that cost time; the full list is in [migration.md, Known gotchas](migration.md#known-gotchas).
+- The `saml2aws` login lasts 1 hour. Expired-token errors mean `saml2aws login -a fcri` again.
 - `aws sts` works but Python says "security token is invalid": `.env` has old `AWS_*` key lines, which
   browser-use loads on import. Delete them.
-- In Git Bash: set `MSYS_NO_PATHCONV=1`. Also `file:///tmp/x.json` doesn't work with the Windows AWS CLI; write
-  temp files in the current folder and use `file://x.json`.
-- The GitHub CLI wasn't logged in on Jason's machine, so workflows were started from the website.
+- In Git Bash:
+  - set `MSYS_NO_PATHCONV=1`;
+  - `file:///tmp/x.json` doesn't work with the Windows AWS CLI; write temp files in the current folder and use
+    `file://x.json`.
+- From AWS addresses, most review sites answer sitemap requests with 403, so web search does the real page
+  finding there.
+- **A repeat scrape of the same vehicle skips the browser** if the last attempt found no new trims. Set
+  `retry_discovery` to browse again.
+- The GitHub CLI isn't logged in on Jason's machine, so workflows are started from the website.

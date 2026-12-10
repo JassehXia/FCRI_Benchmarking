@@ -66,16 +66,20 @@ Follow the README's setup (Python 3.12 virtualenv, `pip install -r requirements.
 **Models**
 - Locally and on Render, models come from the OSU LiteLLM gateway; `gemini-3-flash-preview` is the default for
   every job. Get the gateway's names from its `/v1/models` list; never guess them. On AWS (`LLM_PROVIDER=bedrock`)
-  the default is `us.amazon.nova-2-lite-v1:0`; list Bedrock's with `aws bedrock list-inference-profiles`.
+  the default is `us.amazon.nova-2-lite-v1:0`; list Bedrock's with `aws bedrock list-inference-profiles`. Web
+  search runs only on AWS, through the AgentCore Web Search API (`services/agent/web_search.py`); elsewhere pages
+  come from sitemaps only.
 - All model calls go through `services/llm/client.py` (`converse`, `extract`, `browser_llm`). Add new calls
   there so they count toward a run's call ceiling and cost tracker.
 - Claude 5.5 models reject `temperature` and forced tool choice. `services/llm/gateway.py` already drops
-  both.
+  both. On Bedrock, `services/browser/browser_llm.py` forces the tool (Nova needs it), so a Claude browser model
+  on Bedrock needs that changed first.
 
 **Scraping**
 - Keep `browser-use` **below 1.0** (pinned in `requirements.txt`). Version 1.0 removed the Converse (`browser_use.llm.aws`) adapter
-  `services/browser/browser_llm.py` is built on; it sends to the gateway, not AWS.
-- Browsers run locally today and are moving to AgentCore ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
+  `services/browser/browser_llm.py` is built on; it sends through `services/llm/client.py` (gateway or Bedrock).
+- On AWS, browsers run on AgentCore (`BROWSER_BACKEND=agentcore`); locally and on Render, on local Chromium
+  ([migration.md, Scraping on AgentCore](migration.md#scraping-on-agentcore)).
   On AgentCore, **always set a normal Chrome user agent on the browser context**. AgentCore's default one
   gets a 403 from Honda.
 - Stop every AgentCore browser session you start, also on errors, because open sessions keep billing.
