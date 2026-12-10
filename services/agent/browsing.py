@@ -38,7 +38,7 @@ def describe(source):
 LOCALE_PATH = re.compile(r'/([a-z]{2})[-_]([a-z]{2})(?=/|$)', re.I)
 
 
-# All ISO 3166 country codes (kr, mx, dm ...), for country folders like kia.com/kr/. tzdata comes with pandas.
+# All ISO 3166 country codes (kr, mx, dm ...), for country folders like kia.com/kr/ (from the tzdata package).
 COUNTRIES = {line.split('\t')[0].lower() for line in
              files('tzdata').joinpath('zoneinfo', 'iso3166.tab').read_text(encoding='utf-8').splitlines()
              if line and not line.startswith('#')}
