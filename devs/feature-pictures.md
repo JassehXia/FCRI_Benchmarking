@@ -5,7 +5,8 @@ clicks **📷 Find image**. A found picture is saved and shows instantly next ti
 
 - Backend: `services/media/finder.py` (search), `routers/media.py` (API)
 - Frontend: `Frontend/Search_Dashboard/src/FeatureImage.tsx`
-- Storage: Supabase table `feature_media` (run `migrations/feature_media.sql` once) and bucket `vehicle-media`
+- Storage: table `feature_media` (run `migrations/feature_media.sql` once); pictures in S3 on AWS
+  (`MEDIA_BUCKET`, served under `/media/`), else the Supabase bucket `vehicle-media`
 - Tests: `python -m unittest tests.test_feature_media` (offline, no LLM calls)
 
 ## When the button shows
@@ -75,35 +76,34 @@ To add or change a group, edit `GROUPS` in `services/media/finder.py`.
    - A failed manual search is remembered and only retried on a deeper search.
    - Pages with the group's keywords are turned into pictures. The source link opens the PDF at that page
      (`#page=N`).
-3. **Other websites + newsroom.** This step runs one web search for close-up photos: the automaker's newsroom,
+3. **Other websites + newsroom.** This step runs one web search (on AWS; elsewhere the sites' sitemaps) for close-up photos: the automaker's newsroom,
    reviews and photo galleries. Reddit, YouTube and social media are skipped.
 
 ### Choosing the picture
 
-Up to 12 candidate pictures go to **Gemini** (`LLM_VISION_MODEL`, default `gemini-3-flash-preview`). It:
+Up to 12 candidate pictures go to the vision model (`LLM_VISION_MODEL`: Amazon Nova 2 Lite on AWS,
+`gemini-3-flash-preview` on the gateway). It:
 
 - picks the best one, or none if nothing clearly shows the feature;
 - gives a crop box, which is used only if it isn't too small;
 - writes a short caption;
 - lists which group features are visible ("Shows: …").
 
-The cropped picture is saved to the `vehicle-media` bucket. Its source, page number and caption are saved to
+The cropped picture is saved to S3 (AWS) or the `vehicle-media` bucket. Its source, page number and caption are saved to
 `feature_media`.
 
 ## Cost
 
-Gateway-reported cost from live tests:
-
 | Call | Cost |
 |---|---|
-| Web search (manual, other websites) | about $0.15–0.23 each |
-| Gemini picture pick | about $0.001–0.005 |
+| Web search on AWS (AgentCore Web Search: model page, manual, other websites) | $0.007 each |
+| Picture pick (one vision call) | about $0.001–0.005 |
 
-- A car's first picture costs about $0.15–0.23, because it searches for the manual. If the scraper saved the
-  manual link, it costs about $0.003.
+- A car's first picture costs about a cent, including the manual search.
 - Every other group for that car costs about $0.003.
-- A deeper search costs about $0.15–0.22.
 - A saved picture costs nothing.
+- Long searches can outlast CloudFront's 60-second limit on AWS. The picture is still found and saved, and
+  shows on the next click.
 
 ## Save to slides
 
