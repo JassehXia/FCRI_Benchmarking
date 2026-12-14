@@ -3,6 +3,8 @@
 Who this is for: the OSU team doing the handover, and Honda's cloud/IT team receiving it.
 How the app is built on AWS today, step by step, is in [`migration.md`](migration.md); this file says what
 changes when it moves from OSU's account (`746727375622`) to an account Honda owns, and in what order to do it.
+The overall handoff (what the app is, how to use and integrate it, limitations, roadmap) starts at
+[`handoff/README.md`](../handoff/README.md).
 
 ---
 
@@ -10,9 +12,9 @@ changes when it moves from OSU's account (`746727375622`) to an account Honda ow
 
 | Item | Why | Notes |
 |---|---|---|
-| **AWS account + region** | Everything is rebuilt there | Today: us-east-1. AgentCore Browser must be available in the region |
+| **AWS account + region** | Everything is rebuilt there | Today: us-east-1. The region needs Bedrock (Amazon Nova 2 Lite), AgentCore Browser and AgentCore Web Search |
 | **How people sign in** | Our CLI login (`saml2aws` with OSU Shibboleth) is OSU-only | Honda's own SSO / IAM Identity Center; give the handover team a role that can create IAM roles, ECS, RDS, S3, CloudFront |
-| **Model provider** | Today's model gateway (`litellm.cloud.osu.edu`) is **OSU-internal**; even OSU's AWS account can't reach it | Any OpenAI-compatible endpoint works with no code change (`LITELLM_BASE_URL`, `LITELLM_API_KEY`, `LLM_*_MODEL`). Bedrock in Honda's account is the natural choice, but the Bedrock code path was removed in commit `05ae56c`: either use an OpenAI-compatible front for Bedrock (e.g. Honda's own LiteLLM) or restore that path from git history |
+| **Model access** | The AWS app calls Bedrock and AgentCore through its IAM role (`LLM_PROVIDER=bedrock`); no model keys | Check that Honda's organization policies allow Bedrock model calls, AgentCore Browser sessions and `bedrock-agentcore:InvokeWebSearch` in the chosen region. Models are set per job with `LLM_*_MODEL` |
 | **Domain name** (recommended) | Today's address is `dyiqpvdyt5skt.cloudfront.net`, which dies with OSU's account, and picture links stored in the database contain it | A Honda domain (e.g. `fcri.<honda domain>`) with an ACM certificate in us-east-1. Store picture links under that domain and future moves won't break them |
 | **Who may use the app** | It's open to anyone with the link today | Options in [migration.md, Later: restricting access](migration.md#later-restricting-access) |
 | **GitHub repository** | Builds use GitHub Actions with an AWS OIDC role tied to the repo | If the repo moves to a Honda org, its OIDC subject changes (step 5) |
@@ -23,11 +25,11 @@ changes when it moves from OSU's account (`746727375622`) to an account Honda ow
 | Resource | Name / ID | Moves how |
 |---|---|---|
 | ECR repository | `fcri-benchmarking` | Rebuilt by CI in the new account (no copy needed) |
-| ECS cluster + service | `fcri-benchmarking`, 1 Fargate task, 1 vCPU / 4 GB, task definition revision 5 | Recreated from `devs/aws/taskdef.json` |
+| ECS cluster + service | `fcri-benchmarking`, 1 Fargate task, 1 vCPU / 4 GB, task definition revision 7 | Recreated from `devs/aws/taskdef.json` |
 | One-off tools task definition | `fcri-benchmarking-tools` | Recreated from `devs/aws/taskdef-tools.json` |
-| IAM roles | `fcri-benchmarking-exec`, `-task` (S3 media, AgentCore browser), `-github` (OIDC deploy) | Recreated (migration.md 1.3, 2.1, 1.9) |
+| IAM roles | `fcri-benchmarking-exec`, `-task` (Bedrock models, AgentCore browser and web search, S3 media), `-github` (OIDC deploy) | Recreated (migration.md 1.3, 2.1, 1.9) |
 | Security groups | `fcri-benchmarking-app` (`sg-0e1b41fdc926acfba`, port 8000 from CloudFront only), `fcri-benchmarking-db` (`sg-0e58d0c141a2b347e`) | Recreated |
-| Secrets | `fcri-benchmarking/app` (Supabase URL/keys, model key); RDS-managed password secret | Recreated with Honda's values; never copied in plain text |
+| Secrets | `fcri-benchmarking/app` (Supabase URL/keys, plus an unused gateway key); RDS-managed password secret | Recreated with Honda's values; never copied in plain text. The Supabase keys aren't needed once Supabase is retired |
 | RDS | `fcri-benchmarking`, PostgreSQL 17, db.t4g.micro, private | **Data moves** (step 3) |
 | S3 | `fcri-benchmarking-media-746727375622` (pictures under `media/`) | **Data moves** (step 3) |
 | CloudFront | `E1NXEE5SLJPBYY` → `dyiqpvdyt5skt.cloudfront.net`; `/media/*` → S3 (OAC `E3HY5O7358BUU4`), everything else → the task on port 8000 | Recreated; new domain |
@@ -40,11 +42,11 @@ Replace these when the new resources exist; nothing else in the code names the a
 
 | File | What's account-specific |
 |---|---|
-| `devs/aws/taskdef.json` | Account ID in role and secret ARNs, secret suffixes (`-VF0fIK`, `rds!db-...`), RDS endpoint, `MEDIA_BUCKET`, `MEDIA_BASE_URL` (CloudFront domain), `LITELLM_BASE_URL`, model names |
+| `devs/aws/taskdef.json` | Account ID in role and secret ARNs, secret suffixes (`-VF0fIK`, `rds!db-...`), RDS endpoint, `MEDIA_BUCKET`, `MEDIA_BASE_URL` (CloudFront domain), region, model IDs if Honda picks others |
 | `devs/aws/taskdef-tools.json` | Same ARNs and RDS endpoint |
 | `.github/workflows/docker-publish.yml` | Deploy role ARN (`arn:aws:iam::746727375622:role/fcri-benchmarking-github`) |
 | `scripts/copy_media_to_s3.py` | Default bucket name (or set `MEDIA_BUCKET`) |
-| `services/llm/gateway.py`, `.env.example`, `render.yaml` | Default `LITELLM_BASE_URL` (OSU gateway) |
+| `services/llm/gateway.py`, `.env.example`, `render.yaml` | Default `LITELLM_BASE_URL` (OSU gateway): only used off AWS (Render, local) |
 | GitHub repo variable `CF_ID` | New CloudFront distribution ID |
 
 Everything uses the name prefix `fcri-benchmarking`, so keeping it makes most commands in migration.md work as
@@ -56,7 +58,7 @@ Do it while the OSU account still runs, so there's always one working copy.
 
 1. **Access.** Honda grants the handover team a role in the new account; `aws sts get-caller-identity` shows it.
 2. **Base resources** in the new account, following migration.md with the new `ACCOUNT`:
-   ECR (1.1), secrets with Honda's model key (1.2), roles (1.3), security group (1.4), cluster + log group (1.7),
+   ECR (1.1), secrets (1.2), roles with the Bedrock, AgentCore and web search permissions (1.3), security group (1.4), cluster + log group (1.7),
    GitHub OIDC role (1.9; see step 5 for the subject), S3 bucket + OAC (2.1–2.2), RDS (3.1).
 3. **Move the data.**
    - **Database.** Our RDS is encrypted with AWS's default key, and snapshots under the default key **can't be
@@ -91,15 +93,15 @@ Do it while the OSU account still runs, so there's always one working copy.
 ## 5. OSU-specific things that do not carry over
 
 - **`saml2aws` / Shibboleth login and the 1-hour sessions**: replaced by Honda's sign-in.
-- **The OTDI organization policy that blocks Bedrock** (SCP `p-jdlnfjq9`): Honda's account has its own policies;
-  check Bedrock and AgentCore access there before choosing the model provider.
-- **OSU's LiteLLM gateway and its key**: OSU-internal, not reachable from AWS at all. Honda needs its own model
-  access (section 1).
+- **OSU's organization policies** (OTDI blocked Bedrock with SCP `p-jdlnfjq9` until December 2026): Honda's
+  account has its own; check Bedrock and AgentCore access there first.
+- **OSU's LiteLLM gateway and its key**: OSU-internal, used only by Render and local development. The AWS app
+  doesn't need it.
 - **Supabase project and Render service**: owned by the OSU team's accounts; transfer or retire them deliberately.
 
 ## 6. Checklist
 
-- [ ] Honda: account, region, sign-in role, model provider, domain + certificate, access policy, budget owner
+- [ ] Honda: account, region, sign-in role, Bedrock + AgentCore access, domain + certificate, access policy, budget owner
 - [ ] Base resources created in Honda's account
 - [ ] Database moved (snapshot share or API copy); counts match
 - [ ] Pictures moved; links rewritten to the new domain

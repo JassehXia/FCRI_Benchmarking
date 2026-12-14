@@ -13,6 +13,7 @@ FastAPI backend (`main.py`, `routers/`, `services/`) and a React/Vite dashboard,
 | Render (`production`) and local | Supabase | OSU LiteLLM gateway | local Chromium |
 
 **Docs:**
+- [`handoff/README.md`](handoff/README.md): handoff to Honda (use, integration, limitations, roadmap).
 - [`devs/setup.md`](devs/setup.md): setup, secrets, AWS login, model providers, tests. Read it first.
 - [`devs/todo.md`](devs/todo.md): where the work stands and what's next.
 - [`devs/migration.md`](devs/migration.md): the AWS migration, step by step.
