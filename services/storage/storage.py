@@ -116,13 +116,8 @@ def upload_from_url(
     """
     import httpx
 
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/124.0.0.0 Safari/537.36"
-        )
-    }
+    from services.browser.runtime import USER_AGENT
+    headers = {"User-Agent": USER_AGENT}
 
     with httpx.Client(timeout=timeout, follow_redirects=True, headers=headers) as client:
         resp = client.get(image_url)

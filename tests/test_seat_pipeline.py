@@ -8,7 +8,7 @@ from services.agent.seat_pipeline import Collector, Run, combine, keep_supported
 
 REQUEST = {'brand': 'Toyota', 'model': 'Camry', 'market': 'US', 'site_url': 'https://www.toyota.com/camry/features/',
            'official_domains': ['toyota.com'], 'years': [2026], 'max_configurations': 20, 'max_steps': 30,
-           'total_timeout': 600, 'web_search': True, 'use_saved_route': True, 'reuse_run_id': None,
+           'total_timeout': 600, 'web_search': True, 'reuse_run_id': None,
            'collect_verbatims': False}
 
 # Rows as the capture script returns them from toyota.com (LE FWD, SE FWD columns).

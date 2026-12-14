@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from playwright.async_api import async_playwright
 
-from services.browser.runtime import agentcore_session, browser_profile, launch_chromium, set_user_agent, use_agentcore
+from services.browser.runtime import USER_AGENT, agentcore_session, browser_profile, launch_chromium, set_user_agent, use_agentcore
 from services.interpretation.locales import MARKETS, accept_language, market_languages, words
 from services.llm.client import browser_llm
 from services.scraping.page_capture import capture, DISMISS_JS
@@ -19,8 +19,6 @@ from services.validation.validator import official, public_url, contains_quote
 from schemas.evidence import Column
 
 logger = logging.getLogger(__name__)
-USER_AGENT = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
-              '(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36')
 MAX_PAGES = 20
 SEARCH_ENGINES = re.compile(r'://([^/]*\.)?(duckduckgo|google|bing)\.[a-z.]+/', re.I)
 

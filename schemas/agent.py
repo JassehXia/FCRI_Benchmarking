@@ -18,7 +18,6 @@ class CollectionRequest(BaseModel):
     web_search: bool = Field(True, description='Search the web for fields the official pages do not answer')
     collect_verbatims: bool = Field(True, description='After specs, collect US English seating feedback using at most three leftover model calls')
     verbatim_urls: list[str] = Field(default_factory=list, max_length=6, description='Optional public review/forum URLs')
-    use_saved_route: bool = Field(True, description='Re-open pages an earlier run found instead of navigating again')
     fill_missing_only: bool = Field(True, description='Reuse matching saved captures and preserve supported existing fields')
     allow_paid_calls: bool = Field(True, description='False audits stored results and cached extractions without model or browser calls')
     max_model_calls: int = Field(20, ge=0, le=100, description='Shared call ceiling, not a dollar guarantee')

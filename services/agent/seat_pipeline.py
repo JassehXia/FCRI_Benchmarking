@@ -80,20 +80,6 @@ class Run:
         await self.save()
 
 
-def saved_route(request):
-    """Page URLs from the latest earlier run for the same vehicle, year and site."""
-    rows = (supabase.table('staging_scrapes')
-            .select('id,route:raw_text_payload->route,old:raw_text_payload->request')
-            .ilike('target_label', exactly(f"AGENT {request['brand']} {request['model']}"))
-            .in_('status', ['success', 'partial']).order('id', desc=True).limit(10).execute().data)
-    for row in rows:
-        old = row.get('old') or {}
-        route = row.get('route') or {}
-        if route.get('complete') and old.get('years') == request['years'] and old.get('site_url') == request['site_url']:
-            return route['urls']
-    return []
-
-
 def exactly(text):
     """An ilike pattern matching exactly this text, ignoring case (older runs saved "Camry", newer ones "CAMRY")."""
     return re.sub(r'([%_\\])', r'\\\1', text)

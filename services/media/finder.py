@@ -37,6 +37,7 @@ from services.interpretation.json_output import parse_output
 from services.interpretation.seat_fields import DICTIONARY
 from services.llm.client import VISION_MODEL, converse, text_of
 from services.llm.tracker import TokenUsageTracker, set_tracker
+from services.browser.runtime import USER_AGENT
 from services.storage import upload_image
 from services.validation.validator import official, public_url
 
@@ -44,8 +45,6 @@ logger = logging.getLogger(__name__)
 
 TABLE = 'feature_media'
 BRAND_DOMAINS = json.loads((Path(__file__).resolve().parents[2] / 'config/brand_domains.json').read_text())
-USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) '
-              'Chrome/124.0.0.0 Safari/537.36')
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_PDF_BYTES = 150 * 1024 * 1024  # some owner's manuals are 100+ MB
 IMAGES_PER_PICK = 12         # pictures shown to the LLM in one call (~800 tokens each)

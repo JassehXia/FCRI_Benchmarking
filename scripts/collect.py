@@ -2,7 +2,7 @@
 
     python -m scripts.collect                                   # 2026 Toyota Camry
     python -m scripts.collect --brand Honda --model "Accord" --url https://automobiles.honda.com/accord-sedan --year 2026
-    python -m scripts.collect --no-saved-route --no-web-search
+    python -m scripts.collect --no-web-search
     python -m scripts.collect --reuse-run 85                    # re-read run 85's saved pages, no browsing
 """
 import argparse
@@ -36,7 +36,6 @@ def main():
     parser.add_argument('--no-web-search', action='store_true')
     parser.add_argument('--no-verbatims', action='store_true', help='Skip seating feedback research')
     parser.add_argument('--verbatim-url', action='append', default=[], help='Public review/forum URL (repeatable, at most 6)')
-    parser.add_argument('--no-saved-route', action='store_true')
     parser.add_argument('--keep-history', action='store_true', help='Keep older staging rows instead of replacing them')
     parser.add_argument('--reuse-run', type=int, help="re-read the official pages saved by this run instead of browsing")
     args = parser.parse_args()
@@ -47,7 +46,7 @@ def main():
                                 official_domains=list(dict.fromkeys(['.'.join(host.split('.')[-2:]), *args.domain])),
                                 web_search=not args.no_web_search,
                                 collect_verbatims=not args.no_verbatims, verbatim_urls=args.verbatim_url,
-                                use_saved_route=not args.no_saved_route, reuse_run_id=args.reuse_run,
+                                reuse_run_id=args.reuse_run,
                                 fill_missing_only=not args.fresh, allow_paid_calls=not args.audit_only,
                                 max_model_calls=args.max_model_calls, browser_step_limit=args.browser_step_limit,
                                 max_steps=args.max_steps, retry_discovery=args.retry_discovery,

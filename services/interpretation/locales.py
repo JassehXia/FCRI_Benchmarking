@@ -45,6 +45,3 @@ def accept_language(market):
     first, *rest = MARKETS[market]['languages']
     return ','.join([f'{first}-{market}', f'{first};q=0.9'] + [f'{lang};q={0.8 - 0.1 * i:.1f}' for i, lang in enumerate(rest)])
 
-
-def language_names(market):
-    return [LANGUAGES[lang]['name'] for lang in MARKETS[market]['languages']]

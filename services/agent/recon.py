@@ -112,7 +112,7 @@ def classify_source(url: str, brand: str, official_domains: List[str], market: s
 
 async def resolve_url(client: httpx.AsyncClient, url: str) -> Optional[Tuple[str, str, int, bool]]:
     """Resolves redirects, verifies HTTP status, and detects PDFs."""
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'}
+    headers = {'User-Agent': browsing.USER_AGENT}
     try:
         r = await client.get(url, headers=headers)
         final_url = str(r.url)
@@ -136,7 +136,6 @@ async def build_multi_source_plan(
     year: int,
     official_domains: List[str],
     consumer_url: Optional[str] = None,
-    max_search_urls: int = 10,
     market: str = 'US'
 ) -> MultiSourcePlan:
     """Discovers and organizes candidate sources across pillars brand-agnostically."""
@@ -191,7 +190,7 @@ async def build_multi_source_plan(
 
     candidate_urls = list(dict.fromkeys(candidate_urls))
 
-    # Resolve URLs concurrently to follow vertex redirects and check status
+    # Resolve URLs concurrently to follow redirects and check status
     discovered: List[DiscoveredSource] = []
     async with httpx.AsyncClient(verify=False, follow_redirects=True, timeout=8) as client:
         resolution_tasks = [resolve_url(client, u) for u in candidate_urls]

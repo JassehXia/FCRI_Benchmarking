@@ -16,11 +16,11 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlparse, urlsplit, urlu
 import httpx
 
 from services.agent.browsing import other_market
+from services.browser.runtime import USER_AGENT
 from services.interpretation.locales import MARKETS, market_languages, words
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
 SITEMAP_FILES = 40  # sitemap files read per site (an index can list hundreds; model-named ones are read first)
 SPEC_PATH = re.compile(r'spec(?:s|ification)?(?![a-z])|feature|compare|trim|grade|equipment|interior|seat|price|package', re.I)
 VEHICLE_FILE = re.compile(r'vehicle|model|make|spec|trim|product', re.I)  # sitemap files likely to list model pages
