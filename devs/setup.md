@@ -101,11 +101,14 @@ Follow the README's setup (Python 3.12 virtualenv, `pip install -r requirements.
 | Path | What |
 |---|---|
 | `main.py` | FastAPI app; also serves the built dashboard |
-| `routers/` | HTTP endpoints (`agent.py` starts scrapes, `chat.py` streams the copilot) |
-| `services/agent/` | The scrape pipeline (`seat_pipeline.py`), the browsing agent (`browsing.py`), verbatims |
-| `services/llm/` | Model client, LiteLLM gateway adapter, token/cost tracker |
-| `services/browser/` | Browser setup and the browser-use model adapter |
-| `services/media/`, `services/vision/` | Feature pictures and image checks |
-| `Frontend/Search_Dashboard/` | React dashboard (Vite) |
-| `migrations/` | SQL run by hand in Supabase |
-| `devs/` | Migration plan and this file |
+| `db.py`, `db_postgres.py` | Database client: Supabase, or RDS through the same query interface when `DB_HOST` is set |
+| `routers/` | HTTP endpoints, one file per area: `agent` (scrapes), `chat`, `features`, `media`, `verbatims`, `vision` |
+| `schemas/` | Request and response models (`agent.py` holds every scrape option) |
+| `services/` | The work behind the endpoints; each package is listed in `services/__init__.py`. Start at `services/agent/seat_pipeline.py` for a scrape |
+| `config/` | Markets and languages (`locales.json`), seat field definitions, vehicles for batches, brand domains |
+| `scripts/` | Command-line tools: one or many scrapes, Excel comparison, data copies to AWS, language drafts |
+| `tests/` | Offline tests (`python -m unittest discover -s tests`) |
+| `Frontend/Search_Dashboard/` | React dashboard (Vite); `src/App.tsx` and `src/VSCodeWorkspace.tsx` are the entry points |
+| `migrations/` | SQL run by hand on the database |
+| `devs/` | Developer docs: setup, AWS migration, to-do, feature pictures |
+| `handoff/` | Handoff docs for Honda |
